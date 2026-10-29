@@ -2,6 +2,7 @@
 package com.ebremer.lws.driver.adapter;
 
 import com.ebremer.lws.Body;
+import com.ebremer.lws.http.Link;
 import com.ebremer.lws.index.TypeQuery;
 import com.ebremer.lws.patch.JsonPatch;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,7 +20,7 @@ import java.util.Map;
 
 /**
  * Reads and validates request arguments (an absent member is missing or {@code null}), and rebuilds the
- * structured ones with the library's own types: bodies, JSON Patches and type queries.
+ * structured ones with the library's own types: bodies, links, JSON Patches and type queries.
  */
 final class Args {
     /** The default {@code limit} of the lazy sequences. */
@@ -120,6 +121,18 @@ final class Args {
     static List<URI> uris(JsonNode array, String name) {
         List<URI> out = new ArrayList<>();
         for (String s : strings(array, name)) out.add(uri(s, name));
+        return out;
+    }
+
+    /** The optional {@code links} argument, {@code [{href, rel}]}, as library {@link Link}s; {@code null} when absent. */
+    static List<Link> links(JsonNode args) {
+        ArrayNode links = optionalArray(args, "links");
+        if (links == null) return null;
+        List<Link> out = new ArrayList<>();
+        for (JsonNode l : links) {
+            if (!l.isObject()) throw AdapterException.invalid("argument 'links' must be a list of {href, rel} objects");
+            out.add(Link.of(requiredUri(l, "href"), requiredString(l, "rel")));
+        }
         return out;
     }
 

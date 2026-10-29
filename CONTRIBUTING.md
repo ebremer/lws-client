@@ -14,10 +14,13 @@ WebAssembly component built from the Rust one, so changes follow a fixed order:
    including the interop scenario
    (`LWS_TEST_SERVER=http://localhost:8787` with the mock server running). If it changes the Rust
    client's API, carry it into the component's interface, [`wasm/wit/lws.wit`](wasm/wit/lws.wit).
-5. **Driver adapters.** If the change adds or alters an operation, update
-   [`driver/PROTOCOL.md`](driver/PROTOCOL.md), the tool catalog and all eleven adapters in
-   [`driver/adapters`](driver/adapters) (the ten clients' and the component's), and check each with
-   `node driver/adapters/check.mjs -- <adapter>`.
+5. **Driver adapters.** The adapters speak Touchstone's client driver protocol, `touchstone-driver/1`;
+   [`driver/PROTOCOL.md`](driver/PROTOCOL.md) is a copy of
+   [Touchstone's](https://github.com/ebremer/touchstone/blob/master/driver/PROTOCOL.md). A new operation is
+   added to the protocol there first, then copied here. If the change adds or alters an operation, update the
+   tool catalog and all eleven adapters in [`driver/adapters`](driver/adapters) (the ten clients' and the
+   component's), and check each with
+   `LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- <adapter>`.
 6. **Docs.** Update `docs-src/` and regenerate the site with `node docs-src/build.mjs`.
    Commit the generated `docs/`; CI checks that it is up to date.
 

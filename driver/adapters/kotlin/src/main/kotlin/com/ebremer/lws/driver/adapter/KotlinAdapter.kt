@@ -2,34 +2,26 @@
 //
 // The Kotlin adapter of the lws-client driver.
 //
-// Runs the operations of driver/PROTOCOL.md with the LwsClient of lws-client for Kotlin (../../../kotlin), speaking the
-// line-delimited JSON protocol lws-driver/1 on stdin and stdout:
+// Runs the operations of driver/PROTOCOL.md with the LwsClient of lws-client for Kotlin (../../../kotlin), speaking
+// Touchstone's line-delimited JSON client driver protocol, touchstone-driver/1, on stdin and stdout:
 //
 //   java -jar driver/adapters/kotlin/build/libs/lws-driver-adapter-kotlin.jar
 //
 // The adapter is a thin wrapper: it calls the library's operations with the library's options and reports the
 // library's results and errors, without retrying or fixing anything up.
+//
+// With LWS_DRIVER_INSECURE_HTTP=1 in its environment, the client may use an authorization server on plain http (a
+// local session, the mock server); otherwise it requires https.
 package com.ebremer.lws.driver.adapter
 
 import com.ebremer.lws.kotlin.AuthenticationException
-import com.ebremer.lws.kotlin.BadRequestException
 import com.ebremer.lws.kotlin.ByteRange
-import com.ebremer.lws.kotlin.ConflictException
 import com.ebremer.lws.kotlin.ContainedResource
-import com.ebremer.lws.kotlin.ContainerPage
 import com.ebremer.lws.kotlin.CreateResult
-import com.ebremer.lws.kotlin.ForbiddenException
-import com.ebremer.lws.kotlin.GoneException
 import com.ebremer.lws.kotlin.HttpException
-import com.ebremer.lws.kotlin.InsufficientStorageException
 import com.ebremer.lws.kotlin.Linkset
 import com.ebremer.lws.kotlin.LwsClient
-import com.ebremer.lws.kotlin.MethodNotAllowedException
 import com.ebremer.lws.kotlin.MoveResult
-import com.ebremer.lws.kotlin.NotAcceptableException
-import com.ebremer.lws.kotlin.NotFoundException
-import com.ebremer.lws.kotlin.NotImplementedException
-import com.ebremer.lws.kotlin.PreconditionFailedException
 import com.ebremer.lws.kotlin.ProtocolException
 import com.ebremer.lws.kotlin.Resource
 import com.ebremer.lws.kotlin.ResourceMetadata
@@ -38,9 +30,6 @@ import com.ebremer.lws.kotlin.SignatureVerificationException
 import com.ebremer.lws.kotlin.StorageDescription
 import com.ebremer.lws.kotlin.TransportException
 import com.ebremer.lws.kotlin.TypeQuery
-import com.ebremer.lws.kotlin.UnauthorizedException
-import com.ebremer.lws.kotlin.UnprocessableContentException
-import com.ebremer.lws.kotlin.UnsupportedMediaTypeException
 import com.ebremer.lws.kotlin.UpdateResult
 import com.ebremer.lws.kotlin.access.AccessGrant
 import com.ebremer.lws.kotlin.access.AccessRequest
@@ -48,6 +37,7 @@ import com.ebremer.lws.kotlin.auth.Authenticator
 import com.ebremer.lws.kotlin.auth.BearerTokenAuthenticator
 import com.ebremer.lws.kotlin.auth.CredentialProvider
 import com.ebremer.lws.kotlin.auth.OpenIdCredentials
+import com.ebremer.lws.kotlin.auth.SamlCredentials
 import com.ebremer.lws.kotlin.auth.SelfSignedCredentials
 import com.ebremer.lws.kotlin.auth.SigningKey
 import com.ebremer.lws.kotlin.auth.TokenExchangeAuthenticator
@@ -82,14 +72,25 @@ import kotlin.math.floor
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
 
-const val PROTOCOL: String = "lws-driver/1"
-const val LANGUAGE: String = "kotlin"
-val LIBRARY: String = LwsClient.DEFAULT_USER_AGENT
+const val PROTOCOL: String = "touchstone-driver/1"
 
-/** An error the adapter reports itself: `InvalidArguments` or `Unsupported`. */
+/** The client under test, as the hello names it. */
+const val CLIENT: String = "lws-client (Kotlin)"
+const val HOMEPAGE: String = "https://github.com/ebremer/lws-client"
+const val LANGUAGE: String = "kotlin"
+
+/** The kinds of `configure` authentication the library supports (PROTOCOL.md section 5.1). */
+val AUTH: List<String> = listOf("none", "bearer", "cid", "openid", "saml")
+
+/** Whether the client may use an authorization server on plain http: `LWS_DRIVER_INSECURE_HTTP=1`. */
+val INSECURE_HTTP: Boolean = System.getenv("LWS_DRIVER_INSECURE_HTTP") == "1"
+
+/** An error the adapter reports itself: `invalidArguments` or `unsupported`. */
 class AdapterError(val kind: String, message: String) : RuntimeException(message) {
     companion object {
-        fun invalid(message: String) = AdapterError("InvalidArguments", message)
+        fun invalid(message: String) = AdapterError("invalidArguments", message)
+
+        fun unsupported(message: String) = AdapterError("unsupported", message)
     }
 }
 
@@ -110,7 +111,7 @@ class Args(private val members: JsonObject) {
         return v.content
     }
 
-    /** A request target: an absolute URL. A relative one is malformed (PROTOCOL.md section 3). */
+    /** A request target: an absolute URL. A relative one is malformed (PROTOCOL.md section 4). */
     fun url(name: String): URI {
         val v = str(name)
         if (!Regex("^[A-Za-z][A-Za-z0-9+.\\-]*:").containsMatchIn(v)) throw AdapterError.invalid("argument '$name' must be an absolute URL, not '$v'")
@@ -308,18 +309,6 @@ fun metadataResult(m: ResourceMetadata): JsonObject = members(
 fun itemResult(i: ContainedResource): JsonObject =
     members("id" to i.id, "types" to i.types, "format" to i.format, "size" to i.size, "modified" to i.modifiedRaw)
 
-fun pageResult(p: ContainerPage): JsonObject = members(
-    "id" to p.id,
-    "types" to p.types,
-    "totalItems" to p.totalItems,
-    "items" to p.items.map(::itemResult),
-    "first" to p.first,
-    "next" to p.next,
-    "prev" to p.prev,
-    "last" to p.last,
-    "metadata" to metadataResult(p.metadata),
-)
-
 fun updateResult(u: UpdateResult): JsonObject = members("status" to u.status, "etag" to u.etag, "metadata" to metadataResult(u.metadata))
 
 fun createdResult(c: CreateResult): JsonObject = members("location" to c.location, "metadata" to metadataResult(c.metadata))
@@ -379,45 +368,27 @@ fun problemResult(p: ProblemDetails): JsonObject = JsonObject(
     p.extensions + members("type" to p.type, "title" to p.title, "status" to p.status, "detail" to p.detail, "instance" to p.instance),
 )
 
-fun httpKind(e: HttpException): String = when (e) {
-    is BadRequestException -> "BadRequestError"
-    is UnauthorizedException -> "UnauthorizedError"
-    is ForbiddenException -> "ForbiddenError"
-    is NotFoundException -> "NotFoundError"
-    is MethodNotAllowedException -> "MethodNotAllowedError"
-    is NotAcceptableException -> "NotAcceptableError"
-    is ConflictException -> "ConflictError"
-    is GoneException -> "GoneError"
-    is PreconditionFailedException -> "PreconditionFailedError"
-    is UnsupportedMediaTypeException -> "UnsupportedMediaTypeError"
-    is UnprocessableContentException -> "UnprocessableContentError"
-    is NotImplementedException -> "NotImplementedError"
-    is InsufficientStorageException -> "InsufficientStorageError"
-    else -> "HttpError"
-}
-
+/**
+ * The protocol's error object (PROTOCOL.md section 4.2): its kind and message, and the status and problem of the
+ * response that caused it. Every HTTP status exception (NotFoundException, ConflictException, …) is `http`.
+ */
 fun errorResult(e: Throwable): JsonObject = when (e) {
     is AdapterError -> members("kind" to e.kind, "message" to e.message)
     is HttpException -> members(
-        "kind" to httpKind(e),
+        "kind" to "http",
         "status" to e.status,
         "message" to e.message,
         "problem" to e.problem?.let(::problemResult),
-        "allow" to (e as? MethodNotAllowedException)?.allow,
-        "acceptPatch" to (e as? UnsupportedMediaTypeException)?.acceptPatch,
     )
-    is AuthenticationException -> members(
-        "kind" to "AuthenticationError", "status" to e.status, "message" to e.message,
-        "oauthError" to e.oauthError, "oauthErrorDescription" to e.oauthErrorDescription,
-    )
-    is SignatureVerificationException -> members("kind" to "SignatureVerificationError", "message" to e.message)
-    is ProtocolException -> members("kind" to "ProtocolError", "message" to e.message)
-    is TransportException -> members("kind" to "TransportError", "message" to e.message)
-    is IllegalArgumentException -> members("kind" to "InvalidArguments", "message" to (e.message ?: e.toString()))
+    is AuthenticationException -> members("kind" to "authentication", "status" to e.status, "message" to e.message)
+    is SignatureVerificationException -> members("kind" to "verification", "message" to e.message)
+    is ProtocolException -> members("kind" to "protocol", "message" to e.message)
+    is TransportException -> members("kind" to "transport", "message" to e.message)
+    is IllegalArgumentException -> members("kind" to "invalidArguments", "message" to (e.message ?: e.toString()))
     else -> {
         val message = e.stackTraceToString()
         System.err.println(message)
-        members("kind" to "InternalError", "message" to message)
+        members("kind" to "internal", "message" to message)
     }
 }
 
@@ -434,10 +405,8 @@ class Adapter {
     val operations: Map<String, suspend (Args) -> JsonObject> = linkedMapOf(
         "configure" to op { configure(it) },
         "discover_storage" to op { a -> storageResult(client.discoverStorage(a.url("url"))) },
-        "get_storage_description" to op { a -> storageResult(client.getStorageDescription(a.url("url"))) },
         "head" to op { a -> metadataResult(client.head(a.url("url"))) },
         "read" to op { read(it) },
-        "read_container" to op { a -> pageResult(client.readContainer(a.url("url"))) },
         "list_container" to op { a -> listing(client.listContainer(a.url("url")), a.limit()) },
         "create" to op { create(it) },
         "create_container" to op { a -> createdResult(client.createContainer(a.url("parent"), slug = a.optStr("slug"))) },
@@ -447,7 +416,6 @@ class Adapter {
             client.delete(a.url("url"), ifMatch = a.optStr("ifMatch"), recursive = a.optBool("recursive") ?: false)
             members()
         },
-        "linkset_url" to op { a -> members("linkset" to client.linksetUrl(a.url("url"))) },
         "read_linkset" to op { a ->
             val doc = client.readLinkset(a.url("url"))
             members("url" to doc.url, "etag" to doc.etag, "linkset" to doc.linkset.toJson(), "allow" to doc.allow, "acceptPatch" to doc.acceptPatch)
@@ -483,70 +451,49 @@ class Adapter {
             client.revokeAccessGrant(a.url("url"))
             members()
         },
-        "read_type_index" to op { a ->
-            val p = client.readTypeIndex(a.url("url"))
-            members("totalItems" to p.totalItems, "types" to p.types, "first" to p.first, "next" to p.next, "prev" to p.prev, "last" to p.last)
-        },
         "list_types" to op { a ->
             val (types, truncated) = take(client.listTypes(a.url("serviceUrl")), a.limit())
             members("types" to types, "truncated" to truncated)
         },
-        "search_types" to op { a ->
-            val url = a.url("serviceUrl")
-            pageResult(client.searchTypes(url, queryOf(a.obj("query"))))
-        },
-        "search_all" to op { a ->
+        "search" to op { a ->
             val url = a.url("serviceUrl")
             listing(client.searchAll(url, queryOf(a.obj("query"))), a.limit())
         },
-        "accepted_query_formats" to op { a -> members("formats" to client.acceptedQueryFormats(a.url("serviceUrl"))) },
         "shutdown" to op { _ -> members() },
     )
 
     private fun configure(args: Args): JsonObject {
         val auth = Args.of(args.raw("auth") ?: members("type" to "none"), "argument 'auth'")
-        val allowInsecureHttp = args.optBool("allowInsecureHttp") ?: false
-        val result = linkedMapOf<String, Any?>("library" to LIBRARY)
-        fun exchange(credentials: CredentialProvider) = TokenExchangeAuthenticator(credentials, allowInsecureHttp = allowInsecureHttp)
-        val authenticator: Authenticator? = when (val type = auth.optStr("type")) {
+        var agent: String? = null
+        // Plain http only with LWS_DRIVER_INSECURE_HTTP=1.
+        fun exchange(credentials: CredentialProvider) = TokenExchangeAuthenticator(credentials, allowInsecureHttp = INSECURE_HTTP)
+        val authenticator: Authenticator? = when (val type = auth.str("type")) {
             "none" -> null
-            "bearer" -> BearerTokenAuthenticator(auth.str("token"), auth.optStr("realm")?.let { uri(it, "realm") })
+            "bearer" -> BearerTokenAuthenticator(auth.str("token"))
             "openid" -> exchange(OpenIdCredentials(auth.str("idToken")))
-            "selfSigned" -> {
-                val agent = auth.str("agent")
+            "saml" -> exchange(SamlCredentials.fromEncoded(auth.str("assertion")))
+            "cid" -> {
+                val cidAgent = auth.str("agent")
                 val jwk = auth.obj("privateJwk")
                 val kid = auth.optStr("kid") ?: (jwk["kid"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                    ?: throw AdapterError.invalid("selfSigned needs 'kid', or a 'kid' in the private JWK")
+                    ?: throw AdapterError.invalid("cid needs 'kid', or a 'kid' in the private JWK")
                 val key = try {
                     SigningKey.fromJwk(jwk)
                 } catch (e: IllegalArgumentException) {
                     throw AdapterError.invalid("argument 'privateJwk' is not a usable private key: ${e.message}")
                 }
-                result["agent"] = agent
-                result["kid"] = kid
-                exchange(SelfSignedCredentials.forAgent(agent, key, kid))
+                agent = cidAgent
+                exchange(SelfSignedCredentials.forAgent(cidAgent, key, kid))
             }
-            "didKey" -> {
-                val algorithm = auth.optStr("algorithm") ?: "ES256"
-                if (algorithm != "ES256" && algorithm != "EdDSA") throw AdapterError.invalid("unknown algorithm '$algorithm'")
-                val didKey = SelfSignedCredentials.didKey(SigningKey.generate(algorithm))
-                result["agent"] = didKey.agent
-                result["kid"] = didKey.keyId
-                exchange(didKey)
-            }
-            else -> throw AdapterError.invalid("unknown auth type '$type'")
+            else -> throw AdapterError.unsupported("auth type '$type' is not supported")
         }
-        val headers = args.optObj("headers")?.mapValues { (name, value) ->
-            (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw AdapterError.invalid("header '$name' must be a string")
-        } ?: emptyMap()
         val timeout = args.optInt("timeoutSeconds", 1)
         client = LwsClient(
             authenticator = authenticator,
             userAgent = args.optStr("userAgent") ?: LwsClient.DEFAULT_USER_AGENT,
-            defaultHeaders = headers,
             timeout = (timeout ?: 30L).seconds,
         )
-        return members(*result.entries.map { it.key to it.value }.toTypedArray())
+        return members("agent" to agent)
     }
 
     private suspend fun read(args: Args): JsonObject {
@@ -554,10 +501,7 @@ class Adapter {
         val start = args.optInt("rangeStart")
         val end = args.optInt("rangeEnd")
         if (start == null && end != null) throw AdapterError.invalid("rangeEnd needs rangeStart")
-        val r = client.read(
-            url, accept = args.optStr("accept"), range = start?.let { ByteRange.of(it, end) },
-            ifNoneMatch = args.optStr("ifNoneMatch"), prefer = args.optStr("prefer"),
-        )
+        val r = client.read(url, accept = args.optStr("accept"), range = start?.let { ByteRange.of(it, end) }, ifNoneMatch = args.optStr("ifNoneMatch"))
         return members("metadata" to metadataResult(r.metadata), "notModified" to r.notModified, "contentRange" to r.contentRange, "body" to bodyResult(r))
     }
 
@@ -572,7 +516,14 @@ class Adapter {
         val url = args.url("url")
         if (!args.has("body")) throw AdapterError.invalid("missing argument 'body'")
         val (data, contentType) = bodyOf(args.raw("body"), args.optStr("contentType"))
-        return updateResult(client.update(url, data, contentType, ifMatch = args.optStr("ifMatch"), ifNoneMatch = args.optStr("ifNoneMatch")))
+        // links: the combined update of content and metadata, the links in the PUT's Link header with Prefer: set-linkset.
+        val links = args.optList("links")
+        return updateResult(
+            client.update(
+                url, data, contentType, ifMatch = args.optStr("ifMatch"), ifNoneMatch = args.optStr("ifNoneMatch"),
+                links = linksOf(links), setLinkset = links != null,
+            ),
+        )
     }
 
     private suspend fun updateLinkset(args: Args): JsonObject {
@@ -608,7 +559,7 @@ class Adapter {
         val headers = headersOf(args.obj("headers"))
         val body = base64(args.str("bodyBase64"), "bodyBase64")
         val trusted = args.optStrings("trustedStorages")
-        // Section 4.2: the driver leaves trustedStorages out to accept any storage.
+        // Section 5.2: the driver leaves trustedStorages out to accept any storage.
         if (trusted != null && trusted.isEmpty()) throw AdapterError.invalid("argument 'trustedStorages' must not be empty; leave it out to accept any storage")
         val verifier = WebhookVerifier(client, trustedStorages = trusted?.map { uri(it, "trustedStorages") })
         val verified = verifier.verify(method, url, headers, body)
@@ -643,7 +594,15 @@ fun write(message: JsonObject) {
 fun failure(id: JsonElement, error: JsonObject): JsonObject = JsonObject(mapOf("id" to id, "ok" to JsonPrimitive(false), "error" to error))
 
 fun serve(adapter: Adapter) {
-    write(members("hello" to members("protocol" to PROTOCOL, "language" to LANGUAGE, "library" to LIBRARY, "operations" to adapter.operations.keys.toList())))
+    val client = members("name" to CLIENT, "version" to LwsClient.VERSION, "homepage" to HOMEPAGE)
+    write(
+        members(
+            "hello" to members(
+                "protocol" to PROTOCOL, "client" to client, "language" to LANGUAGE, "auth" to AUTH,
+                "operations" to adapter.operations.keys.toList(),
+            ),
+        ),
+    )
     val input = System.`in`.bufferedReader(Charsets.UTF_8)
     while (true) {
         val line = input.readLine() ?: return
@@ -662,7 +621,7 @@ fun serve(adapter: Adapter) {
         val op = (request["op"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val operation = op?.let(adapter.operations::get)
         if (operation == null) {
-            write(failure(id, members("kind" to "Unsupported", "message" to "unknown operation ${request["op"] ?: "null"}")))
+            write(failure(id, errorResult(AdapterError.unsupported("unknown operation ${request["op"] ?: "null"}"))))
             continue
         }
         val response = try {

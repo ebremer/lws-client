@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Results: the library's values in the shapes of driver/PROTOCOL.md section 3.1. Absent values
+//! Results: the library's values in the shapes of driver/PROTOCOL.md section 4.1. Absent values
 //! are omitted.
 
 use base64::Engine as _;
 use lws_client::{
-    ContainedResource, ContainerPage, CreateResult, MoveResult, ResourceMetadata, SearchPage,
-    StorageDescription, Subscription, UpdateResult, Url,
+    ContainedResource, CreateResult, MoveResult, ResourceMetadata, StorageDescription,
+    Subscription, UpdateResult, Url,
 };
 use serde_json::{Map, Value, json};
 
@@ -114,36 +114,6 @@ pub(crate) fn item(i: &ContainedResource) -> Value {
 
 pub(crate) fn items(items: &[ContainedResource]) -> Vec<Value> {
     items.iter().map(item).collect()
-}
-
-/// Page (`ContainerPage`).
-pub(crate) fn container_page(p: &ContainerPage) -> Value {
-    Object::new()
-        .set("id", url(&p.id))
-        .set("types", p.types.clone())
-        .opt("totalItems", p.total_items)
-        .set("items", items(&p.items))
-        .opt("first", opt_url(p.first.as_ref()))
-        .opt("next", opt_url(p.next.as_ref()))
-        .opt("prev", opt_url(p.prev.as_ref()))
-        .opt("last", opt_url(p.last.as_ref()))
-        .set("metadata", metadata(&p.metadata))
-        .into()
-}
-
-/// Page, for a page of search results (`SearchPage`).
-pub(crate) fn search_page(p: &SearchPage) -> Value {
-    Object::new()
-        .set("id", p.id.as_str())
-        .set("types", p.types.clone())
-        .opt("totalItems", p.total_items)
-        .set("items", items(&p.items))
-        .opt("first", opt_url(p.first.as_ref()))
-        .opt("next", opt_url(p.next.as_ref()))
-        .opt("prev", opt_url(p.prev.as_ref()))
-        .opt("last", opt_url(p.last.as_ref()))
-        .set("metadata", metadata(&p.metadata))
-        .into()
 }
 
 /// Update (`UpdateResult`).

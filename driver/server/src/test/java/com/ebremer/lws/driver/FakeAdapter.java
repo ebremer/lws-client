@@ -12,9 +12,11 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * An adapter for the tests: it speaks lws-driver/1 but drives no library. It answers {@code read},
+ * An adapter for the tests: it speaks touchstone-driver/1 but drives no client. It answers {@code read},
  * {@code create}, {@code delete} and {@code verify_notification} with canned results, so that the server's
- * plumbing can be tested without any language toolchain.
+ * plumbing can be tested without any language toolchain. Its hello leaves out {@code configure} and
+ * {@code shutdown}, which an adapter implements whether it lists them or not. It writes the value of
+ * {@code LWS_DRIVER_INSECURE_HTTP} it was started with to its log.
  */
 public final class FakeAdapter {
 
@@ -27,12 +29,17 @@ public final class FakeAdapter {
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         System.setOut(System.err);
         System.err.println("fake adapter started");
+        System.err.println("LWS_DRIVER_INSECURE_HTTP=" + System.getenv("LWS_DRIVER_INSECURE_HTTP"));
         ObjectNode hello = JSON.createObjectNode();
         ObjectNode h = hello.putObject("hello");
-        h.put("protocol", "lws-driver/1");
+        h.put("protocol", "touchstone-driver/1");
+        ObjectNode client = h.putObject("client");
+        client.put("name", "lws-client (Fake)");
+        client.put("version", "0.0.1");
+        client.put("homepage", "https://github.com/ebremer/lws-client");
         h.put("language", "fake");
-        h.put("library", "lws-client-fake/0.0.1");
-        List.of("configure", "read", "create", "delete", "verify_notification", "shutdown").forEach(h.putArray("operations")::add);
+        List.of("none", "bearer", "cid").forEach(h.putArray("auth")::add);
+        List.of("read", "create", "delete", "verify_notification").forEach(h.putArray("operations")::add);
         out.println(JSON.writeValueAsString(hello));
 
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
@@ -46,23 +53,20 @@ public final class FakeAdapter {
             response.put("id", id);
             switch (op) {
                 case "configure" -> {
-                    if (a.path("auth").path("type").asString().equals("explode")) {
-                        error(response, "InvalidArguments", 0, "unknown auth type 'explode'");
-                    } else {
-                        ObjectNode result = ok(response);
-                        result.put("library", "lws-client-fake/0.0.1");
-                        if (a.path("auth").path("type").asString().equals("didKey")) {
-                            result.put("agent", "did:key:zFake");
-                            result.put("kid", "did:key:zFake#zFake");
-                        }
+                    String type = a.path("auth").path("type").asString();
+                    switch (type) {
+                        case "none", "bearer" -> ok(response);
+                        case "cid" -> ok(response).put("agent", a.path("auth").path("agent").asString());
+                        case "openid", "saml" -> error(response, "unsupported", 0, "this client has no " + type + " credentials");
+                        default -> error(response, "invalidArguments", 0, "unknown auth type '" + type + "'");
                     }
                 }
                 case "read" -> {
                     String url = a.path("url").asString();
                     if (url.isEmpty()) {
-                        error(response, "InvalidArguments", 0, "missing argument 'url'");
+                        error(response, "invalidArguments", 0, "missing argument 'url'");
                     } else if (url.endsWith("/missing")) {
-                        error(response, "NotFoundError", 404, "GET " + url + " -> 404");
+                        error(response, "http", 404, "GET " + url + " -> 404");
                     } else {
                         ObjectNode result = ok(response);
                         ObjectNode metadata = result.putObject("metadata");
@@ -86,7 +90,9 @@ public final class FakeAdapter {
                 case "verify_notification" -> {
                     String body = new String(Base64.getDecoder().decode(a.path("bodyBase64").asString()), StandardCharsets.UTF_8);
                     if (body.contains("forged")) {
-                        error(response, "SignatureVerificationError", 0, "signature does not verify");
+                        error(response, "verification", 0, "signature does not verify");
+                    } else if (body.contains("garbled")) {
+                        error(response, "protocol", 0, "not a notification");
                     } else {
                         ObjectNode result = ok(response);
                         result.put("storage", "https://storage.example/");
@@ -97,7 +103,7 @@ public final class FakeAdapter {
                     }
                 }
                 case "shutdown" -> ok(response);
-                default -> error(response, "Unsupported", 0, "unknown operation '" + op + "'");
+                default -> error(response, "unsupported", 0, "unknown operation '" + op + "'");
             }
             out.println(JSON.writeValueAsString(response));
             if (op.equals("shutdown")) {

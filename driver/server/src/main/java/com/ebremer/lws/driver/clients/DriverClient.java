@@ -67,7 +67,7 @@ public final class DriverClient {
         return configuration;
     }
 
-    /** The {@code configure} result: the library, and the agent and key id of a self-signed identity. */
+    /** The {@code configure} result: {@code agent}, the agent the client acts as, when it knows one. */
     public ObjectNode configured() {
         return configured;
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Arguments: typed access to a request's `args`, and the argument forms of driver/PROTOCOL.md
-//! section 3 (bodies, JSON Patch, type queries, `limit`). A missing or malformed argument is
-//! `InvalidArguments`.
+//! section 4 (bodies, JSON Patch, type queries, `limit`). A missing or malformed argument is
+//! `invalidArguments`.
 
 use base64::Engine as _;
 use base64::alphabet;
@@ -80,13 +80,6 @@ pub(crate) fn required_object<'a>(args: &'a Args, name: &str) -> Result<&'a Map<
     Ok(required(args, name, Kind::Object)?
         .as_object()
         .expect("checked to be an object"))
-}
-
-pub(crate) fn optional_object<'a>(
-    args: &'a Args,
-    name: &str,
-) -> Result<Option<&'a Map<String, Value>>> {
-    Ok(optional(args, name, Kind::Object)?.and_then(Value::as_object))
 }
 
 pub(crate) fn required_array<'a>(args: &'a Args, name: &str) -> Result<&'a [Value]> {

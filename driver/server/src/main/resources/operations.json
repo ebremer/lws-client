@@ -1,5 +1,5 @@
 {
-  "$comment": "SPDX-License-Identifier: MIT. One MCP tool per operation of driver/PROTOCOL.md section 4. Each tool takes the client to use and the operation's arguments, passes them to the client's adapter unchanged, and returns its response: {ok: true, result} or {ok: false, error: {kind, message, status?, ...}}. A param whose value is a string naming a def (\"$def\") takes that def's schema; its own description, when given, replaces the def's.",
+  "$comment": "SPDX-License-Identifier: MIT. One MCP tool per operation of driver/PROTOCOL.md section 5 (touchstone-driver/1), all but configure and shutdown, in its order. Each tool takes the client to use and the operation's arguments, passes them to the client's adapter unchanged, and returns its response: {ok: true, result} or {ok: false, error: {kind, message, status?, problem?}}. A param whose value is a string naming a def (\"$def\") takes that def's schema; its own description, when given, replaces the def's.",
   "defs": {
     "url": { "type": "string", "description": "An absolute URL." },
     "etag": { "type": "string", "description": "An entity tag, verbatim: quotes and W/ included." },
@@ -12,6 +12,11 @@
         "json": {}
       },
       "additionalProperties": false
+    },
+    "links": {
+      "type": "array",
+      "description": "Metadata for the client to attach, which lws-client sends as Link headers.",
+      "items": { "type": "object", "properties": { "href": { "type": "string" }, "rel": { "type": "string" } }, "required": ["href", "rel"] }
     },
     "patch": {
       "type": "array",
@@ -41,14 +46,8 @@
   "operations": [
     {
       "name": "discover_storage", "title": "Discover a storage", "readOnly": true,
-      "description": "Find the storage a resource belongs to: HEAD the resource, follow its Link rel=\"https://www.w3.org/ns/lws#storage\", and read the storage description. Returns the description's id, types, storage root, services and verification methods, and the raw document.",
+      "description": "Find the storage a resource belongs to, as the client finds it: HEAD the resource, follow its Link rel=\"https://www.w3.org/ns/lws#storage\", and read the storage description. Returns the description's id, storage root and services, and the raw document.",
       "params": { "url": { "$def": "url", "description": "Any resource of the storage." } },
-      "required": ["url"]
-    },
-    {
-      "name": "get_storage_description", "title": "Read a storage description", "readOnly": true,
-      "description": "Read a storage description directly, by the storage's URL.",
-      "params": { "url": { "$def": "url", "description": "The storage URL." } },
       "required": ["url"]
     },
     {
@@ -59,26 +58,19 @@
     },
     {
       "name": "read", "title": "Read a resource", "readOnly": true,
-      "description": "GET a resource. Returns its metadata, whether it was not modified (a 304 to ifNoneMatch), the Content-Range of a range request, and the body: {text} for textual types, {base64} otherwise.",
+      "description": "GET a resource. Returns its metadata, whether it was not modified (a 304 to ifNoneMatch), and the body: {text} for textual types, {base64} otherwise.",
       "params": {
         "url": { "$def": "url" },
         "accept": { "type": "string", "description": "The Accept header." },
-        "rangeStart": { "type": "integer", "minimum": 0, "description": "The first byte of a range request." },
-        "rangeEnd": { "type": "integer", "minimum": 0, "description": "The last byte of a range request, inclusive." },
         "ifNoneMatch": { "$def": "etag", "description": "Read only if the ETag changed." },
-        "prefer": { "type": "string", "description": "The Prefer header." }
+        "rangeStart": { "type": "integer", "minimum": 0, "description": "The first byte of a range request." },
+        "rangeEnd": { "type": "integer", "minimum": 0, "description": "The last byte of a range request, inclusive." }
       },
       "required": ["url"]
     },
     {
-      "name": "read_container", "title": "Read a container page", "readOnly": true,
-      "description": "GET a container as application/lws+json: its id, types, totalItems, the items on this page, and the first/next/prev/last page links.",
-      "params": { "url": { "$def": "url", "description": "The container, or a page URL the storage gave." } },
-      "required": ["url"]
-    },
-    {
       "name": "list_container", "title": "List a container", "readOnly": true,
-      "description": "List a container's members, following its next links page by page.",
+      "description": "List a container's members, following its pages as the client follows them.",
       "params": { "url": { "$def": "url" }, "limit": { "$def": "limit" } },
       "required": ["url"]
     },
@@ -91,10 +83,7 @@
         "contentType": { "type": "string", "description": "Its media type; text defaults to text/plain, base64 to application/octet-stream, json to application/json." },
         "slug": { "type": "string", "description": "A name hint, sent as Slug." },
         "types": { "type": "array", "items": { "type": "string" }, "description": "Extra type IRIs, sent as Link rel=\"type\"." },
-        "links": {
-          "type": "array", "description": "Extra links to send, as Link headers.",
-          "items": { "type": "object", "properties": { "href": { "type": "string" }, "rel": { "type": "string" } }, "required": ["href", "rel"] }
-        }
+        "links": { "$def": "links" }
       },
       "required": ["container"]
     },
@@ -109,13 +98,14 @@
     },
     {
       "name": "update", "title": "Replace a resource", "idempotent": true,
-      "description": "PUT a data resource's new content. Returns the status, the new ETag and the metadata.",
+      "description": "PUT a data resource's new content. With links, its metadata changes in the same request, a combined update of content and metadata (lws-client sends them as Link headers, with Prefer: set-linkset); a client that cannot do that answers unsupported. Returns the status, the new ETag and the metadata.",
       "params": {
         "url": { "$def": "url" },
         "body": { "$def": "body" },
         "contentType": { "type": "string", "description": "The media type." },
         "ifMatch": { "$def": "etag", "description": "Replace only if the ETag still matches." },
-        "ifNoneMatch": { "type": "string", "description": "If-None-Match, such as *." }
+        "ifNoneMatch": { "type": "string", "description": "If-None-Match, such as *." },
+        "links": { "$def": "links", "description": "Metadata to set in the same request." }
       },
       "required": ["url", "body"]
     },
@@ -140,14 +130,8 @@
       "required": ["url"]
     },
     {
-      "name": "linkset_url", "title": "Find a linkset", "readOnly": true,
-      "description": "Find a resource's linkset through its Link rel=\"linkset\".",
-      "params": { "url": { "$def": "url", "description": "The resource." } },
-      "required": ["url"]
-    },
-    {
       "name": "read_linkset", "title": "Read a linkset", "readOnly": true,
-      "description": "Find and read a resource's linkset (RFC 9264). Returns its URL, ETag, the document, and its Allow and Accept-Patch.",
+      "description": "Find a resource's linkset (RFC 9264) as the client finds it, through its Link rel=\"linkset\", and read it. Returns its URL, ETag, the document, and its Allow and Accept-Patch.",
       "params": { "url": { "$def": "url", "description": "The resource, not the linkset." } },
       "required": ["url"]
     },
@@ -155,7 +139,7 @@
       "name": "update_linkset", "title": "Replace a linkset", "idempotent": true,
       "description": "PUT a linkset's new document, as application/linkset+json.",
       "params": {
-        "linksetUrl": { "$def": "url", "description": "The linkset's URL, from linkset_url or read_linkset." },
+        "linksetUrl": { "$def": "url", "description": "The linkset's URL, as read_linkset reported it." },
         "linkset": { "type": "object", "description": "The document: {\"linkset\": [{\"anchor\": …, \"<rel>\": [{\"href\": …}]}]}." },
         "ifMatch": { "$def": "etag" }
       },
@@ -165,7 +149,7 @@
       "name": "patch_linkset", "title": "Patch a linkset",
       "description": "PATCH a linkset with a JSON Patch on its document, such as add /linkset/0/describedby.",
       "params": {
-        "linksetUrl": { "$def": "url", "description": "The linkset's URL." },
+        "linksetUrl": { "$def": "url", "description": "The linkset's URL, as read_linkset reported it." },
         "patch": { "$def": "patch" },
         "ifMatch": { "$def": "etag" }
       },
@@ -173,54 +157,13 @@
     },
     {
       "name": "move", "title": "Move a resource",
-      "description": "Move a resource, or a container with everything in it, into another container: read its linkset and PATCH it, conditionally, replacing the up link (lws10-core Moving Resources). Returns where the resource and its linkset are now, and whether the storage kept the identifier. Check the storage description's moveCapability first: a storage without one refuses.",
+      "description": "Move a resource into another container: read its linkset and PATCH it, conditionally, replacing the up link (lws10-core Moving Resources). Returns the status, where the resource is now (take its URL from location: the storage may change it), and its metadata.",
       "params": {
         "url": { "$def": "url", "description": "The resource to move." },
         "destination": { "$def": "url", "description": "The container to move it into." },
         "ifMatch": { "$def": "etag", "description": "Overrides the ETag of the linkset as read." }
       },
       "required": ["url", "destination"]
-    },
-    {
-      "name": "subscribe", "title": "Subscribe to notifications",
-      "description": "Subscribe to webhook notifications about some resources. The inbox defaults to the client's own, from open_inbox.",
-      "params": {
-        "serviceUrl": { "$def": "url", "description": "The notification service's endpoint, from the storage description." },
-        "topics": { "type": "array", "items": { "type": "string" }, "description": "The resources to watch." },
-        "inbox": { "$def": "url", "description": "Where the storage delivers notifications." },
-        "expires": { "type": "string", "description": "When the subscription should end, RFC 3339." }
-      },
-      "required": ["serviceUrl", "topics"]
-    },
-    {
-      "name": "list_subscriptions", "title": "List subscriptions", "readOnly": true,
-      "description": "List the subscriptions of a notification service.",
-      "params": { "serviceUrl": { "$def": "url" }, "limit": { "$def": "limit" } },
-      "required": ["serviceUrl"]
-    },
-    {
-      "name": "get_subscription", "title": "Read a subscription", "readOnly": true,
-      "description": "Read a subscription.",
-      "params": { "url": { "$def": "url" } },
-      "required": ["url"]
-    },
-    {
-      "name": "unsubscribe", "title": "Unsubscribe", "destructive": true, "idempotent": true,
-      "description": "Delete a subscription.",
-      "params": { "url": { "$def": "url" } },
-      "required": ["url"]
-    },
-    {
-      "name": "verify_notification", "title": "Verify a notification", "readOnly": true,
-      "description": "Verify a webhook delivery with the client's WebhookVerifier (RFC 9421 signature, Content-Digest, the storage's published key) and parse its notification. Deliveries to the client's own inbox are verified this way already; see inbox_deliveries.",
-      "params": {
-        "method": { "type": "string" },
-        "url": { "$def": "url", "description": "The inbox URL as it was registered." },
-        "headers": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "Every header field, name to list of values." },
-        "bodyBase64": { "type": "string", "contentEncoding": "base64" },
-        "trustedStorages": { "type": "array", "items": { "type": "string" }, "description": "Accept notifications from these storages only." }
-      },
-      "required": ["method", "url", "headers", "bodyBase64"]
     },
     {
       "name": "request_access", "title": "Request access",
@@ -277,34 +220,57 @@
       "required": ["url"]
     },
     {
-      "name": "read_type_index", "title": "Read the type index", "readOnly": true,
-      "description": "Read a page of a type index: the types and the page links.",
-      "params": { "url": { "$def": "url", "description": "The TypeIndexService endpoint, or a page URL it gave." } },
-      "required": ["url"]
+      "name": "subscribe", "title": "Subscribe to notifications",
+      "description": "Subscribe to webhook notifications about some resources. The inbox defaults to the client's own, from open_inbox.",
+      "params": {
+        "serviceUrl": { "$def": "url", "description": "The notification service's endpoint, from the storage description." },
+        "topics": { "type": "array", "items": { "type": "string" }, "description": "The resources to watch." },
+        "inbox": { "$def": "url", "description": "Where the storage delivers notifications." },
+        "expires": { "type": "string", "description": "When the subscription should end, RFC 3339." }
+      },
+      "required": ["serviceUrl", "topics"]
     },
     {
-      "name": "list_types", "title": "List indexed types", "readOnly": true,
-      "description": "List every type a type index holds, following its pages.",
+      "name": "list_subscriptions", "title": "List subscriptions", "readOnly": true,
+      "description": "List the subscriptions of a notification service.",
       "params": { "serviceUrl": { "$def": "url" }, "limit": { "$def": "limit" } },
       "required": ["serviceUrl"]
     },
     {
-      "name": "search_types", "title": "Search by type", "readOnly": true,
-      "description": "Search a type search service with HTTP QUERY (application/lws-query+json) and return the first page of results.",
-      "params": { "serviceUrl": { "$def": "url", "description": "The TypeSearchService endpoint." }, "query": { "$def": "query" } },
-      "required": ["serviceUrl", "query"]
+      "name": "get_subscription", "title": "Read a subscription", "readOnly": true,
+      "description": "Read a subscription.",
+      "params": { "url": { "$def": "url" } },
+      "required": ["url"]
     },
     {
-      "name": "search_all", "title": "Search by type, every page", "readOnly": true,
-      "description": "Search a type search service and follow the results' next links.",
-      "params": { "serviceUrl": { "$def": "url" }, "query": { "$def": "query" }, "limit": { "$def": "limit" } },
-      "required": ["serviceUrl", "query"]
+      "name": "unsubscribe", "title": "Unsubscribe", "destructive": true, "idempotent": true,
+      "description": "Delete a subscription.",
+      "params": { "url": { "$def": "url" } },
+      "required": ["url"]
     },
     {
-      "name": "accepted_query_formats", "title": "Query formats", "readOnly": true,
-      "description": "Ask a type search service, with OPTIONS, which query formats it accepts (Accept-Query).",
-      "params": { "serviceUrl": { "$def": "url" } },
+      "name": "verify_notification", "title": "Verify a notification", "readOnly": true,
+      "description": "Verify a webhook delivery with the client's WebhookVerifier (RFC 9421 signature, Content-Digest, the storage's published key) and parse its notification. Returns the storage, the key id and the activities, or a verification error. Deliveries to the client's own inbox are verified this way already; see inbox_deliveries.",
+      "params": {
+        "method": { "type": "string" },
+        "url": { "$def": "url", "description": "The inbox URL as it was registered." },
+        "headers": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "Every header field, name to list of values." },
+        "bodyBase64": { "type": "string", "contentEncoding": "base64" },
+        "trustedStorages": { "type": "array", "items": { "type": "string" }, "description": "Accept notifications from these storages only." }
+      },
+      "required": ["method", "url", "headers", "bodyBase64"]
+    },
+    {
+      "name": "list_types", "title": "List indexed types", "readOnly": true,
+      "description": "List every type a type index holds, following its pages.",
+      "params": { "serviceUrl": { "$def": "url", "description": "The TypeIndexService endpoint." }, "limit": { "$def": "limit" } },
       "required": ["serviceUrl"]
+    },
+    {
+      "name": "search", "title": "Search by type", "readOnly": true,
+      "description": "Search a type search service with an application/lws-query+json query, and follow the results' pages. The client chooses how to send the query, the query format included, from what the service advertises.",
+      "params": { "serviceUrl": { "$def": "url", "description": "The TypeSearchService endpoint." }, "query": { "$def": "query" }, "limit": { "$def": "limit" } },
+      "required": ["serviceUrl", "query"]
     }
   ]
 }

@@ -187,11 +187,12 @@ models, the discovery and move vectors) and run every operation against an in-pr
 including the full `401 → protected resource metadata → storage description → AS metadata → token exchange → retry`
 flow with every case of `discovery.json`, its security checks, and moves.
 
-The [driver](../driver) adapter builds against this library:
+The [driver](../driver) adapter, which speaks `touchstone-driver/1`, builds against this library. Check it against
+the mock server, which is on plain http, from the repository root:
 
 ```sh
 dotnet publish driver/adapters/csharp -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o driver/adapters/csharp/bin
-node driver/adapters/check.mjs -- driver/adapters/csharp/bin/lws-driver-adapter-csharp
+LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- driver/adapters/csharp/bin/lws-driver-adapter-csharp
 ```
 
 The test project uses xUnit v3 (`xunit.v3` 4.0.1) through `xunit.runner.visualstudio` and `Microsoft.NET.Test.Sdk`,

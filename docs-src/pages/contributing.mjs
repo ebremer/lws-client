@@ -23,6 +23,7 @@ ${table(
     ["<code>testing/mock-server/</code>", "Zero-dependency Node.js LWS server used by interop tests"],
     ["<code>java/</code> <code>js/</code> <code>cpp/</code> <code>rust/</code> <code>go/</code> <code>python/</code> <code>csharp/</code> <code>swift/</code> <code>php/</code> <code>kotlin/</code>", "The clients, each with a README, tests and examples (Swift's manifest is the root <code>Package.swift</code>, PHP's the root <code>composer.json</code>)"],
     ["<code>wasm/</code>", "The Rust client as a WebAssembly component, and its WIT interface (<code>wasm/wit/lws.wit</code>)"],
+    ["<code>driver/</code>", "An MCP server that drives every client, and one adapter per language, which speaks Touchstone's client driver protocol, <code>touchstone-driver/1</code>"],
     ["<code>docs-src/</code>", "Sources of this website: page modules, snippet books, layout"],
     ["<code>docs/</code>", "The generated GitHub Pages site (do not edit the HTML by hand)"],
     ["<code>.github/workflows/ci.yml</code>", "CI: builds and tests every client and runs the interop scenario"],
@@ -61,6 +62,10 @@ export LWS_TEST_SERVER=http://localhost:8787`)}
   <li><strong>Mock server.</strong> Teach <code>testing/mock-server</code> the server side, with tests.</li>
   <li><strong>All ten clients.</strong> Implement the change idiomatically in each language, run its tests, then run
   the interop scenario.</li>
+  <li><strong>Driver adapters.</strong> If the change adds or alters an operation, update the driver's tool catalog and all
+  eleven adapters, and check each with <code>LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- &lt;adapter&gt;</code>.
+  The adapters speak Touchstone's <code>touchstone-driver/1</code>, of which <code>driver/PROTOCOL.md</code> is a copy, so a new
+  operation is added to the protocol in Touchstone first.</li>
   <li><strong>Docs.</strong> Update the snippet books and pages, and re-run the sample checks (below).</li>
 </ol>
 

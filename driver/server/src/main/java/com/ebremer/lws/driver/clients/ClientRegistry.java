@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +29,19 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** The clients the driver runs, and the operations it sends them. */
+/**
+ * The clients the driver runs, and the operations it sends them.
+ *
+ * <p>Two outcomes are the driver's own rather than an adapter's: {@code unsupported}, for an operation the client's
+ * adapter does not list (the protocol's kind, which the adapter would answer too), and {@code DriverError}, recorded
+ * for an inbox delivery the driver could not have verified because the client's verifier would not start or stopped
+ * answering. {@code DriverError} is not a kind of the protocol.
+ */
 @Service
 public class ClientRegistry {
+
+    /** The error kind the driver records for a failure of its own, as opposed to the kinds an adapter reports. */
+    private static final String DRIVER_ERROR = "DriverError";
 
     /** The arguments that name a URL the client requests, and so must be inside the allowed targets. */
     private static final Set<String> TARGET_ARGUMENTS = Set.of("url", "container", "parent", "linksetUrl", "serviceUrl");
@@ -78,9 +89,10 @@ public class ClientRegistry {
             if (!response.path("ok").asBoolean()) {
                 throw new DriverException("configure failed: " + response.get("error"));
             }
-            DriverClient client = new DriverClient(id, language, label, configuration, (ObjectNode) response.get("result"), adapter);
+            ObjectNode configured = response.get("result") instanceof ObjectNode result ? result : json.createObjectNode();
+            DriverClient client = new DriverClient(id, language, label, configuration, configured, adapter);
             clients.put(id, client);
-            LOG.info("started {} ({}{})", id, adapter.hello().library(), label == null ? "" : ", " + label);
+            LOG.info("started {} ({}{})", id, adapter.hello().client().nameAndVersion(), label == null ? "" : ", " + label);
             return client;
         } catch (RuntimeException e) {
             adapter.close();
@@ -112,7 +124,7 @@ public class ClientRegistry {
 
     /**
      * Sends one operation to a client and returns its response, {@code {"ok": …, "result" | "error": …}}. An
-     * operation the client's adapter does not implement is an {@code Unsupported} outcome, without asking it.
+     * operation the client's adapter does not list is an {@code unsupported} outcome, without asking it.
      */
     public ObjectNode call(String id, String op, ObjectNode args) {
         DriverClient client = get(id);
@@ -121,7 +133,7 @@ public class ClientRegistry {
             ObjectNode response = json.createObjectNode();
             response.put("ok", false);
             ObjectNode error = response.putObject("error");
-            error.put("kind", "Unsupported");
+            error.put("kind", "unsupported");
             error.put("message", "the " + client.language() + " adapter does not implement " + op);
             return response;
         }
@@ -158,7 +170,11 @@ public class ClientRegistry {
     }
 
     /**
-     * Takes one delivery to a client's inbox: verifies it with the client's library and records it.
+     * Takes one delivery to a client's inbox: verifies it with the client's library and records it. The answer is the
+     * client's verdict (driver/PROTOCOL.md section 5.2): {@code 202} when it verified the delivery, and {@code 401}
+     * when it did not, which its adapter reports as a {@code verification} error (any other error kind means it did
+     * not verify it either). {@code 503} is the driver's own failure: the client's verifier would not start or stopped
+     * answering, so nobody judged the delivery; its outcome is recorded with the kind {@code DriverError}.
      *
      * @return the delivery, with the status to answer it with, or null when there is no such inbox
      */
@@ -186,13 +202,12 @@ public class ClientRegistry {
         int answer;
         try {
             outcome = inbox.verifier().call("verify_notification", args, properties.operationTimeout());
-            boolean verified = outcome.path("ok").asBoolean();
-            answer = verified ? 202 : "SignatureVerificationError".equals(outcome.path("error").path("kind").asString()) ? 401 : 400;
+            answer = outcome.path("ok").asBoolean() ? 202 : 401;
         } catch (DriverException e) {
             outcome = json.createObjectNode();
             outcome.put("ok", false);
             ObjectNode error = outcome.putObject("error");
-            error.put("kind", "DriverError");
+            error.put("kind", DRIVER_ERROR);
             error.put("message", e.getMessage());
             answer = 503;
         }
@@ -240,8 +255,21 @@ public class ClientRegistry {
             throw new DriverException("no language " + language + "; the driver has " + String.join(", ",
                     properties.languages().keySet().stream().sorted().toList()));
         }
-        return AdapterProcess.start(name, config.command(), properties.homeDirectory(), config.environment(), json,
+        return AdapterProcess.start(name, config.command(), properties.homeDirectory(), environment(config), json,
                 properties.startupTimeout());
+    }
+
+    /**
+     * An adapter's extra environment: {@code LWS_DRIVER_INSECURE_HTTP=1} when {@code lws.driver.insecure-http} is on,
+     * then the language's own {@code environment}, which wins.
+     */
+    private Map<String, String> environment(DriverProperties.Language config) {
+        Map<String, String> environment = new HashMap<>();
+        if (properties.insecureHttp()) {
+            environment.put(AdapterProcess.INSECURE_HTTP, "1");
+        }
+        environment.putAll(config.environment());
+        return environment;
     }
 
     private AdapterProcess startVerifier(DriverClient client) {

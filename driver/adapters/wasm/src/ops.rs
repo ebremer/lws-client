@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The operations of driver/PROTOCOL.md section 4, each a call of the component's own operation
+//! The operations of driver/PROTOCOL.md section 5, each a call of the component's own operation
 //! (wit/lws.wit) with its own options.
 
 use serde_json::{Map, Value, json};
@@ -8,43 +8,35 @@ use wasmtime::component::ResourceAny;
 
 use crate::Args;
 use crate::args::{
-    self, limit, optional_array, optional_bool, optional_index, optional_object, optional_positive,
-    optional_str, required_array, required_object, required_str,
+    self, limit, optional_array, optional_bool, optional_index, optional_positive, optional_str,
+    required_array, required_object, required_str,
 };
 use crate::errors::Failure;
 use crate::lws::{
-    Auth, BearerToken, CreateOptions, DeleteOptions, Error, Item, KeyAlgorithm, Link, MoveOptions,
-    Options, ReadOptions, SelfSignedKey, SubjectToken, SubscriptionRequest, UpdateOptions,
+    Auth, BearerToken, CreateOptions, DeleteOptions, Error, Item, Link, MoveOptions, Options,
+    ReadOptions, SelfSignedKey, SubjectToken, SubscriptionRequest, UpdateOptions,
 };
 use crate::results::{self, Object};
 use crate::runtime::{Host, Instance, Runtime};
 
 type Result<T> = std::result::Result<T, Failure>;
 
-/// Every operation this adapter implements, in the order of PROTOCOL.md section 4.
+/// Every operation this adapter implements, in the order of PROTOCOL.md section 5.
 pub(crate) const OPERATIONS: &[&str] = &[
     "configure",
     "discover_storage",
-    "get_storage_description",
     "head",
     "read",
-    "read_container",
     "list_container",
     "create",
     "create_container",
     "update",
     "patch",
     "delete",
-    "linkset_url",
     "read_linkset",
     "update_linkset",
     "patch_linkset",
     "move",
-    "subscribe",
-    "list_subscriptions",
-    "get_subscription",
-    "unsubscribe",
-    "verify_notification",
     "request_access",
     "get_access_request",
     "list_access_requests",
@@ -53,13 +45,25 @@ pub(crate) const OPERATIONS: &[&str] = &[
     "get_access_grant",
     "list_access_grants",
     "revoke_access_grant",
-    "read_type_index",
+    "subscribe",
+    "list_subscriptions",
+    "get_subscription",
+    "unsubscribe",
+    "verify_notification",
     "list_types",
-    "search_types",
-    "search_all",
-    "accepted_query_formats",
+    "search",
     "shutdown",
 ];
+
+/// The kinds of `configure` authentication the component supports (PROTOCOL.md section 5.1):
+/// `cid` is its `self-signed`. Its `did-key` is not offered, the protocol having none.
+pub(crate) const AUTH: &[&str] = &["none", "bearer", "cid", "openid", "saml"];
+
+/// The component's `allow-insecure-http`: an authorization server on plain http only for testing
+/// (a local session, the mock server), when `LWS_DRIVER_INSECURE_HTTP` is `1`.
+fn allow_insecure_http() -> bool {
+    std::env::var("LWS_DRIVER_INSECURE_HTTP").is_ok_and(|v| v == "1")
+}
 
 /// The options of the client before the first `configure`: anonymous, the defaults.
 fn default_options() -> Options {
@@ -68,7 +72,7 @@ fn default_options() -> Options {
         user_agent: None,
         timeout_ms: None,
         headers: Vec::new(),
-        allow_insecure_http: false,
+        allow_insecure_http: allow_insecure_http(),
     }
 }
 
@@ -120,9 +124,11 @@ impl State {
         Ok((instance, client))
     }
 
-    /// The library, as the component names it.
-    pub(crate) fn library(&self) -> String {
-        format!("{} (WebAssembly component)", self.library)
+    /// The library's version, from the component's `library` (`lws-client-rust/<version>`).
+    pub(crate) fn version(&self) -> &str {
+        self.library
+            .split_once('/')
+            .map_or(self.library.as_str(), |(_, version)| version)
     }
 
     /// Runs one operation of [`OPERATIONS`]. After a trap the instance is gone: the next
@@ -204,22 +210,12 @@ impl State {
                 let s = self.call(|c, s, me| c.call_discover_storage(s, me, url))?;
                 Ok(results::storage(&s))
             }
-            "get_storage_description" => {
-                let url = required_str(args, "url")?;
-                let s = self.call(|c, s, me| c.call_get_storage_description(s, me, url))?;
-                Ok(results::storage(&s))
-            }
             "head" => {
                 let url = required_str(args, "url")?;
                 let m = self.call(|c, s, me| c.call_head(s, me, url))?;
                 Ok(results::metadata(&m))
             }
             "read" => self.read(args),
-            "read_container" => {
-                let url = required_str(args, "url")?;
-                let p = self.call(|c, s, me| c.call_read_container(s, me, url))?;
-                Ok(results::page(&p))
-            }
             "list_container" => {
                 let url = required_str(args, "url")?;
                 self.take_items(|c, s, me| c.call_list_container(s, me, url), args)
@@ -240,7 +236,7 @@ impl State {
             "patch" => {
                 let url = required_str(args, "url")?;
                 let patch = args::patch(args.get("patch"))?;
-                let options = update_options(optional_str(args, "ifMatch")?, None);
+                let options = update_options(optional_str(args, "ifMatch")?, None, None);
                 let u = self.call(|c, s, me| c.call_patch(s, me, url, &patch, &options))?;
                 Ok(results::update(&u))
             }
@@ -253,11 +249,6 @@ impl State {
                 };
                 self.call(|c, s, me| c.call_delete(s, me, url, &options))?;
                 Ok(json!({}))
-            }
-            "linkset_url" => {
-                let url = required_str(args, "url")?;
-                let linkset = self.call(|c, s, me| c.call_linkset_url(s, me, url))?;
-                Ok(json!({ "linkset": linkset }))
             }
             "read_linkset" => {
                 let url = required_str(args, "url")?;
@@ -273,7 +264,7 @@ impl State {
             "update_linkset" => {
                 let url = required_str(args, "linksetUrl")?;
                 let linkset = args::document(required_object(args, "linkset")?);
-                let options = update_options(optional_str(args, "ifMatch")?, None);
+                let options = update_options(optional_str(args, "ifMatch")?, None, None);
                 let u =
                     self.call(|c, s, me| c.call_update_linkset(s, me, url, &linkset, &options))?;
                 Ok(results::update(&u))
@@ -281,7 +272,7 @@ impl State {
             "patch_linkset" => {
                 let url = required_str(args, "linksetUrl")?;
                 let patch = args::patch(args.get("patch"))?;
-                let options = update_options(optional_str(args, "ifMatch")?, None);
+                let options = update_options(optional_str(args, "ifMatch")?, None, None);
                 let u = self.call(|c, s, me| c.call_patch_linkset(s, me, url, &patch, &options))?;
                 Ok(results::update(&u))
             }
@@ -361,28 +352,12 @@ impl State {
                 self.call(|c, s, me| c.call_revoke_access_grant(s, me, url))?;
                 Ok(json!({}))
             }
-            "read_type_index" => {
-                let url = required_str(args, "url")?;
-                let page = self.call(|c, s, me| c.call_read_type_index(s, me, url))?;
-                Ok(results::type_index_page(&page))
-            }
             "list_types" => self.list_types(args),
-            "search_types" => {
-                let service = required_str(args, "serviceUrl")?;
-                let query = args::query(required_object(args, "query")?)?;
-                let page = self.call(|c, s, me| c.call_search_types(s, me, service, &query))?;
-                Ok(results::page(&page))
-            }
-            "search_all" => {
+            // Every page of the results: the component's `search-all` follows them.
+            "search" => {
                 let service = required_str(args, "serviceUrl")?;
                 let query = args::query(required_object(args, "query")?)?;
                 self.take_items(|c, s, me| c.call_search_all(s, me, service, &query), args)
-            }
-            "accepted_query_formats" => {
-                let service = required_str(args, "serviceUrl")?;
-                let formats =
-                    self.call(|c, s, me| c.call_accepted_query_formats(s, me, service))?;
-                Ok(json!({ "formats": formats }))
             }
             "shutdown" => Ok(json!({})),
             other => Err(Failure::unsupported(format!("unknown operation '{other}'"))),
@@ -392,7 +367,7 @@ impl State {
     // -----------------------------------------------------------------------------------------
     // configure
 
-    /// Builds the client every later operation uses (PROTOCOL.md section 4.1).
+    /// Builds the client every later operation uses (PROTOCOL.md section 5.1).
     fn configure(&mut self, args: &Args) -> Result<Value> {
         let none = Map::from_iter([("type".to_owned(), Value::from("none"))]);
         let auth = match args.get("auth") {
@@ -400,57 +375,38 @@ impl State {
             Some(Value::Object(auth)) => auth,
             Some(_) => return Err(Failure::invalid("argument 'auth' must be an object")),
         };
-        let auth = match auth.get("type").and_then(Value::as_str) {
-            Some("none") => Auth::None,
-            Some("bearer") => Auth::Bearer(BearerToken {
+        let auth = match required_str(auth, "type")? {
+            "none" => Auth::None,
+            "bearer" => Auth::Bearer(BearerToken {
                 token: required_str(auth, "token")?.to_owned(),
-                realm: optional_str(auth, "realm")?.map(str::to_owned),
+                realm: None,
             }),
-            Some("openid") => Auth::Openid(SubjectToken::Fixed(
+            "openid" => Auth::Openid(SubjectToken::Fixed(
                 required_str(auth, "idToken")?.to_owned(),
             )),
-            Some("selfSigned") => Auth::SelfSigned(SelfSignedKey {
+            "saml" => Auth::Saml(SubjectToken::Fixed(
+                required_str(auth, "assertion")?.to_owned(),
+            )),
+            // The component's self-signed identity is the protocol's cid.
+            "cid" => Auth::SelfSigned(SelfSignedKey {
                 agent: required_str(auth, "agent")?.to_owned(),
                 private_jwk: args::document(required_object(auth, "privateJwk")?),
                 kid: optional_str(auth, "kid")?.map(str::to_owned),
             }),
-            Some("didKey") => {
-                Auth::DidKey(match optional_str(auth, "algorithm")?.unwrap_or("ES256") {
-                    "ES256" => KeyAlgorithm::Es256,
-                    "EdDSA" => KeyAlgorithm::Eddsa,
-                    other => return Err(Failure::invalid(format!("unknown algorithm '{other}'"))),
-                })
-            }
             other => {
-                let other = other.map_or_else(
-                    || {
-                        auth.get("type")
-                            .map_or("undefined".to_owned(), Value::to_string)
-                    },
-                    str::to_owned,
-                );
-                return Err(Failure::invalid(format!("unknown auth type '{other}'")));
+                return Err(Failure::unsupported(format!(
+                    "auth type '{other}' is not supported"
+                )));
             }
         };
-        let mut headers = Vec::new();
-        if let Some(fields) = optional_object(args, "headers")? {
-            for (name, value) in fields {
-                let Some(value) = value.as_str() else {
-                    return Err(Failure::invalid(format!(
-                        "header '{name}' must have a string value"
-                    )));
-                };
-                headers.push((name.clone(), value.to_owned()));
-            }
-        }
         let options = Options {
             auth,
             user_agent: optional_str(args, "userAgent")?.map(str::to_owned),
             timeout_ms: optional_positive(args, "timeoutSeconds")?
                 .map(|seconds| seconds.saturating_mul(1000)),
-            headers,
-            // The token-exchange option of section 6.2, step 3; it applies to token exchange only.
-            allow_insecure_http: optional_bool(args, "allowInsecureHttp")? == Some(true),
+            headers: Vec::new(),
+            // It applies to token exchange only.
+            allow_insecure_http: allow_insecure_http(),
         };
         let Instance { store, lws } = &mut self.instance;
         let client = lws.ebremer_lws_client().client();
@@ -458,9 +414,9 @@ impl State {
         let identity = trapped(client.call_identity(&mut *store, new))?;
         trapped(self.client.resource_drop(&mut *store))?;
         self.client = new;
-        let mut result = Object::new().set("library", self.library());
+        let mut result = Object::new();
         if let Some(identity) = identity {
-            result = result.set("agent", identity.agent).set("kid", identity.kid);
+            result = result.set("agent", identity.agent);
         }
         Ok(result.into())
     }
@@ -482,7 +438,7 @@ impl State {
             range_start,
             range_end,
             if_none_match: optional_str(args, "ifNoneMatch")?.map(str::to_owned),
-            prefer: optional_str(args, "prefer")?.map(str::to_owned),
+            prefer: None,
             headers: Vec::new(),
         };
         let r = self.call(|c, s, me| c.call_read(s, me, url, &options))?;
@@ -501,31 +457,13 @@ impl State {
         let container = required_str(args, "container")?;
         let (bytes, content_type) =
             args::body(args.get("body"), optional_str(args, "contentType")?)?;
-        let mut links = Vec::new();
-        if let Some(values) = optional_array(args, "links")? {
-            for link in values {
-                let (Some(href), Some(rel)) = (
-                    link.get("href").and_then(Value::as_str),
-                    link.get("rel").and_then(Value::as_str),
-                ) else {
-                    return Err(Failure::invalid(
-                        "argument 'links' must be a list of {\"href\", \"rel\"} objects",
-                    ));
-                };
-                links.push(Link {
-                    href: href.to_owned(),
-                    rel: rel.to_owned(),
-                    params: Vec::new(),
-                });
-            }
-        }
         let options = CreateOptions {
             slug: optional_str(args, "slug")?.map(str::to_owned),
             types: match optional_array(args, "types")? {
                 Some(types) => args::owned_strings("types", types)?,
                 None => Vec::new(),
             },
-            links,
+            links: links(args)?.unwrap_or_default(),
             headers: Vec::new(),
         };
         let c =
@@ -543,6 +481,7 @@ impl State {
         let options = update_options(
             optional_str(args, "ifMatch")?,
             optional_str(args, "ifNoneMatch")?,
+            links(args)?,
         );
         let u = self.call(|c, s, me| c.call_update(s, me, url, &bytes, &content_type, &options))?;
         Ok(results::update(&u))
@@ -583,7 +522,7 @@ impl State {
     // Notifications
 
     /// Verifies a delivery with the component's webhook verifier, which fetches the storage
-    /// description through the configured client (PROTOCOL.md section 4.2).
+    /// description through the configured client (PROTOCOL.md section 5.2).
     fn verify_notification(&mut self, args: &Args) -> Result<Value> {
         let fields = required_object(args, "headers")?;
         let method = required_str(args, "method")?;
@@ -635,12 +574,42 @@ impl State {
     }
 }
 
-fn update_options(if_match: Option<&str>, if_none_match: Option<&str>) -> UpdateOptions {
+/// The optional `links` argument (PROTOCOL.md section 4).
+fn links(args: &Args) -> Result<Option<Vec<Link>>> {
+    let Some(values) = optional_array(args, "links")? else {
+        return Ok(None);
+    };
+    let mut links = Vec::new();
+    for link in values {
+        let (Some(href), Some(rel)) = (
+            link.get("href").and_then(Value::as_str),
+            link.get("rel").and_then(Value::as_str),
+        ) else {
+            return Err(Failure::invalid(
+                "argument 'links' must be a list of {\"href\", \"rel\"} objects",
+            ));
+        };
+        links.push(Link {
+            href: href.to_owned(),
+            rel: rel.to_owned(),
+            params: Vec::new(),
+        });
+    }
+    Ok(Some(links))
+}
+
+/// The options of a PUT or PATCH. With `links`, the combined update: the links go in Link headers
+/// of the request, which replace the resource's linkset with them (`set-linkset`).
+fn update_options(
+    if_match: Option<&str>,
+    if_none_match: Option<&str>,
+    links: Option<Vec<Link>>,
+) -> UpdateOptions {
     UpdateOptions {
         if_match: if_match.map(str::to_owned),
         if_none_match: if_none_match.map(str::to_owned),
-        links: Vec::new(),
-        set_linkset: false,
+        set_linkset: links.is_some(),
+        links: links.unwrap_or_default(),
         headers: Vec::new(),
     }
 }
@@ -676,7 +645,7 @@ mod tests {
             // is unknown, and none traps.
             let outcome = state.run(op, &Args::new());
             if let Err(Failure::Adapter { kind, message }) = &outcome {
-                assert_ne!(*kind, "Unsupported", "{op}: {message}");
+                assert_ne!(*kind, "unsupported", "{op}: {message}");
             }
             assert!(
                 !matches!(outcome, Err(Failure::Trap(_))),

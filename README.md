@@ -265,8 +265,10 @@ Each language directory has a `README.md` with build, test and example commands.
 ## Driving the clients
 
 [`driver/`](driver) is an MCP server (Spring AI) that controls all ten clients, and the component, through a
-small adapter per language, so that a test service such as [Touchstone](https://github.com/ebremer/touchstone) can make any
-of them perform LWS operations and judge what it sends. See [`driver/README.md`](driver/README.md).
+small adapter per language, so that a test service or an agent can make any of them perform LWS operations and
+judge what it sends. The adapters speak [Touchstone](https://github.com/ebremer/touchstone)'s client driver
+protocol, `touchstone-driver/1` ([`driver/PROTOCOL.md`](driver/PROTOCOL.md) is a copy of Touchstone's), so
+Touchstone drives each client through its client sessions itself. See [`driver/README.md`](driver/README.md).
 
 ## Repository layout
 
@@ -276,7 +278,7 @@ conformance/       Shared fixtures (JSON test vectors) and the interop scenario
 testing/           Mock LWS server used for interop tests
 java/ js/ cpp/ rust/ go/ python/ csharp/ swift/ php/ kotlin/   The ten clients (Package.swift and composer.json, at the root, build swift/ and php/)
 wasm/              The Rust client as a WebAssembly component (its interface: wasm/wit/lws.wit)
-driver/            MCP server that drives every client, and one adapter per language
+driver/            MCP server that drives every client, and one touchstone-driver/1 adapter per language
 docs/              GitHub Pages site (generated from docs-src/ with `node docs-src/build.mjs`)
 ```
 

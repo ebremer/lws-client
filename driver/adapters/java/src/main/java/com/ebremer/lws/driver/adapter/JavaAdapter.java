@@ -19,12 +19,11 @@ import com.ebremer.lws.auth.Authenticator;
 import com.ebremer.lws.auth.BearerTokenAuthenticator;
 import com.ebremer.lws.auth.CredentialProvider;
 import com.ebremer.lws.auth.Jwk;
-import com.ebremer.lws.auth.KeyPairs;
 import com.ebremer.lws.auth.OpenIdCredentials;
+import com.ebremer.lws.auth.SamlCredentials;
 import com.ebremer.lws.auth.SelfSignedCredentials;
 import com.ebremer.lws.auth.TokenExchangeAuthenticator;
 import com.ebremer.lws.http.Link;
-import com.ebremer.lws.index.TypeIndexPage;
 import com.ebremer.lws.notify.Notification;
 import com.ebremer.lws.notify.VerifiedNotification;
 import com.ebremer.lws.notify.WebhookSubscriptionRequest;
@@ -44,7 +43,6 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,16 +58,26 @@ import java.util.stream.Stream;
 
 /**
  * The Java adapter of the lws-client driver: runs the operations of {@code driver/PROTOCOL.md}
- * ({@code lws-driver/1}) with lws-client for Java. It reads one JSON request per line on stdin and writes
- * one JSON response per line on stdout; everything else goes to stderr.
+ * (Touchstone's client driver protocol, {@code touchstone-driver/1}) with lws-client for Java. It reads one
+ * JSON request per line on stdin and writes one JSON response per line on stdout; everything else goes to
+ * stderr.
  *
  * <p>The adapter is a thin wrapper: it calls the library's operations with the library's options and
  * reports the library's results and errors, without retrying or fixing anything up.
+ *
+ * <p>With {@code LWS_DRIVER_INSECURE_HTTP=1} in its environment, the client may use an authorization server
+ * on plain http (a local session, the mock server); otherwise it requires https.
  */
 public final class JavaAdapter {
-    static final String PROTOCOL = "lws-driver/1";
+    static final String PROTOCOL = "touchstone-driver/1";
+    /** The client under test, as the hello names it. */
+    static final String CLIENT = "lws-client (Java)";
+    static final String HOMEPAGE = "https://github.com/ebremer/lws-client";
     static final String LANGUAGE = "java";
-    static final String LIBRARY = "lws-client-java/" + LwsClient.VERSION;
+    /** The kinds of {@code configure} authentication the library supports (PROTOCOL.md section 5.1). */
+    static final List<String> AUTH = List.of("none", "bearer", "cid", "openid", "saml");
+    /** Whether the client may use an authorization server on plain http: {@code LWS_DRIVER_INSECURE_HTTP=1}. */
+    static final boolean INSECURE_HTTP = "1".equals(System.getenv("LWS_DRIVER_INSECURE_HTTP"));
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -88,17 +96,14 @@ public final class JavaAdapter {
         this.out = out;
         operations.put("configure", this::configure);
         operations.put("discover_storage", a -> Results.storage(client.discoverStorage(Args.requiredUri(a, "url"))));
-        operations.put("get_storage_description", a -> Results.storage(client.getStorageDescription(Args.requiredUri(a, "url"))));
         operations.put("head", a -> Results.metadata(client.head(Args.requiredUri(a, "url"))));
         operations.put("read", this::read);
-        operations.put("read_container", a -> Results.page(client.readContainer(Args.requiredUri(a, "url"))));
         operations.put("list_container", a -> items(client.listContainer(Args.requiredUri(a, "url")), Args.limit(a)));
         operations.put("create", this::create);
         operations.put("create_container", this::createContainer);
         operations.put("update", this::update);
         operations.put("patch", this::patch);
         operations.put("delete", this::delete);
-        operations.put("linkset_url", this::linksetUrl);
         operations.put("read_linkset", this::readLinkset);
         operations.put("update_linkset", this::updateLinkset);
         operations.put("patch_linkset", this::patchLinkset);
@@ -134,18 +139,10 @@ public final class JavaAdapter {
             client.revokeAccessGrant(Args.requiredUri(a, "url"));
             return Results.object();
         });
-        operations.put("read_type_index", this::readTypeIndex);
         operations.put("list_types", a -> take(client.listTypes(Args.requiredUri(a, "serviceUrl")), Args.limit(a), "types", TextNode::valueOf));
-        operations.put("search_types",
-                a -> Results.page(client.searchTypes(Args.requiredUri(a, "serviceUrl"), Args.query(Args.requiredObject(a, "query")))));
-        operations.put("search_all", a -> {
+        operations.put("search", a -> {
             URI service = Args.requiredUri(a, "serviceUrl");
             return items(client.searchAll(service, Args.query(Args.requiredObject(a, "query"))), Args.limit(a));
-        });
-        operations.put("accepted_query_formats", a -> {
-            ObjectNode result = Results.object();
-            result.set("formats", Results.strings(client.acceptedQueryFormats(Args.requiredUri(a, "serviceUrl"))));
-            return result;
         });
         operations.put("shutdown", a -> Results.object());
     }
@@ -165,8 +162,12 @@ public final class JavaAdapter {
     private void serve(BufferedReader in) throws IOException {
         ObjectNode hello = Results.object();
         hello.put("protocol", PROTOCOL);
+        ObjectNode underTest = hello.putObject("client");
+        underTest.put("name", CLIENT);
+        underTest.put("version", LwsClient.VERSION);
+        underTest.put("homepage", HOMEPAGE);
         hello.put("language", LANGUAGE);
-        hello.put("library", LIBRARY);
+        hello.set("auth", Results.strings(AUTH));
         hello.set("operations", Results.strings(operations.keySet()));
         ObjectNode message = Results.object();
         message.set("hello", hello);
@@ -237,26 +238,20 @@ public final class JavaAdapter {
         JsonNode authArg = args.get("auth");
         if (!Args.absent(authArg) && !authArg.isObject()) throw AdapterException.invalid("argument 'auth' must be an object");
         JsonNode auth = Args.absent(authArg) ? Results.object().put("type", "none") : authArg;
-        Boolean allowInsecureHttp = Args.optionalBoolean(args, "allowInsecureHttp");
         ObjectNode result = Results.object();
-        result.put("library", LIBRARY);
         Authenticator authenticator;
         String type = Args.requiredString(auth, "type");
         switch (type) {
             case "none" -> authenticator = null;
-            case "bearer" -> {
-                String token = Args.requiredString(auth, "token");
-                String realm = Args.optionalString(auth, "realm");
-                authenticator = realm == null ? BearerTokenAuthenticator.unrestricted(token)
-                        : BearerTokenAuthenticator.of(token, Args.uri(realm, "realm"));
-            }
-            case "openid" -> authenticator = tokenExchange(OpenIdCredentials.of(Args.requiredString(auth, "idToken")), allowInsecureHttp);
-            case "selfSigned" -> {
+            case "bearer" -> authenticator = BearerTokenAuthenticator.unrestricted(Args.requiredString(auth, "token"));
+            case "openid" -> authenticator = tokenExchange(OpenIdCredentials.of(Args.requiredString(auth, "idToken")));
+            case "saml" -> authenticator = tokenExchange(SamlCredentials.ofEncoded(Args.requiredString(auth, "assertion")));
+            case "cid" -> {
                 URI agent = Args.requiredUri(auth, "agent");
                 ObjectNode jwk = Args.requiredObject(auth, "privateJwk");
                 String kid = Args.optionalString(auth, "kid");
                 if (kid == null) {
-                    if (!jwk.path("kid").isTextual()) throw AdapterException.invalid("selfSigned needs 'kid', or a 'kid' in the private JWK");
+                    if (!jwk.path("kid").isTextual()) throw AdapterException.invalid("cid needs 'kid', or a 'kid' in the private JWK");
                     kid = jwk.get("kid").textValue();
                 }
                 PrivateKey key;
@@ -265,23 +260,10 @@ public final class JavaAdapter {
                 } catch (IllegalArgumentException e) {
                     throw AdapterException.invalid("argument 'privateJwk' is not a usable private key: " + e.getMessage());
                 }
-                authenticator = tokenExchange(SelfSignedCredentials.forAgent(agent, key, kid), allowInsecureHttp);
+                authenticator = tokenExchange(SelfSignedCredentials.forAgent(agent, key, kid));
                 result.put("agent", agent.toString());
-                result.put("kid", kid);
             }
-            case "didKey" -> {
-                String algorithm = Optional.ofNullable(Args.optionalString(auth, "algorithm")).orElse("ES256");
-                KeyPair keys = switch (algorithm) {
-                    case "ES256" -> KeyPairs.generateP256();
-                    case "EdDSA" -> KeyPairs.generateEd25519();
-                    default -> throw AdapterException.invalid("unknown algorithm '" + algorithm + "'");
-                };
-                SelfSignedCredentials credentials = SelfSignedCredentials.didKey(keys);
-                authenticator = tokenExchange(credentials, allowInsecureHttp);
-                result.put("agent", credentials.agent().toString());
-                result.put("kid", credentials.keyId());
-            }
-            default -> throw AdapterException.invalid("unknown auth type '" + type + "'");
+            default -> throw AdapterException.unsupported("auth type '" + type + "' is not supported");
         }
         LwsClient.Builder builder = LwsClient.builder().authenticator(authenticator);
         String userAgent = Args.optionalString(args, "userAgent");
@@ -293,21 +275,13 @@ public final class JavaAdapter {
             }
             builder.timeout(Duration.ofNanos(Math.max(1, Math.round(timeoutSeconds * 1e9))));
         }
-        ObjectNode headers = Args.optionalObject(args, "headers");
-        if (headers != null) {
-            for (Map.Entry<String, JsonNode> h : headers.properties()) {
-                if (!h.getValue().isTextual()) throw AdapterException.invalid("header '" + h.getKey() + "' must be a string");
-                builder.header(h.getKey(), h.getValue().textValue());
-            }
-        }
         client = builder.build();
         return result;
     }
 
-    private static TokenExchangeAuthenticator tokenExchange(CredentialProvider credentials, Boolean allowInsecureHttp) {
-        TokenExchangeAuthenticator.Builder builder = TokenExchangeAuthenticator.builder(credentials);
-        if (allowInsecureHttp != null) builder.allowInsecureHttp(allowInsecureHttp);
-        return builder.build();
+    /** A token exchange with the credentials; plain http only with {@code LWS_DRIVER_INSECURE_HTTP=1}. */
+    private static TokenExchangeAuthenticator tokenExchange(CredentialProvider credentials) {
+        return TokenExchangeAuthenticator.builder(credentials).allowInsecureHttp(INSECURE_HTTP).build();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -324,8 +298,6 @@ public final class JavaAdapter {
         else if (end != null) throw AdapterException.invalid("rangeEnd needs rangeStart");
         String ifNoneMatch = Args.optionalString(args, "ifNoneMatch");
         if (ifNoneMatch != null) options.ifNoneMatch(ifNoneMatch);
-        String prefer = Args.optionalString(args, "prefer");
-        if (prefer != null) options.prefer(prefer);
         Resource resource = client.read(url, options.build());
         ObjectNode result = Results.object();
         result.set("metadata", Results.metadata(resource.metadata()));
@@ -343,13 +315,8 @@ public final class JavaAdapter {
         if (slug != null) options.slug(slug);
         ArrayNode types = Args.optionalArray(args, "types");
         if (types != null) Args.strings(types, "types").forEach(options::type);
-        ArrayNode links = Args.optionalArray(args, "links");
-        if (links != null) {
-            for (JsonNode l : links) {
-                if (!l.isObject()) throw AdapterException.invalid("argument 'links' must be a list of {href, rel} objects");
-                options.link(Link.of(Args.requiredUri(l, "href"), Args.requiredString(l, "rel")));
-            }
-        }
+        List<Link> links = Args.links(args);
+        if (links != null) links.forEach(options::link);
         return Results.created(client.create(container, body.body(), body.contentType(), options.build()));
     }
 
@@ -370,6 +337,13 @@ public final class JavaAdapter {
         if (ifMatch != null) options.ifMatch(ifMatch);
         String ifNoneMatch = Args.optionalString(args, "ifNoneMatch");
         if (ifNoneMatch != null) options.ifNoneMatch(ifNoneMatch);
+        // links: the combined update of content and metadata, the links in the PUT's Link header with
+        // Prefer: set-linkset.
+        List<Link> links = Args.links(args);
+        if (links != null) {
+            links.forEach(options::link);
+            options.setLinkset(true);
+        }
         return Results.update(client.update(url, body.body(), body.contentType(), options.build()));
     }
 
@@ -398,12 +372,6 @@ public final class JavaAdapter {
 
     // ---------------------------------------------------------------------------------------------
     // Linksets
-
-    private ObjectNode linksetUrl(ObjectNode args) {
-        ObjectNode result = Results.object();
-        result.put("linkset", client.linksetUrl(Args.requiredUri(args, "url")).toString());
-        return result;
-    }
 
     private ObjectNode readLinkset(ObjectNode args) {
         LinksetDocument doc = client.readLinkset(Args.requiredUri(args, "url"));
@@ -504,21 +472,6 @@ public final class JavaAdapter {
         } catch (LwsProtocolException e) {
             throw AdapterException.invalid("argument '" + name + "' is not a valid document: " + e.getMessage());
         }
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Type index and search
-
-    private ObjectNode readTypeIndex(ObjectNode args) {
-        TypeIndexPage page = client.readTypeIndex(Args.requiredUri(args, "url"));
-        ObjectNode result = Results.object();
-        Results.put(result, "totalItems", page.totalItems());
-        result.set("types", Results.strings(page.types()));
-        Results.put(result, "first", page.first());
-        Results.put(result, "next", page.next());
-        Results.put(result, "prev", page.prev());
-        Results.put(result, "last", page.last());
-        return result;
     }
 
     // ---------------------------------------------------------------------------------------------

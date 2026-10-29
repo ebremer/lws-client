@@ -8,7 +8,7 @@ using Ebremer.Lws.Notifications;
 
 namespace Ebremer.Lws.Driver.Adapter;
 
-/// <summary>The shared result shapes of PROTOCOL.md section 3.1, built from the library's own results.</summary>
+/// <summary>The shared result shapes of PROTOCOL.md section 4.1, built from the library's own results.</summary>
 internal static partial class Results
 {
     /// <summary>The serializer settings of protocol lines (compact, no HTML escaping).</summary>
@@ -79,20 +79,6 @@ internal static partial class Results
         Put(o, "format", i.Format);
         Put(o, "size", i.Size);
         Put(o, "modified", i.ModifiedRaw);
-        return o;
-    }
-
-    /// <summary>Page: a container page or a page of search results.</summary>
-    public static JsonObject Page(ContainerPage p)
-    {
-        var o = new JsonObject { ["id"] = Text(p.Id), ["types"] = Strings(p.Types) };
-        Put(o, "totalItems", p.TotalItems);
-        o["items"] = new JsonArray([.. p.Items.Select(i => (JsonNode)Item(i))]);
-        Put(o, "first", p.First);
-        Put(o, "next", p.Next);
-        Put(o, "prev", p.Prev);
-        Put(o, "last", p.Last);
-        o["metadata"] = Metadata(p.Metadata);
         return o;
     }
 
@@ -190,19 +176,6 @@ internal static partial class Results
         })]),
         ["raw"] = Raw(v.Notification.Raw),
     };
-
-    /// <summary>A type index page.</summary>
-    public static JsonObject TypeIndex(TypeIndexPage page)
-    {
-        var o = new JsonObject();
-        Put(o, "totalItems", page.TotalItems);
-        o["types"] = Strings(page.Types);
-        Put(o, "first", page.First);
-        Put(o, "next", page.Next);
-        Put(o, "prev", page.Prev);
-        Put(o, "last", page.Last);
-        return o;
-    }
 
     /// <summary>A linkset document read from a resource.</summary>
     public static JsonObject Linkset(LinksetDocument doc)

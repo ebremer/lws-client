@@ -9,7 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT"
-description = "The WebAssembly adapter of the lws-client driver (driver/PROTOCOL.md, lws-driver/1)."
+description = "The WebAssembly adapter of the lws-client driver (driver/PROTOCOL.md, touchstone-driver/1)."
 publish = false
 
 [dependencies]

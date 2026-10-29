@@ -12,7 +12,7 @@ import (
 	lws "github.com/ebremer/lws-client/go"
 )
 
-// The shared result shapes of PROTOCOL.md section 3.1. Absent values are omitted; lists that
+// The shared result shapes of PROTOCOL.md section 4.1. Absent values are omitted; lists that
 // are always present are never null.
 
 func list[T any](xs []T) []T {
@@ -99,30 +99,6 @@ func itemsResult(items []lws.ContainedResource) []itemJSON {
 		out = append(out, itemResult(i))
 	}
 	return out
-}
-
-type pageJSON struct {
-	ID         string       `json:"id,omitempty"`
-	Types      []string     `json:"types"`
-	TotalItems *int64       `json:"totalItems,omitempty"`
-	Items      []itemJSON   `json:"items"`
-	First      string       `json:"first,omitempty"`
-	Next       string       `json:"next,omitempty"`
-	Prev       string       `json:"prev,omitempty"`
-	Last       string       `json:"last,omitempty"`
-	Metadata   metadataJSON `json:"metadata"`
-}
-
-func pageResult(p *lws.ContainerPage) pageJSON {
-	r := pageJSON{
-		ID: p.ID, Types: list([]string(p.Types)), Items: itemsResult(p.Items),
-		First: p.First, Next: p.Next, Prev: p.Prev, Last: p.Last, Metadata: metadataResult(&p.Metadata),
-	}
-	if p.TotalItems >= 0 {
-		n := p.TotalItems
-		r.TotalItems = &n
-	}
-	return r
 }
 
 type updateJSON struct {

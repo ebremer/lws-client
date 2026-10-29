@@ -5,9 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto"
 	"encoding/json"
 	"net/http"
+	"os"
 	"time"
 
 	lws "github.com/ebremer/lws-client/go"
@@ -20,33 +20,25 @@ type adapter struct {
 
 type operation func(a *adapter, x args) (any, error)
 
-// operations implements every operation of PROTOCOL.md section 4, in its order.
+// operations implements every operation of PROTOCOL.md section 5, in its order.
 var operations = []struct {
 	name string
 	run  operation
 }{
 	{"configure", (*adapter).configure},
 	{"discover_storage", (*adapter).discoverStorage},
-	{"get_storage_description", (*adapter).getStorageDescription},
 	{"head", (*adapter).head},
 	{"read", (*adapter).read},
-	{"read_container", (*adapter).readContainer},
 	{"list_container", (*adapter).listContainer},
 	{"create", (*adapter).create},
 	{"create_container", (*adapter).createContainer},
 	{"update", (*adapter).update},
 	{"patch", (*adapter).patch},
 	{"delete", (*adapter).delete},
-	{"linkset_url", (*adapter).linksetURL},
 	{"read_linkset", (*adapter).readLinkset},
 	{"update_linkset", (*adapter).updateLinkset},
 	{"patch_linkset", (*adapter).patchLinkset},
 	{"move", (*adapter).move},
-	{"subscribe", (*adapter).subscribe},
-	{"list_subscriptions", (*adapter).listSubscriptions},
-	{"get_subscription", (*adapter).getSubscription},
-	{"unsubscribe", (*adapter).unsubscribe},
-	{"verify_notification", (*adapter).verifyNotification},
 	{"request_access", (*adapter).requestAccess},
 	{"get_access_request", (*adapter).getAccessRequest},
 	{"list_access_requests", (*adapter).listAccessRequests},
@@ -55,13 +47,19 @@ var operations = []struct {
 	{"get_access_grant", (*adapter).getAccessGrant},
 	{"list_access_grants", (*adapter).listAccessGrants},
 	{"revoke_access_grant", (*adapter).revokeAccessGrant},
-	{"read_type_index", (*adapter).readTypeIndex},
+	{"subscribe", (*adapter).subscribe},
+	{"list_subscriptions", (*adapter).listSubscriptions},
+	{"get_subscription", (*adapter).getSubscription},
+	{"unsubscribe", (*adapter).unsubscribe},
+	{"verify_notification", (*adapter).verifyNotification},
 	{"list_types", (*adapter).listTypes},
-	{"search_types", (*adapter).searchTypes},
-	{"search_all", (*adapter).searchAll},
-	{"accepted_query_formats", (*adapter).acceptedQueryFormats},
+	{"search", (*adapter).search},
 	{"shutdown", (*adapter).shutdown},
 }
+
+// authKinds are the kinds of configure authentication the library supports (PROTOCOL.md
+// section 5.1).
+var authKinds = []string{"none", "bearer", "cid", "openid", "saml"}
 
 // Requests carry no deadline of their own: timeoutSeconds is the client's option.
 var ctx = context.Background()
@@ -70,9 +68,7 @@ var ctx = context.Background()
 // configure
 
 type configureJSON struct {
-	Library string `json:"library"`
-	Agent   string `json:"agent,omitempty"`
-	Kid     string `json:"kid,omitempty"`
+	Agent string `json:"agent,omitempty"`
 }
 
 func (a *adapter) configure(x args) (any, error) {
@@ -84,17 +80,11 @@ func (a *adapter) configure(x args) (any, error) {
 		}
 		auth = obj
 	}
-	var exchange lws.TokenExchangeOptions
-	allowInsecure, ok, err := x.optBool("allowInsecureHttp")
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		exchange.AllowInsecureHTTP = allowInsecure
-	}
-	result := configureJSON{Library: library}
+	// An authorization server on plain http only for testing (a local session, the mock server).
+	exchange := lws.TokenExchangeOptions{AllowInsecureHTTP: os.Getenv("LWS_DRIVER_INSECURE_HTTP") == "1"}
+	var result configureJSON
 	var authenticator lws.Authenticator
-	typ, _, err := auth.optString("type")
+	typ, err := auth.str("type")
 	if err != nil {
 		return nil, err
 	}
@@ -105,18 +95,20 @@ func (a *adapter) configure(x args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		realm, _, err := auth.optString("realm")
-		if err != nil {
-			return nil, err
-		}
-		authenticator = lws.NewBearerTokenAuthenticator(token, realm)
+		authenticator = lws.NewBearerTokenAuthenticator(token, "")
 	case "openid":
 		idToken, err := auth.str("idToken")
 		if err != nil {
 			return nil, err
 		}
 		authenticator = lws.NewTokenExchangeAuthenticator(lws.NewOpenIDCredentials(idToken), &exchange)
-	case "selfSigned":
+	case "saml":
+		assertion, err := auth.str("assertion")
+		if err != nil {
+			return nil, err
+		}
+		authenticator = lws.NewTokenExchangeAuthenticator(lws.NewSAMLCredentials(assertion), &exchange)
+	case "cid":
 		agent, err := auth.str("agent")
 		if err != nil {
 			return nil, err
@@ -136,7 +128,7 @@ func (a *adapter) configure(x args) (any, error) {
 		}
 		if !ok {
 			if kid, ok, _ = members.optString("kid"); !ok {
-				return nil, invalid("selfSigned needs 'kid', or a 'kid' in the private JWK")
+				return nil, invalid("cid needs 'kid', or a 'kid' in the private JWK")
 			}
 		}
 		key, err := jwk.PrivateKey()
@@ -145,43 +137,12 @@ func (a *adapter) configure(x args) (any, error) {
 		}
 		credentials, err := lws.NewSelfSignedCredentials(agent, key, kid, nil)
 		if err != nil {
-			return nil, invalid("selfSigned: %v", err)
+			return nil, invalid("cid: %v", err)
 		}
 		authenticator = lws.NewTokenExchangeAuthenticator(credentials, &exchange)
-		result.Agent, result.Kid = agent, kid
-	case "didKey":
-		algorithm, ok, err := auth.optString("algorithm")
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			algorithm = "ES256"
-		}
-		var key crypto.Signer
-		switch algorithm {
-		case "ES256":
-			k, err := lws.GenerateP256Key()
-			if err != nil {
-				return nil, err
-			}
-			key = k
-		case "EdDSA":
-			k, err := lws.GenerateEd25519Key()
-			if err != nil {
-				return nil, err
-			}
-			key = k
-		default:
-			return nil, invalid("unknown algorithm '%s'", algorithm)
-		}
-		credentials, err := lws.NewDIDKeyCredentials(key, nil)
-		if err != nil {
-			return nil, err
-		}
-		authenticator = lws.NewTokenExchangeAuthenticator(credentials, &exchange)
-		result.Agent, result.Kid = credentials.Agent(), credentials.KeyID()
+		result.Agent = agent
 	default:
-		return nil, invalid("unknown auth type '%s'", typ)
+		return nil, unsupported("auth type '%s' is not supported", typ)
 	}
 
 	var options []lws.Option
@@ -205,20 +166,6 @@ func (a *adapter) configure(x args) (any, error) {
 		}
 		options = append(options, lws.WithTimeout(time.Duration(timeout*float64(time.Second))))
 	}
-	headers, ok, err := x.optObject("headers")
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		members, _ := orderedObject(headers)
-		for _, m := range members {
-			var value string
-			if len(m.value) == 0 || jsonKind(m.value) != "string" || json.Unmarshal(m.value, &value) != nil {
-				return nil, invalid("header '%s' must be a string", m.name)
-			}
-			options = append(options, lws.WithHeader(m.name, value))
-		}
-	}
 	a.client = lws.NewClient(options...)
 	return result, nil
 }
@@ -232,18 +179,6 @@ func (a *adapter) discoverStorage(x args) (any, error) {
 		return nil, err
 	}
 	s, err := a.client.DiscoverStorage(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	return storageResult(s), nil
-}
-
-func (a *adapter) getStorageDescription(x args) (any, error) {
-	u, err := x.url("url")
-	if err != nil {
-		return nil, err
-	}
-	s, err := a.client.GetStorageDescription(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -305,13 +240,6 @@ func (a *adapter) read(x args) (any, error) {
 	if ok {
 		options = append(options, lws.IfNoneMatch(ifNoneMatch))
 	}
-	prefer, ok, err := x.optString("prefer")
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		options = append(options, lws.Prefer(prefer))
-	}
 	r, err := a.client.Read(ctx, u, options...)
 	if err != nil {
 		return nil, err
@@ -322,18 +250,6 @@ func (a *adapter) read(x args) (any, error) {
 		ContentRange: r.ContentRange,
 		Body:         bodyResult(r.Body, r.ContentType),
 	}, nil
-}
-
-func (a *adapter) readContainer(x args) (any, error) {
-	u, err := x.url("url")
-	if err != nil {
-		return nil, err
-	}
-	p, err := a.client.ReadContainer(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	return pageResult(p), nil
 }
 
 func (a *adapter) listContainer(x args) (any, error) {
@@ -373,6 +289,33 @@ func conditions(x args, ifNoneMatch bool) ([]lws.CallOption, error) {
 	return options, nil
 }
 
+// linksOf returns the optional links argument (PROTOCOL.md section 4), and whether it was given.
+func linksOf(x args) ([]lws.Link, bool, error) {
+	raw, ok, err := x.typed("links", "array")
+	if !ok || err != nil {
+		return nil, false, err
+	}
+	var elements []json.RawMessage
+	_ = json.Unmarshal(raw, &elements)
+	links := make([]lws.Link, 0, len(elements))
+	for _, e := range elements {
+		l, ok := objectOf(e)
+		if !ok {
+			return nil, false, invalid("a link must be an object with href and rel")
+		}
+		href, err := l.str("href")
+		if err != nil {
+			return nil, false, invalid("a link must be an object with href and rel")
+		}
+		rel, err := l.str("rel")
+		if err != nil {
+			return nil, false, invalid("a link must be an object with href and rel")
+		}
+		links = append(links, lws.NewLink(href, rel))
+	}
+	return links, true, nil
+}
+
 func (a *adapter) create(x args) (any, error) {
 	container, err := x.url("container")
 	if err != nil {
@@ -401,27 +344,11 @@ func (a *adapter) create(x args) (any, error) {
 	if ok {
 		options = append(options, lws.Types(types...))
 	}
-	if raw, ok, err := x.typed("links", "array"); err != nil {
+	links, ok, err := linksOf(x)
+	if err != nil {
 		return nil, err
-	} else if ok {
-		var elements []json.RawMessage
-		_ = json.Unmarshal(raw, &elements)
-		links := make([]lws.Link, 0, len(elements))
-		for _, e := range elements {
-			l, ok := objectOf(e)
-			if !ok {
-				return nil, invalid("a link must be an object with href and rel")
-			}
-			href, err := l.str("href")
-			if err != nil {
-				return nil, invalid("a link must be an object with href and rel")
-			}
-			rel, err := l.str("rel")
-			if err != nil {
-				return nil, invalid("a link must be an object with href and rel")
-			}
-			links = append(links, lws.NewLink(href, rel))
-		}
+	}
+	if ok {
 		options = append(options, lws.Links(links...))
 	}
 	c, err := a.client.Create(ctx, container, bytes.NewReader(data), contentType, options...)
@@ -470,6 +397,15 @@ func (a *adapter) update(x args) (any, error) {
 	options, err := conditions(x, true)
 	if err != nil {
 		return nil, err
+	}
+	links, ok, err := linksOf(x)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		// The combined update: the links go in Link headers of the PUT, which replace the
+		// resource's linkset with them (Prefer: set-linkset).
+		options = append(options, lws.Links(links...), lws.SetLinkset())
 	}
 	r, err := a.client.Update(ctx, u, bytes.NewReader(data), contentType, options...)
 	if err != nil {
@@ -594,18 +530,6 @@ func (a *adapter) delete(x args) (any, error) {
 
 // ---------------------------------------------------------------------------------------------
 // Linksets
-
-func (a *adapter) linksetURL(x args) (any, error) {
-	u, err := x.url("url")
-	if err != nil {
-		return nil, err
-	}
-	l, err := a.client.LinksetURL(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"linkset": l}, nil
-}
 
 type linksetDocumentJSON struct {
 	URL         string          `json:"url"`
@@ -970,7 +894,7 @@ func (a *adapter) revokeAccessGrant(x args) (any, error) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Type index and type search
+// Type index and search
 
 // queryOf rebuilds an application/lws-query+json document with the library's TypeQuery builder:
 // a string group is allOf(iri) and an array group anyOf(iris...), on the key's relation, in order.
@@ -1012,32 +936,6 @@ func queryOf(x args) (*lws.TypeQuery, error) {
 	return q, nil
 }
 
-type typeIndexJSON struct {
-	TotalItems *int64   `json:"totalItems,omitempty"`
-	Types      []string `json:"types"`
-	First      string   `json:"first,omitempty"`
-	Next       string   `json:"next,omitempty"`
-	Prev       string   `json:"prev,omitempty"`
-	Last       string   `json:"last,omitempty"`
-}
-
-func (a *adapter) readTypeIndex(x args) (any, error) {
-	u, err := x.url("url")
-	if err != nil {
-		return nil, err
-	}
-	p, err := a.client.ReadTypeIndex(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	r := typeIndexJSON{Types: list(p.Types), First: p.First, Next: p.Next, Prev: p.Prev, Last: p.Last}
-	if p.TotalItems >= 0 {
-		n := p.TotalItems
-		r.TotalItems = &n
-	}
-	return r, nil
-}
-
 type typesJSON struct {
 	Types     []string `json:"types"`
 	Truncated bool     `json:"truncated"`
@@ -1059,23 +957,8 @@ func (a *adapter) listTypes(x args) (any, error) {
 	return typesJSON{Types: types, Truncated: truncated}, nil
 }
 
-func (a *adapter) searchTypes(x args) (any, error) {
-	serviceURL, err := x.url("serviceUrl")
-	if err != nil {
-		return nil, err
-	}
-	q, err := queryOf(x)
-	if err != nil {
-		return nil, err
-	}
-	p, err := a.client.SearchTypes(ctx, serviceURL, q)
-	if err != nil {
-		return nil, err
-	}
-	return pageResult(p), nil
-}
-
-func (a *adapter) searchAll(x args) (any, error) {
+// search follows every page of the results, as the library's SearchAll does.
+func (a *adapter) search(x args) (any, error) {
 	serviceURL, err := x.url("serviceUrl")
 	if err != nil {
 		return nil, err
@@ -1089,18 +972,6 @@ func (a *adapter) searchAll(x args) (any, error) {
 		return nil, err
 	}
 	return listResult(a.client.SearchAll(ctx, serviceURL, q), limit)
-}
-
-func (a *adapter) acceptedQueryFormats(x args) (any, error) {
-	serviceURL, err := x.url("serviceUrl")
-	if err != nil {
-		return nil, err
-	}
-	formats, err := a.client.AcceptedQueryFormats(ctx, serviceURL)
-	if err != nil {
-		return nil, err
-	}
-	return map[string][]string{"formats": list(formats)}, nil
 }
 
 func (a *adapter) shutdown(args) (any, error) {

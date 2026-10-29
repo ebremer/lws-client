@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The C++ adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md with the
-// lws-client of ../../../cpp. Build it with the CMakeLists.txt next to this file.
+// The C++ adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md
+// (touchstone-driver/1) with the lws-client of ../../../cpp. Build it with the CMakeLists.txt next
+// to this file.
 //
 // stdout carries protocol messages only (one JSON object per line); logs go to stderr.
 
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -28,7 +30,16 @@ namespace {
 using json = nlohmann::json;           // the library's JSON type
 using ojson = nlohmann::ordered_json;  // protocol messages, which keep their member order
 
-constexpr std::string_view kLibrary = "lws-client-cpp/" LWS_CLIENT_VERSION;
+constexpr std::string_view kClient = "lws-client (C++)";
+constexpr std::string_view kVersion = LWS_CLIENT_VERSION;
+constexpr std::string_view kHomepage = "https://github.com/ebremer/lws-client";
+
+/// Whether the client may use an authorization server on plain http (testing only, such as a local
+/// session or the mock server): LWS_DRIVER_INSECURE_HTTP=1 in the environment.
+bool insecure_http() {
+    const char* value = std::getenv("LWS_DRIVER_INSECURE_HTTP");
+    return value != nullptr && std::string_view(value) == "1";
+}
 
 /// An error the adapter raises itself (bad arguments, an unavailable option).
 class AdapterError : public std::runtime_error {
@@ -40,8 +51,8 @@ private:
     std::string kind_;
 };
 
-AdapterError invalid(const std::string& message) { return AdapterError("InvalidArguments", message); }
-[[maybe_unused]] AdapterError unsupported(const std::string& message) { return AdapterError("Unsupported", message); }
+AdapterError invalid(const std::string& message) { return AdapterError("invalidArguments", message); }
+AdapterError unsupported(const std::string& message) { return AdapterError("unsupported", message); }
 
 json to_library(const ojson& value) { return json(value); }
 ojson from_library(const json& value) { return ojson(value); }
@@ -101,12 +112,6 @@ std::optional<bool> optional_bool(const ojson& args, const char* name) {
 const ojson& required_object(const ojson& args, const char* name) {
     const ojson& value = required(args, name);
     if (!value.is_object()) throw invalid("argument " + quoted(name) + " must be an object");
-    return value;
-}
-
-const ojson* optional_object(const ojson& args, const char* name) {
-    const ojson* value = member(args, name);
-    if (value && !value->is_object()) throw invalid("argument " + quoted(name) + " must be an object");
     return value;
 }
 
@@ -230,6 +235,19 @@ lws::TypeQuery query_of(const ojson* query) {
     return q;
 }
 
+/// A `links` argument: a list of {href, rel} objects.
+std::vector<lws::Link> links_of(const ojson& links) {
+    std::vector<lws::Link> out;
+    for (const auto& l : links) {
+        const auto href = l.is_object() ? l.find("href") : l.end();
+        const auto rel = l.is_object() ? l.find("rel") : l.end();
+        if (!l.is_object() || href == l.end() || !href->is_string() || rel == l.end() || !rel->is_string())
+            throw invalid("argument 'links' must be a list of {href, rel} objects");
+        out.push_back(lws::Link{href->get<std::string>(), rel->get<std::string>(), {}});
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Results
 
@@ -292,22 +310,6 @@ ojson item_result(const lws::ContainedResource& i) {
     put(r, "format", i.format);
     put(r, "size", i.size);
     put(r, "modified", i.modified_raw);
-    return r;
-}
-
-ojson page_result(const lws::ContainerPage& p) {
-    ojson r = ojson::object();
-    if (!p.id.empty()) r["id"] = p.id;  // the library leaves it empty for a search page without one
-    r["types"] = p.types;
-    put(r, "totalItems", p.total_items);
-    ojson items = ojson::array();
-    for (const auto& i : p.items) items.push_back(item_result(i));
-    r["items"] = std::move(items);
-    put(r, "first", p.first);
-    put(r, "next", p.next);
-    put(r, "prev", p.prev);
-    put(r, "last", p.last);
-    r["metadata"] = metadata_result(p.metadata);
     return r;
 }
 
@@ -433,29 +435,6 @@ ojson document_result(const Doc& doc) {
 // ---------------------------------------------------------------------------------------------
 // Errors
 
-template <typename E>
-bool is(const lws::HttpError& e) {
-    return dynamic_cast<const E*>(&e) != nullptr;
-}
-
-/// The API contract's name of the library's HttpError subclass.
-std::string http_kind(const lws::HttpError& e) {
-    if (is<lws::BadRequestError>(e)) return "BadRequestError";
-    if (is<lws::UnauthorizedError>(e)) return "UnauthorizedError";
-    if (is<lws::ForbiddenError>(e)) return "ForbiddenError";
-    if (is<lws::NotFoundError>(e)) return "NotFoundError";
-    if (is<lws::MethodNotAllowedError>(e)) return "MethodNotAllowedError";
-    if (is<lws::NotAcceptableError>(e)) return "NotAcceptableError";
-    if (is<lws::ConflictError>(e)) return "ConflictError";
-    if (is<lws::GoneError>(e)) return "GoneError";
-    if (is<lws::PreconditionFailedError>(e)) return "PreconditionFailedError";
-    if (is<lws::UnsupportedMediaTypeError>(e)) return "UnsupportedMediaTypeError";
-    if (is<lws::UnprocessableContentError>(e)) return "UnprocessableContentError";
-    if (is<lws::NotImplementedError>(e)) return "NotImplementedError";
-    if (is<lws::InsufficientStorageError>(e)) return "InsufficientStorageError";
-    return "HttpError";
-}
-
 ojson simple_error(std::string_view kind, std::string_view message) {
     ojson error = ojson::object();
     error["kind"] = kind;
@@ -463,45 +442,40 @@ ojson simple_error(std::string_view kind, std::string_view message) {
     return error;
 }
 
-/// The protocol's error object for the exception being handled.
+/// The protocol's error object for the exception being handled (PROTOCOL.md section 4.2).
 ojson error_result(const std::string& op) {
     try {
         throw;
     } catch (const AdapterError& e) {
         return simple_error(e.kind(), e.what());
-    } catch (const lws::HttpError& e) {
+    } catch (const lws::HttpError& e) {  // every status-specific subclass, UnauthorizedError included
         ojson error = ojson::object();
-        error["kind"] = http_kind(e);
+        error["kind"] = "http";
         error["status"] = e.status();
         error["message"] = e.what();
         if (e.problem()) error["problem"] = from_library(e.problem()->raw);
-        if (const auto* m = dynamic_cast<const lws::MethodNotAllowedError*>(&e)) error["allow"] = m->allow();
-        if (const auto* u = dynamic_cast<const lws::UnsupportedMediaTypeError*>(&e)) error["acceptPatch"] = u->accept_patch();
         return error;
     } catch (const lws::AuthenticationError& e) {
-        ojson error = simple_error("AuthenticationError", e.what());
-        put(error, "oauthError", e.oauth_error());
-        put(error, "oauthErrorDescription", e.error_description());
-        return error;
+        return simple_error("authentication", e.what());
     } catch (const lws::SignatureVerificationError& e) {
-        return simple_error("SignatureVerificationError", e.what());
+        return simple_error("verification", e.what());
     } catch (const lws::ProtocolError& e) {  // ParseError included
-        return simple_error("ProtocolError", e.what());
+        return simple_error("protocol", e.what());
     } catch (const lws::TransportError& e) {
-        return simple_error("TransportError", e.what());
+        return simple_error("transport", e.what());
     } catch (const lws::Error& e) {
         std::cerr << op << ": lws::Error: " << e.what() << std::endl;
-        return simple_error("InternalError", std::string("lws::Error: ") + e.what());
+        return simple_error("internal", std::string("lws::Error: ") + e.what());
     } catch (const std::invalid_argument& e) {
         // The library's own argument validation (a relative IRI in a type query, an unusable JWK,
         // an access document without a policy, ...).
-        return simple_error("InvalidArguments", e.what());
+        return simple_error("invalidArguments", e.what());
     } catch (const std::exception& e) {
         std::cerr << op << ": " << typeid(e).name() << ": " << e.what() << std::endl;
-        return simple_error("InternalError", e.what());
+        return simple_error("internal", e.what());
     } catch (...) {
         std::cerr << op << ": unknown exception" << std::endl;
-        return simple_error("InternalError", "unknown exception");
+        return simple_error("internal", "unknown exception");
     }
 }
 
@@ -521,17 +495,14 @@ public:
         static const std::vector<Operation> table = {
             {"configure", &Adapter::configure, true},
             {"discover_storage", &Adapter::discover_storage, true},
-            {"get_storage_description", &Adapter::get_storage_description, true},
             {"head", &Adapter::head, true},
             {"read", &Adapter::read, true},
-            {"read_container", &Adapter::read_container, true},
             {"list_container", &Adapter::list_container, true},
             {"create", &Adapter::create, true},
             {"create_container", &Adapter::create_container, true},
             {"update", &Adapter::update, true},
             {"patch", &Adapter::patch, true},
             {"delete", &Adapter::remove, true},
-            {"linkset_url", &Adapter::linkset_url, true},
             {"read_linkset", &Adapter::read_linkset, true},
             {"update_linkset", &Adapter::update_linkset, true},
             {"patch_linkset", &Adapter::patch_linkset, true},
@@ -549,14 +520,22 @@ public:
             {"get_access_grant", &Adapter::get_access_grant, true},
             {"list_access_grants", &Adapter::list_access_grants, true},
             {"revoke_access_grant", &Adapter::revoke_access_grant, true},
-            {"read_type_index", &Adapter::read_type_index, true},
             {"list_types", &Adapter::list_types, true},
-            {"search_types", &Adapter::search_types, true},
-            {"search_all", &Adapter::search_all, true},
-            {"accepted_query_formats", &Adapter::accepted_query_formats, true},
+            {"search", &Adapter::search, true},
             {"shutdown", &Adapter::shutdown, true},
         };
         return table;
+    }
+
+    /// The kinds of configure authentication (PROTOCOL.md section 5.1) the library supports.
+    static ojson auth_kinds() {
+        ojson kinds = ojson::array({"none", "bearer"});
+#if LWS_WITH_OPENSSL
+        kinds.push_back("cid");
+#endif
+        kinds.push_back("openid");
+        kinds.push_back("saml");
+        return kinds;
     }
 
     ojson run(Handler handler, const ojson& args) { return (this->*handler)(args); }
@@ -573,22 +552,16 @@ private:
         const ojson& auth = auth_arg ? *auth_arg : anonymous;
         if (!auth.is_object()) throw invalid("argument 'auth' must be an object");
         lws::TokenExchangeOptions exchange;
-        if (const auto allow = optional_bool(args, "allowInsecureHttp")) exchange.allow_insecure_http = *allow;
+        exchange.allow_insecure_http = insecure_http();
 
         ojson result = ojson::object();
-        result["library"] = kLibrary;
         std::shared_ptr<lws::Authenticator> authenticator;
-        const ojson* type_arg = member(auth, "type");
-        const std::string type = type_arg && type_arg->is_string() ? type_arg->get<std::string>() : std::string();
+        const std::string type = required_string(auth, "type");
         if (type == "none") {
             // anonymous requests
         } else if (type == "bearer") {
-            authenticator = std::make_shared<lws::BearerTokenAuthenticator>(required_string(auth, "token"),
-                                                                            optional_string(auth, "realm"));
-        } else if (type == "openid") {
-            authenticator = std::make_shared<lws::TokenExchangeAuthenticator>(
-                std::make_shared<lws::OpenIdCredentials>(required_string(auth, "idToken")), exchange);
-        } else if (type == "selfSigned") {
+            authenticator = std::make_shared<lws::BearerTokenAuthenticator>(required_string(auth, "token"));
+        } else if (type == "cid") {
 #if LWS_WITH_OPENSSL
             const std::string agent = required_string(auth, "agent");
             const ojson& jwk = required_object(auth, "privateJwk");
@@ -596,31 +569,22 @@ private:
             if (!kid) {
                 if (const auto it = jwk.find("kid"); it != jwk.end() && it->is_string()) kid = it->get<std::string>();
             }
-            if (!kid) throw invalid("selfSigned needs 'kid', or a 'kid' in the private JWK");
+            if (!kid) throw invalid("cid needs 'kid', or a 'kid' in the private JWK");
             auto key = lws::PrivateKey::from_jwk(to_library(jwk));
             authenticator = std::make_shared<lws::TokenExchangeAuthenticator>(
                 lws::SelfSignedCredentials::for_agent(agent, std::move(key), *kid), exchange);
             result["agent"] = agent;
-            result["kid"] = *kid;
 #else
-            throw unsupported("selfSigned credentials need a library built with OpenSSL (LWS_WITH_OPENSSL)");
+            throw unsupported("cid credentials need a library built with OpenSSL (LWS_WITH_OPENSSL)");
 #endif
-        } else if (type == "didKey") {
-#if LWS_WITH_OPENSSL
-            const std::string algorithm = optional_string(auth, "algorithm").value_or("ES256");
-            lws::KeyAlgorithm alg = lws::KeyAlgorithm::ES256;
-            if (algorithm == "ES256") alg = lws::KeyAlgorithm::ES256;
-            else if (algorithm == "EdDSA") alg = lws::KeyAlgorithm::EdDSA;
-            else throw invalid("unknown algorithm '" + algorithm + "'");
-            auto credentials = lws::SelfSignedCredentials::did_key(lws::PrivateKey::generate(alg));
-            result["agent"] = credentials->agent_id();
-            result["kid"] = credentials->kid();
-            authenticator = std::make_shared<lws::TokenExchangeAuthenticator>(credentials, exchange);
-#else
-            throw unsupported("did:key credentials need a library built with OpenSSL (LWS_WITH_OPENSSL)");
-#endif
+        } else if (type == "openid") {
+            authenticator = std::make_shared<lws::TokenExchangeAuthenticator>(
+                std::make_shared<lws::OpenIdCredentials>(required_string(auth, "idToken")), exchange);
+        } else if (type == "saml") {
+            authenticator = std::make_shared<lws::TokenExchangeAuthenticator>(
+                std::make_shared<lws::SamlCredentials>(required_string(auth, "assertion")), exchange);
         } else {
-            throw invalid("unknown auth type '" + (type_arg ? (type_arg->is_string() ? type : type_arg->dump()) : "") + "'");
+            throw unsupported("auth type '" + type + "' is not supported");
         }
 
         lws::ClientOptions options;
@@ -630,12 +594,6 @@ private:
             if (*seconds == 0 || *seconds > 1000000000) throw invalid("argument 'timeoutSeconds' must be a positive integer");
             options.timeout = std::chrono::seconds(*seconds);
         }
-        if (const ojson* headers = optional_object(args, "headers")) {
-            for (auto it = headers->begin(); it != headers->end(); ++it) {
-                if (!it->is_string()) throw invalid("header '" + it.key() + "' must be a string");
-                options.default_headers.add(it.key(), it->get<std::string>());
-            }
-        }
         client_ = lws::Client(std::move(options));
         return result;
     }
@@ -643,10 +601,6 @@ private:
     // ---- discovery and reading ----------------------------------------------------------
 
     ojson discover_storage(const ojson& args) { return storage_result(client_.discover_storage(required_target(args, "url"))); }
-
-    ojson get_storage_description(const ojson& args) {
-        return storage_result(client_.get_storage_description(required_target(args, "url")));
-    }
 
     ojson head(const ojson& args) { return metadata_result(client_.head(required_target(args, "url"))); }
 
@@ -659,7 +613,6 @@ private:
         if (start) options.range = lws::byte_range(*start, end);
         else if (end) throw invalid("rangeEnd needs rangeStart");
         options.if_none_match = optional_string(args, "ifNoneMatch");
-        options.prefer = optional_string(args, "prefer");
         const lws::Resource resource = client_.read(url, options);
         ojson r = ojson::object();
         r["metadata"] = metadata_result(resource);
@@ -668,8 +621,6 @@ private:
         r["body"] = body_result(resource.not_modified ? std::string() : resource.body, resource.content_type);
         return r;
     }
-
-    ojson read_container(const ojson& args) { return page_result(client_.read_container(required_target(args, "url"))); }
 
     ojson list_container(const ojson& args) {
         const std::string url = required_target(args, "url");
@@ -684,15 +635,7 @@ private:
         lws::CreateOptions options;
         options.slug = optional_string(args, "slug");
         if (const ojson* types = optional_array(args, "types")) options.types = strings_of(*types, "types");
-        if (const ojson* links = optional_array(args, "links")) {
-            for (const auto& l : *links) {
-                const auto href = l.is_object() ? l.find("href") : l.end();
-                const auto rel = l.is_object() ? l.find("rel") : l.end();
-                if (!l.is_object() || href == l.end() || !href->is_string() || rel == l.end() || !rel->is_string())
-                    throw invalid("argument 'links' must be a list of {href, rel} objects");
-                options.links.push_back(lws::Link{href->get<std::string>(), rel->get<std::string>(), {}});
-            }
-        }
+        if (const ojson* links = optional_array(args, "links")) options.links = links_of(*links);
         return created_result(client_.create(container, body.bytes, body.content_type, options));
     }
 
@@ -709,6 +652,12 @@ private:
         lws::UpdateOptions options;
         options.if_match = optional_string(args, "ifMatch");
         options.if_none_match = optional_string(args, "ifNoneMatch");
+        // Content and metadata in one request: the links go as Link headers, with Prefer: set-linkset,
+        // which makes them the linkset's.
+        if (const ojson* links = optional_array(args, "links")) {
+            options.links = links_of(*links);
+            options.set_linkset = true;
+        }
         return update_result(client_.update(url, body.bytes, body.content_type, options));
     }
 
@@ -730,12 +679,6 @@ private:
     }
 
     // ---- linksets and moves ---------------------------------------------------------------
-
-    ojson linkset_url(const ojson& args) {
-        ojson r = ojson::object();
-        r["linkset"] = client_.linkset_url(required_target(args, "url"));
-        return r;
-    }
 
     ojson read_linkset(const ojson& args) {
         const lws::LinksetDocument doc = client_.read_linkset(required_target(args, "url"));
@@ -899,38 +842,16 @@ private:
 
     // ---- type index and search ------------------------------------------------------------
 
-    ojson read_type_index(const ojson& args) {
-        const lws::TypeIndexPage page = client_.read_type_index(required_target(args, "url"));
-        ojson r = ojson::object();
-        put(r, "totalItems", page.total_items);
-        r["types"] = page.types;
-        put(r, "first", page.first);
-        put(r, "next", page.next);
-        put(r, "prev", page.prev);
-        put(r, "last", page.last);
-        return r;
-    }
-
     ojson list_types(const ojson& args) {
         const std::string service = required_target(args, "serviceUrl");
         return take(client_.list_types(service), limit_of(args), "types", [](const std::string& t) { return ojson(t); });
     }
 
-    ojson search_types(const ojson& args) {
-        const std::string service = required_target(args, "serviceUrl");
-        return page_result(client_.search_types(service, query_of(&required_object(args, "query"))));
-    }
-
-    ojson search_all(const ojson& args) {
+    /// Every page of the results, as the library follows them (its search_all).
+    ojson search(const ojson& args) {
         const std::string service = required_target(args, "serviceUrl");
         const lws::TypeQuery query = query_of(&required_object(args, "query"));
         return items_of(client_.search_all(service, query), limit_of(args));
-    }
-
-    ojson accepted_query_formats(const ojson& args) {
-        ojson r = ojson::object();
-        r["formats"] = client_.accepted_query_formats(required_target(args, "serviceUrl"));
-        return r;
     }
 
     ojson shutdown(const ojson&) { return empty(); }
@@ -958,9 +879,14 @@ int main() {
     Adapter adapter;
 
     ojson hello = ojson::object();
-    hello["protocol"] = "lws-driver/1";
+    hello["protocol"] = "touchstone-driver/1";
+    ojson client = ojson::object();
+    client["name"] = kClient;
+    client["version"] = kVersion;
+    client["homepage"] = kHomepage;
+    hello["client"] = std::move(client);
     hello["language"] = "cpp";
-    hello["library"] = kLibrary;
+    hello["auth"] = Adapter::auth_kinds();
     ojson names = ojson::array();
     for (const auto& op : Adapter::operations())
         if (op.available) names.push_back(op.name);
@@ -974,7 +900,7 @@ int main() {
         if (trim(line).empty()) continue;
         const ojson request = ojson::parse(line, nullptr, false);
         if (request.is_discarded() || !request.is_object()) {
-            write_error(nullptr, simple_error("InvalidArguments", request.is_discarded() ? "the request is not JSON"
+            write_error(nullptr, simple_error("invalidArguments", request.is_discarded() ? "the request is not JSON"
                                                                                          : "the request is not a JSON object"));
             continue;
         }
@@ -984,7 +910,7 @@ int main() {
         for (const auto& candidate : Adapter::operations())
             if (op == candidate.name) operation = &candidate;
         if (!operation) {
-            write_error(id, simple_error("Unsupported", "unknown operation '" + (op.empty() && request.contains("op") ? request["op"].dump() : op) + "'"));
+            write_error(id, simple_error("unsupported", "unknown operation '" + (op.empty() && request.contains("op") ? request["op"].dump() : op) + "'"));
             continue;
         }
         try {

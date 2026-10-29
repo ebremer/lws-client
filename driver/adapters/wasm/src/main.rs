@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The WebAssembly adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md
-//! (`lws-driver/1`) with the lws-client component of ../../../wasm, in Wasmtime.
+//! (`touchstone-driver/1`) with the lws-client component of ../../../wasm, in Wasmtime.
 //!
 //! ```text
 //! lws-driver-adapter-wasm [COMPONENT]
@@ -8,7 +8,9 @@
 //!
 //! COMPONENT is the component file, by default `lws_client.wasm` next to the executable. The
 //! adapter calls the component through its interface (wit/lws.wit), as any host of the
-//! component would: it tests the component, not the Rust crate inside it.
+//! component would: it tests the component, not the Rust crate inside it. The interface offers
+//! more than the protocol asks for (did:key identities, default headers, single pages of a
+//! listing or of search results): the adapter maps the protocol onto it, and leaves the rest.
 //!
 //! The driver writes one JSON request per line to stdin; the adapter answers each with one JSON
 //! line on stdout. stdout carries protocol messages only: everything else goes to stderr.
@@ -26,7 +28,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 use crate::errors::Failure;
-use crate::ops::{OPERATIONS, State};
+use crate::ops::{AUTH, OPERATIONS, State};
 use crate::runtime::Runtime;
 
 /// The bindings of the component's world (../../../wasm/wit/lws.wit).
@@ -40,18 +42,22 @@ mod bindings {
 /// The component's types, in one place.
 pub(crate) mod lws {
     pub(crate) use crate::bindings::ebremer::lws::types::{
-        Created, Error, ErrorKind, Item, Link, Metadata, Moved, Page, PatchOp, PatchOperation,
+        Created, Error, ErrorKind, Item, Link, Metadata, Moved, PatchOp, PatchOperation,
         QueryGroup, RelationFilter, StorageDescription, Subscription, SubscriptionRequest,
-        TypeIndexPage, TypeQuery, Updated,
+        TypeQuery, Updated,
     };
     pub(crate) use crate::bindings::exports::ebremer::lws::client::{
-        Auth, BearerToken, CreateOptions, DeleteOptions, KeyAlgorithm, MoveOptions, Options,
-        ReadOptions, SelfSignedKey, SubjectToken, UpdateOptions,
+        Auth, BearerToken, CreateOptions, DeleteOptions, MoveOptions, Options, ReadOptions,
+        SelfSignedKey, SubjectToken, UpdateOptions,
     };
 }
 
 /// The arguments of a request.
 pub(crate) type Args = Map<String, Value>;
+
+/// The client under test, as the hello names it (PROTOCOL.md section 3).
+const CLIENT: &str = "lws-client (Rust as a WebAssembly component)";
+const HOMEPAGE: &str = "https://github.com/ebremer/lws-client";
 
 /// Writes one protocol message as a line on stdout, and flushes it.
 fn write(message: &Value) {
@@ -146,9 +152,10 @@ fn main() {
         }
     };
     write(&json!({"hello": {
-        "protocol": "lws-driver/1",
+        "protocol": "touchstone-driver/1",
+        "client": {"name": CLIENT, "version": state.version(), "homepage": HOMEPAGE},
         "language": "wasm",
-        "library": state.library(),
+        "auth": AUTH,
         "operations": OPERATIONS,
     }}));
     let mut input = std::io::stdin().lock();

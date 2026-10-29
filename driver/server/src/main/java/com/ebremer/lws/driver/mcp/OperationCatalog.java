@@ -16,8 +16,9 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The operations of driver/PROTOCOL.md section 4 that the driver offers as MCP tools, read from
- * {@code operations.json}: each one's name, description, hints and input schema.
+ * The operations of driver/PROTOCOL.md section 5 ({@code touchstone-driver/1}) that the driver offers as MCP tools,
+ * every one but {@code configure} and {@code shutdown}, read from {@code operations.json}: each one's name,
+ * description, hints and input schema. A tool's arguments are the operation's, passed to the adapter unchanged.
  */
 @Component
 public class OperationCatalog {

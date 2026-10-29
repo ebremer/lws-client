@@ -123,12 +123,13 @@ others.
 
 The component is tested through its interface, as a host uses it: the driver's WebAssembly adapter,
 [`driver/adapters/wasm`](../driver/adapters/wasm), runs it in Wasmtime, and `check.mjs` takes the adapter
-through every operation against the mock server.
+through every operation of `touchstone-driver/1` against the mock server. The mock server is on plain http,
+hence `LWS_DRIVER_INSECURE_HTTP=1`.
 
 ```sh
 cargo build --release --manifest-path ../driver/adapters/wasm/Cargo.toml
-node ../driver/adapters/check.mjs -- ../driver/adapters/wasm/target/release/lws-driver-adapter-wasm target/wasm32-wasip2/release/lws_client.wasm
-# wasm: 37 passed, 0 failed, 0 skipped
+LWS_DRIVER_INSECURE_HTTP=1 node ../driver/adapters/check.mjs -- ../driver/adapters/wasm/target/release/lws-driver-adapter-wasm target/wasm32-wasip2/release/lws_client.wasm
+# touchstone-driver/1 adapter lws-client (Rust as a WebAssembly component): … passed, 0 failed, 0 skipped
 ```
 
 ## Differences from the Rust crate

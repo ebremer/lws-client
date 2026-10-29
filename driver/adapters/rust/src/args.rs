@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Arguments: typed access to a request's `args`, and the argument forms of driver/PROTOCOL.md
-//! section 3 (bodies, JSON Patch, type queries, `limit`). A missing or malformed argument is
-//! `InvalidArguments`.
+//! section 4 (bodies, JSON Patch, type queries, `limit`). A missing or malformed argument is
+//! `invalidArguments`.
 
 use base64::Engine as _;
 use base64::alphabet;
@@ -80,13 +80,6 @@ pub(crate) fn required_object<'a>(args: &'a Args, name: &str) -> Result<&'a Map<
     Ok(required(args, name, Kind::Object)?
         .as_object()
         .expect("checked to be an object"))
-}
-
-pub(crate) fn optional_object<'a>(
-    args: &'a Args,
-    name: &str,
-) -> Result<Option<&'a Map<String, Value>>> {
-    Ok(optional(args, name, Kind::Object)?.and_then(Value::as_object))
 }
 
 pub(crate) fn required_array<'a>(args: &'a Args, name: &str) -> Result<&'a [Value]> {
@@ -184,7 +177,7 @@ pub(crate) fn base64(name: &str, value: &str) -> Result<Vec<u8>> {
 }
 
 /// An argument document parsed by the library's own model. A document the library rejects is
-/// `InvalidArguments`, whatever error the library reports it with (its parsers report a
+/// `invalidArguments`, whatever error the library reports it with (its parsers report a
 /// malformed document as a protocol error, which is for responses only).
 pub(crate) fn document<T>(
     name: &str,

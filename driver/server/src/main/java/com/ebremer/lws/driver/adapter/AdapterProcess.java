@@ -30,12 +30,20 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * One running adapter: a child process that speaks {@code lws-driver/1} (driver/PROTOCOL.md) on its standard
+ * One running adapter: a child process that speaks {@code touchstone-driver/1} (driver/PROTOCOL.md) on its standard
  * streams. Requests go one at a time, as the protocol requires; the process's stderr is kept as its log.
  */
 public final class AdapterProcess implements AutoCloseable {
 
-    public static final String PROTOCOL = "lws-driver/1";
+    public static final String PROTOCOL = "touchstone-driver/1";
+
+    /**
+     * The environment variable that tells an lws-client adapter to allow an authorization server on plain http, when
+     * it is {@code 1}. An adapter never inherits it from the driver: it gets it from the driver's setting
+     * {@code lws.driver.insecure-http} (which Spring also reads from the driver's own {@code LWS_DRIVER_INSECURE_HTTP}),
+     * or from a language's own {@code environment}.
+     */
+    public static final String INSECURE_HTTP = "LWS_DRIVER_INSECURE_HTTP";
 
     private static final Logger LOG = LoggerFactory.getLogger(AdapterProcess.class);
     private static final int LOG_LINES = 2000;
@@ -69,7 +77,8 @@ public final class AdapterProcess implements AutoCloseable {
      * @param name a name for logs and threads, such as {@code java-3f9a2c}
      * @param command the command line; the first element, when it is a relative path, resolves against {@code directory}
      * @param directory the working directory
-     * @param environment extra environment variables
+     * @param environment extra environment variables, on top of the driver's own environment without
+     *     {@link #INSECURE_HTTP}
      */
     public static AdapterProcess start(String name, List<String> command, Path directory, Map<String, String> environment,
             JsonMapper json, Duration startupTimeout) {
@@ -79,6 +88,7 @@ public final class AdapterProcess implements AutoCloseable {
         List<String> resolved = new ArrayList<>(command);
         resolved.set(0, Commands.executable(command.get(0), directory));
         ProcessBuilder builder = new ProcessBuilder(resolved).directory(directory.toFile());
+        builder.environment().remove(INSECURE_HTTP);
         builder.environment().putAll(environment);
         Process process;
         try {
@@ -231,13 +241,14 @@ public final class AdapterProcess implements AutoCloseable {
         }
         JsonNode helloNode = object.get("hello");
         if (helloNode != null) {
+            String protocol = helloNode.path("protocol").asString("");
+            if (!PROTOCOL.equals(protocol)) {
+                hello.completeExceptionally(new DriverException(name + " speaks "
+                        + (protocol.isEmpty() ? "no protocol it names" : abbreviate(protocol)) + ", not " + PROTOCOL));
+                return;
+            }
             try {
-                Hello h = Hello.of(helloNode);
-                if (!PROTOCOL.equals(h.protocol())) {
-                    hello.completeExceptionally(new DriverException(name + " speaks " + h.protocol() + ", not " + PROTOCOL));
-                } else {
-                    hello.complete(h);
-                }
+                hello.complete(Hello.of(helloNode));
             } catch (IllegalArgumentException e) {
                 hello.completeExceptionally(new DriverException(name + " sent a malformed hello: " + e.getMessage()));
             }

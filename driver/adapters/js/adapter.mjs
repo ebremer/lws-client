@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // The JavaScript/TypeScript adapter of the lws-client driver: runs the operations of
-// driver/PROTOCOL.md with the lws-client of ../../../js (build it first: npm run build there).
+// driver/PROTOCOL.md, Touchstone's client driver protocol touchstone-driver/1, with the lws-client
+// of ../../../js (build it first: npm run build there).
+//
+// The client may use an authorization server on plain http (a local session, the mock server) only
+// when the environment variable LWS_DRIVER_INSECURE_HTTP is 1.
 
 import { createInterface } from "node:readline";
 import {
@@ -13,15 +17,19 @@ import {
   Linkset,
   LwsClient,
   OpenIdCredentials,
+  SamlCredentials,
   SelfSignedCredentials,
   TokenExchangeAuthenticator,
   TypeQuery,
+  VERSION,
   WebhookVerifier,
-  generateKeyPair,
   importKeyPair,
 } from "../../../js/dist/index.js";
 
-const LIBRARY = "lws-client-js/0.1.0";
+const PROTOCOL = "touchstone-driver/1";
+const CLIENT = { name: "lws-client (JavaScript)", version: VERSION, homepage: "https://github.com/ebremer/lws-client" };
+// The kinds of configure authentication the library supports (PROTOCOL.md section 5.1).
+const AUTH = ["none", "bearer", "cid", "openid", "saml"];
 
 class AdapterError extends Error {
   constructor(kind, message) {
@@ -30,7 +38,8 @@ class AdapterError extends Error {
   }
 }
 
-const invalid = (message) => new AdapterError("InvalidArguments", message);
+const invalid = (message) => new AdapterError("invalidArguments", message);
+const unsupported = (message) => new AdapterError("unsupported", message);
 
 // ---------------------------------------------------------------------------------------------
 // Arguments
@@ -59,13 +68,13 @@ function bodyOf(body, contentType) {
   throw invalid("argument 'body' must have text, base64 or json");
 }
 
-/** Strict base64: anything but the standard alphabet with its padding is InvalidArguments. */
+/** Strict base64: anything but the standard alphabet with its padding is invalidArguments. */
 function base64Bytes(text, name) {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) throw invalid(`argument '${name}' is not base64`);
   return new Uint8Array(Buffer.from(text, "base64"));
 }
 
-/** A JSON document argument parsed by the library's model; a document it rejects is InvalidArguments. */
+/** A JSON document argument parsed by the library's model; a document it rejects is invalidArguments. */
 function documentOf(parse, value, name) {
   try {
     return parse(value);
@@ -106,6 +115,16 @@ function queryOf(query) {
   return q;
 }
 
+/** A `links` argument: [{href, rel}]. */
+function linksOf(links) {
+  return links.map((l) => {
+    if (l === null || typeof l !== "object" || typeof l.href !== "string" || typeof l.rel !== "string") {
+      throw invalid("argument 'links' must be an array of {href, rel} objects");
+    }
+    return { href: l.href, rel: l.rel };
+  });
+}
+
 function limitOf(args) {
   const limit = optional(args, "limit", "number") ?? 1000;
   if (!Number.isInteger(limit) || limit < 0) throw invalid("argument 'limit' must be a non-negative integer");
@@ -141,13 +160,6 @@ function metadataResult(m) {
 }
 
 const itemResult = (i) => ({ id: i.id, types: i.types, format: i.format, size: i.size, modified: i.modifiedRaw });
-
-function pageResult(p) {
-  return {
-    id: p.id, types: p.types, totalItems: p.totalItems, items: p.items.map(itemResult),
-    first: p.first, next: p.next, prev: p.prev, last: p.last, metadata: metadataResult(p.metadata),
-  };
-}
 
 const updateResult = (u) => ({ status: u.status, etag: u.etag, metadata: metadataResult(u.metadata) });
 const movedResult = (m) => ({
@@ -197,50 +209,41 @@ let client = new LwsClient();
 async function configure(args) {
   const auth = args.auth ?? { type: "none" };
   if (auth === null || typeof auth !== "object") throw invalid("argument 'auth' must be an object");
-  const exchangeOptions = {};
-  const allowInsecureHttp = optional(args, "allowInsecureHttp", "boolean");
-  if (allowInsecureHttp !== undefined) exchangeOptions.allowInsecureHttp = allowInsecureHttp;
-  const result = { library: LIBRARY };
+  // An authorization server on plain http only for testing (a local session, the mock server).
+  const exchangeOptions = { allowInsecureHttp: process.env.LWS_DRIVER_INSECURE_HTTP === "1" };
+  const result = {};
   let authenticator;
   switch (auth.type) {
     case "none":
       break;
     case "bearer":
-      authenticator = new BearerTokenAuthenticator(required(auth, "token"), { realm: optional(auth, "realm") });
+      authenticator = new BearerTokenAuthenticator(required(auth, "token"));
       break;
     case "openid":
       authenticator = new TokenExchangeAuthenticator(new OpenIdCredentials(required(auth, "idToken")), exchangeOptions);
       break;
-    case "selfSigned": {
+    case "saml":
+      authenticator = new TokenExchangeAuthenticator(new SamlCredentials(required(auth, "assertion")), exchangeOptions);
+      break;
+    case "cid": {
       const agent = required(auth, "agent");
       const jwk = required(auth, "privateJwk", "object");
       const kid = optional(auth, "kid") ?? jwk.kid;
-      if (typeof kid !== "string") throw invalid("selfSigned needs 'kid', or a 'kid' in the private JWK");
+      if (typeof kid !== "string") throw invalid("cid needs 'kid', or a 'kid' in the private JWK");
       const key = await importKeyPair(jwk);
       authenticator = new TokenExchangeAuthenticator(SelfSignedCredentials.forAgent(agent, key, kid), exchangeOptions);
       result.agent = agent;
-      result.kid = kid;
-      break;
-    }
-    case "didKey": {
-      const algorithm = optional(auth, "algorithm") ?? "ES256";
-      if (algorithm !== "ES256" && algorithm !== "EdDSA") throw invalid(`unknown algorithm '${algorithm}'`);
-      const credentials = SelfSignedCredentials.didKey(await generateKeyPair(algorithm));
-      authenticator = new TokenExchangeAuthenticator(credentials, exchangeOptions);
-      result.agent = credentials.agent;
-      result.kid = credentials.kid;
       break;
     }
     default:
-      throw invalid(`unknown auth type '${auth.type}'`);
+      if (typeof auth.type !== "string") throw invalid("argument 'auth' must have a type");
+      throw unsupported(`auth type '${auth.type}' is not supported`);
   }
   const options = { authenticator };
   const userAgent = optional(args, "userAgent");
   if (userAgent !== undefined) options.userAgent = userAgent;
   const timeoutSeconds = optional(args, "timeoutSeconds", "number");
   if (timeoutSeconds !== undefined) options.timeoutMs = timeoutSeconds * 1000;
-  const headers = optional(args, "headers", "object");
-  if (headers !== undefined) options.headers = headers;
   client = new LwsClient(options);
   return result;
 }
@@ -253,10 +256,6 @@ const operations = {
 
   async discover_storage(args) {
     return storageResult(await client.discoverStorage(required(args, "url")));
-  },
-
-  async get_storage_description(args) {
-    return storageResult(await client.getStorageDescription(required(args, "url")));
   },
 
   async head(args) {
@@ -273,8 +272,6 @@ const operations = {
     else if (end !== undefined) throw invalid("rangeEnd needs rangeStart");
     const ifNoneMatch = optional(args, "ifNoneMatch");
     if (ifNoneMatch !== undefined) options.ifNoneMatch = ifNoneMatch;
-    const prefer = optional(args, "prefer");
-    if (prefer !== undefined) options.prefer = prefer;
     const resource = await client.read(required(args, "url"), options);
     const bytes = resource.notModified ? new Uint8Array(0) : await resource.bytes();
     return {
@@ -283,10 +280,6 @@ const operations = {
       contentRange: resource.contentRange,
       body: bodyResult(bytes, resource.contentType),
     };
-  },
-
-  async read_container(args) {
-    return pageResult(await client.readContainer(required(args, "url")));
   },
 
   async list_container(args) {
@@ -302,7 +295,7 @@ const operations = {
     const types = optional(args, "types", "array");
     if (types !== undefined) options.types = types;
     const links = optional(args, "links", "array");
-    if (links !== undefined) options.links = links.map((l) => ({ href: l.href, rel: l.rel }));
+    if (links !== undefined) options.links = linksOf(links);
     return createdResult(await client.create(required(args, "container"), bytes, contentType, options));
   },
 
@@ -322,6 +315,12 @@ const operations = {
     if (ifMatch !== undefined) options.ifMatch = ifMatch;
     const ifNoneMatch = optional(args, "ifNoneMatch");
     if (ifNoneMatch !== undefined) options.ifNoneMatch = ifNoneMatch;
+    const links = optional(args, "links", "array");
+    if (links !== undefined) {
+      // The combined update: the links in Link headers of the PUT, which replace the linkset (Prefer: set-linkset).
+      options.links = linksOf(links);
+      options.setLinkset = true;
+    }
     return updateResult(await client.update(url, bytes, contentType, options));
   },
 
@@ -339,10 +338,6 @@ const operations = {
     if (optional(args, "recursive", "boolean")) options.recursive = true;
     await client.delete(required(args, "url"), options);
     return {};
-  },
-
-  async linkset_url(args) {
-    return { linkset: await client.linksetUrl(required(args, "url")) };
   },
 
   async read_linkset(args) {
@@ -453,28 +448,15 @@ const operations = {
     return {};
   },
 
-  async read_type_index(args) {
-    const page = await client.readTypeIndex(required(args, "url"));
-    return { totalItems: page.totalItems, types: [...page.types], first: page.first, next: page.next, prev: page.prev, last: page.last };
-  },
-
   async list_types(args) {
     const { items, truncated } = await take(client.listTypes(required(args, "serviceUrl")), limitOf(args));
     return { types: items, truncated };
   },
 
-  async search_types(args) {
-    return pageResult(await client.searchTypes(required(args, "serviceUrl"), queryOf(required(args, "query", "object"))));
-  },
-
-  async search_all(args) {
+  async search(args) {
     const query = queryOf(required(args, "query", "object"));
     const { items, truncated } = await take(client.searchAll(required(args, "serviceUrl"), query), limitOf(args));
     return { items: items.map(itemResult), truncated };
-  },
-
-  async accepted_query_formats(args) {
-    return { formats: await client.acceptedQueryFormats(required(args, "serviceUrl")) };
   },
 
   async shutdown() {
@@ -485,34 +467,36 @@ const operations = {
 // ---------------------------------------------------------------------------------------------
 // Errors
 
+// The kinds of PROTOCOL.md section 4.2: every non-success status is `http` with that status (the library's
+// status-specific subclasses of HttpError included), and the library's other errors map by their class.
 function errorResult(e) {
   if (e instanceof AdapterError) return { kind: e.kind, message: e.message };
   if (e instanceof HttpError) {
-    const error = { kind: e.name, status: e.status, message: e.message };
+    const error = { kind: "http", status: e.status, message: e.message };
     if (e.problem) {
       // RFC 9457 members are flat: the library keeps extension members apart, the wire does not.
       const { extensions, ...members } = e.problem;
       error.problem = { ...(extensions ?? {}), ...members };
     }
-    if (e.name === "MethodNotAllowedError") error.allow = e.allow;
-    if (e.name === "UnsupportedMediaTypeError") error.acceptPatch = e.acceptPatch;
     return error;
   }
   switch (e?.name) {
     case "AuthenticationError":
-      return { kind: "AuthenticationError", message: e.message, oauthError: e.error, oauthErrorDescription: e.errorDescription };
+      // The message carries the OAuth error and its description, when the token endpoint gave them.
+      return { kind: "authentication", message: e.message };
     case "ProtocolError":
+      return { kind: "protocol", message: e.message };
     case "SignatureVerificationError":
-      return { kind: e.name, message: e.message };
+      return { kind: "verification", message: e.message };
     case "AbortError":
     case "TimeoutError":
-      return { kind: "TransportError", message: e.message };
+      return { kind: "transport", message: e.message };
     case "TypeError":
       // fetch reports a failure to connect as a TypeError ("fetch failed") with the reason as its cause.
-      if (e.message === "fetch failed") return { kind: "TransportError", message: `${e.message}: ${e.cause?.message ?? e.cause ?? ""}` };
-      return { kind: "InvalidArguments", message: e.message };
+      if (e.message === "fetch failed") return { kind: "transport", message: `${e.message}: ${e.cause?.message ?? e.cause ?? ""}` };
+      return { kind: "invalidArguments", message: e.message };
     default:
-      return { kind: "InternalError", message: e?.stack ?? String(e) };
+      return { kind: "internal", message: e?.stack ?? String(e) };
   }
 }
 
@@ -526,7 +510,7 @@ function write(message) {
 // Logs belong on stderr: stdout carries protocol messages only.
 console.log = console.info = console.debug = (...args) => console.error(...args);
 
-write({ hello: { protocol: "lws-driver/1", language: "js", library: LIBRARY, operations: Object.keys(operations) } });
+write({ hello: { protocol: PROTOCOL, client: CLIENT, language: "js", auth: AUTH, operations: Object.keys(operations) } });
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of lines) {
@@ -535,18 +519,18 @@ for await (const line of lines) {
   try {
     request = JSON.parse(line);
   } catch {
-    write({ id: null, ok: false, error: { kind: "InvalidArguments", message: "the request is not JSON" } });
+    write({ id: null, ok: false, error: { kind: "invalidArguments", message: "the request is not JSON" } });
     continue;
   }
   if (request === null || typeof request !== "object" || Array.isArray(request)) {
-    write({ id: null, ok: false, error: { kind: "InvalidArguments", message: "the request is not a JSON object" } });
+    write({ id: null, ok: false, error: { kind: "invalidArguments", message: "the request is not a JSON object" } });
     continue;
   }
   const { id, op } = request;
   const args = request.args ?? {};
   const operation = Object.hasOwn(operations, op) ? operations[op] : undefined;
   if (!operation) {
-    write({ id, ok: false, error: { kind: "Unsupported", message: `unknown operation '${op}'` } });
+    write({ id, ok: false, error: { kind: "unsupported", message: `unknown operation '${op}'` } });
     continue;
   }
   try {

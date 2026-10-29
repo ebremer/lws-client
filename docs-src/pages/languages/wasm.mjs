@@ -114,11 +114,12 @@ is a complete host. To limit where the component's requests go, implement <code>
 
 <h2 id="test">Test</h2>
 <p>The component is tested through its interface, as a host uses it: the driver's WebAssembly adapter runs it in Wasmtime,
-and <code>check.mjs</code> takes it through every operation against the mock server.</p>
+and <code>check.mjs</code> takes it through every operation of <code>touchstone-driver/1</code> against the mock server.
+The mock server is on plain http, hence <code>LWS_DRIVER_INSECURE_HTTP=1</code>.</p>
 ${code("bash", `
 cargo build --release --manifest-path driver/adapters/wasm/Cargo.toml
-node driver/adapters/check.mjs -- driver/adapters/wasm/target/release/lws-driver-adapter-wasm wasm/target/wasm32-wasip2/release/lws_client.wasm
-# wasm: 37 passed, 0 failed, 0 skipped`)}
+LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- driver/adapters/wasm/target/release/lws-driver-adapter-wasm wasm/target/wasm32-wasip2/release/lws_client.wasm
+# touchstone-driver/1 adapter lws-client (Rust as a WebAssembly component): … passed, 0 failed, 0 skipped`)}
 ${callout("note", "Source", ' <a href="https://github.com/ebremer/lws-client/tree/main/wasm">wasm/</a> in the repository, with its own <a href="https://github.com/ebremer/lws-client/blob/main/wasm/README.md">README</a>.')}
 `,
 };

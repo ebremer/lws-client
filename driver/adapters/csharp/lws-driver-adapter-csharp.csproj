@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!--
-  The C# adapter of the lws-client driver (driver/PROTOCOL.md, lws-driver/1). Publish it self-contained, as a single
+  The C# adapter of the lws-client driver (driver/PROTOCOL.md, touchstone-driver/1). Publish it self-contained, as a single
   file, for linux-x64 into driver/adapters/csharp/bin (the exact command is in csharp/README.md); the driver then runs
   adapters/csharp/bin/lws-driver-adapter-csharp.
 -->

@@ -23,12 +23,13 @@ spring:
           mcp-endpoint: /mcp
         instructions: >-
           Drives the lws-client libraries (Java, JavaScript, Python, Go, Rust, C++, C#, Swift, PHP, Kotlin, and the
-          Rust client as a WebAssembly component) as LWS clients. Start a client
-          with start_client (a language and an identity), then call the operation tools (discover_storage, read,
-          create, patch, delete, read_linkset, subscribe, search_types, ...) with its id. Each operation tool
-          returns {ok: true, result} or {ok: false, error: {kind, status, message}}: an error outcome, such as a
-          ConflictError, is what the client did, not a failure of the driver. Unsupported means that language's
-          library lacks the operation. open_inbox gives a client a webhook inbox whose deliveries it verifies.
+          Rust client as a WebAssembly component) as LWS clients, through adapters that speak touchstone-driver/1.
+          Start a client with start_client (a language and an identity), then call the operation tools
+          (discover_storage, read, create, patch, delete, read_linkset, subscribe, search, ...) with its id. Each
+          operation tool returns {ok: true, result} or {ok: false, error: {kind, status, message}}: an error
+          outcome, such as kind http with status 409, is what the client did, not a failure of the driver.
+          unsupported means that language's client lacks the operation or an argument it was given. open_inbox
+          gives a client a webhook inbox whose deliveries it verifies.
 
 lws:
   driver:
@@ -45,6 +46,11 @@ lws:
     startup-timeout: 90s
     max-clients: 16
     idle-timeout: 2h
+    # Let the clients use an authorization server on plain http (testing only: a local Touchstone session, the mock
+    # server). On, every adapter the driver starts gets LWS_DRIVER_INSECURE_HTTP=1 in its environment; off, none
+    # does, unless its language's environment sets it. LWS_DRIVER_INSECURE_HTTP=1 in the driver's own environment
+    # turns it on too: Spring reads that variable as this setting.
+    insecure-http: false
     languages:
       java:
         description: lws-client for Java (java/)

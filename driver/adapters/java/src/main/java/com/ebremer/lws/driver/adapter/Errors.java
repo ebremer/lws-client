@@ -2,23 +2,10 @@
 package com.ebremer.lws.driver.adapter;
 
 import com.ebremer.lws.AuthenticationException;
-import com.ebremer.lws.BadRequestException;
-import com.ebremer.lws.ConflictException;
-import com.ebremer.lws.ForbiddenException;
-import com.ebremer.lws.GoneException;
 import com.ebremer.lws.HttpStatusException;
-import com.ebremer.lws.InsufficientStorageException;
 import com.ebremer.lws.LwsProtocolException;
 import com.ebremer.lws.LwsTransportException;
-import com.ebremer.lws.MethodNotAllowedException;
-import com.ebremer.lws.NotAcceptableException;
-import com.ebremer.lws.NotFoundException;
-import com.ebremer.lws.NotImplementedException;
-import com.ebremer.lws.PreconditionFailedException;
 import com.ebremer.lws.SignatureVerificationException;
-import com.ebremer.lws.UnauthorizedException;
-import com.ebremer.lws.UnprocessableContentException;
-import com.ebremer.lws.UnsupportedMediaTypeException;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
@@ -27,40 +14,35 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.util.Map;
 
-/** Maps what an operation threw to the protocol's {@code error} object (PROTOCOL.md section 3.2). */
+/**
+ * Maps what an operation threw to the protocol's {@code error} object (PROTOCOL.md section 4.2): its
+ * {@code kind} and {@code message}, and the {@code status} and {@code problem} of the response that caused it.
+ */
 final class Errors {
-    static final String INVALID_ARGUMENTS = "InvalidArguments";
-    static final String UNSUPPORTED = "Unsupported";
-    static final String INTERNAL = "InternalError";
+    static final String HTTP = "http";
+    static final String AUTHENTICATION = "authentication";
+    static final String PROTOCOL = "protocol";
+    static final String VERIFICATION = "verification";
+    static final String TRANSPORT = "transport";
+    static final String INVALID_ARGUMENTS = "invalidArguments";
+    static final String UNSUPPORTED = "unsupported";
+    static final String INTERNAL = "internal";
 
     /**
      * Protocol kinds by exception class. A thrown exception takes the kind of its nearest class here, so
-     * {@code HttpTimeoutException} is a {@code TransportError} through {@code IOException}, and an
-     * HTTP status without a class of its own is an {@code HttpError}.
+     * {@code HttpTimeoutException} is {@code transport} through {@code IOException}, and every HTTP status
+     * exception ({@code NotFoundException}, {@code ConflictException}, …) is {@code http}.
      */
     private static final Map<Class<?>, String> KINDS = Map.ofEntries(
-            Map.entry(BadRequestException.class, "BadRequestError"),
-            Map.entry(UnauthorizedException.class, "UnauthorizedError"),
-            Map.entry(ForbiddenException.class, "ForbiddenError"),
-            Map.entry(NotFoundException.class, "NotFoundError"),
-            Map.entry(MethodNotAllowedException.class, "MethodNotAllowedError"),
-            Map.entry(NotAcceptableException.class, "NotAcceptableError"),
-            Map.entry(ConflictException.class, "ConflictError"),
-            Map.entry(GoneException.class, "GoneError"),
-            Map.entry(PreconditionFailedException.class, "PreconditionFailedError"),
-            Map.entry(UnsupportedMediaTypeException.class, "UnsupportedMediaTypeError"),
-            Map.entry(UnprocessableContentException.class, "UnprocessableContentError"),
-            Map.entry(NotImplementedException.class, "NotImplementedError"),
-            Map.entry(InsufficientStorageException.class, "InsufficientStorageError"),
-            Map.entry(HttpStatusException.class, "HttpError"),
-            Map.entry(AuthenticationException.class, "AuthenticationError"),
-            Map.entry(LwsProtocolException.class, "ProtocolError"),
-            Map.entry(SignatureVerificationException.class, "SignatureVerificationError"),
-            Map.entry(LwsTransportException.class, "TransportError"),
-            Map.entry(UncheckedIOException.class, "TransportError"),
+            Map.entry(HttpStatusException.class, HTTP),
+            Map.entry(AuthenticationException.class, AUTHENTICATION),
+            Map.entry(LwsProtocolException.class, PROTOCOL),
+            Map.entry(SignatureVerificationException.class, VERIFICATION),
+            Map.entry(LwsTransportException.class, TRANSPORT),
+            Map.entry(UncheckedIOException.class, TRANSPORT),
             // Jackson's exceptions are IOExceptions, but a JSON failure here is the adapter's own.
             Map.entry(JacksonException.class, INTERNAL),
-            Map.entry(IOException.class, "TransportError"),
+            Map.entry(IOException.class, TRANSPORT),
             // The library's builders and parsers of caller input reject malformed values this way.
             Map.entry(IllegalArgumentException.class, INVALID_ARGUMENTS));
 
@@ -74,22 +56,14 @@ final class Errors {
             ObjectNode error = error(kind, h.getMessage());
             error.put("status", h.status());
             h.problem().ifPresent(p -> error.set("problem", p.raw()));
-            if (h instanceof MethodNotAllowedException m) error.set("allow", Results.strings(m.allow()));
-            if (h instanceof UnsupportedMediaTypeException u) error.set("acceptPatch", Results.strings(u.acceptPatch()));
             return error;
         }
-        if (e instanceof AuthenticationException a) {
-            ObjectNode error = error(kind, a.getMessage());
-            a.error().ifPresent(v -> error.put("oauthError", v));
-            a.errorDescription().ifPresent(v -> error.put("oauthErrorDescription", v));
-            return error;
-        }
-        if (kind.equals("TransportError")) return error(kind, transportMessage(e));
+        if (kind.equals(TRANSPORT)) return error(kind, transportMessage(e));
         if (kind.equals(INTERNAL)) return internal(e);
         return error(kind, String.valueOf(e.getMessage()));
     }
 
-    /** An {@code InternalError}: a bug in the adapter or the library. The stack trace goes to the log too. */
+    /** An {@code internal} error: a bug in the adapter or the library. The stack trace goes to the log too. */
     static ObjectNode internal(Throwable e) {
         StringWriter trace = new StringWriter();
         e.printStackTrace(new PrintWriter(trace));

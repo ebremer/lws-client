@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The clients' webhook inboxes. A delivery is verified with the client's own library, and answered
- * {@code 202} when it verifies, {@code 401} when its signature does not, {@code 400} when it is otherwise
- * refused, and {@code 503} when the client's verifier is unavailable.
+ * The clients' webhook inboxes. A delivery is verified with the client's own library, through its adapter's
+ * {@code verify_notification}, and the answer is the client's verdict (driver/PROTOCOL.md section 5.2): {@code 202}
+ * when it verified the delivery, {@code 401} when it did not (a {@code verification} error, or any other error its
+ * adapter reports). {@code 503} is the driver's own failure: the client's verifier would not start or stopped
+ * answering. A delivery to an inbox that does not exist, or with the wrong key, is answered {@code 404}.
  */
 @RestController
 public class InboxController {

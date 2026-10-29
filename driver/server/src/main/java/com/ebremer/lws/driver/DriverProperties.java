@@ -21,6 +21,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param startupTimeout how long an adapter may take to say hello
  * @param maxClients how many clients may run at once
  * @param idleTimeout how long a client may stay unused before it is stopped
+ * @param insecureHttp whether the clients may use an authorization server on plain http (testing only): when true,
+ *     every adapter the driver starts gets {@code LWS_DRIVER_INSECURE_HTTP=1} in its environment, and when false, none
+ *     does unless its language's {@code environment} sets it. Spring also reads it from the driver's own environment
+ *     variable {@code LWS_DRIVER_INSECURE_HTTP}.
  */
 @ConfigurationProperties("lws.driver")
 public record DriverProperties(
@@ -33,7 +37,8 @@ public record DriverProperties(
         @DefaultValue("60s") Duration operationTimeout,
         @DefaultValue("90s") Duration startupTimeout,
         @DefaultValue("16") int maxClients,
-        @DefaultValue("2h") Duration idleTimeout) {
+        @DefaultValue("2h") Duration idleTimeout,
+        @DefaultValue("false") boolean insecureHttp) {
 
     public DriverProperties {
         home = home == null || home.isBlank() ? "." : home;
@@ -54,7 +59,7 @@ public record DriverProperties(
      * One language's adapter.
      *
      * @param command the command line that starts it
-     * @param environment extra environment variables
+     * @param environment extra environment variables; they win over what {@code insecureHttp} sets
      * @param description what it drives, for {@code list_languages}
      */
     public record Language(List<String> command, Map<String, String> environment, String description) {

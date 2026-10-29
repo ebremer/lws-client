@@ -4,12 +4,14 @@
 // The PHP adapter of the lws-client driver.
 //
 // Runs the operations of driver/PROTOCOL.md with the LwsClient of the ebremer/lws-client package (../../../php),
-// speaking the line-delimited JSON protocol lws-driver/1 on stdin and stdout:
+// speaking Touchstone's client driver protocol touchstone-driver/1, line-delimited JSON on stdin and stdout:
 //
 //   php driver/adapters/php/adapter.php
 //
 // It loads the library through Composer's autoloader when the repository has one (composer install), and
-// otherwise from the sources directly, so it needs nothing but PHP 8.2+ with curl, openssl and sodium.
+// otherwise from the sources directly, so it needs nothing but PHP 8.2+ with curl, openssl and sodium. The client
+// may use an authorization server on plain http (a local session, the mock server) only when the environment
+// variable LWS_DRIVER_INSECURE_HTTP is 1.
 declare(strict_types=1);
 
 namespace Ebremer\Lws\DriverAdapter;
@@ -19,27 +21,15 @@ use Ebremer\Lws\Access\AccessRequest;
 use Ebremer\Lws\Auth\Authenticator;
 use Ebremer\Lws\Auth\BearerTokenAuthenticator;
 use Ebremer\Lws\Auth\OpenIdCredentials;
+use Ebremer\Lws\Auth\SamlCredentials;
 use Ebremer\Lws\Auth\SelfSignedCredentials;
 use Ebremer\Lws\Auth\SigningKey;
 use Ebremer\Lws\Auth\TokenExchangeAuthenticator;
 use Ebremer\Lws\Exception\AuthenticationException;
-use Ebremer\Lws\Exception\BadRequestException;
-use Ebremer\Lws\Exception\ConflictException;
-use Ebremer\Lws\Exception\ForbiddenException;
-use Ebremer\Lws\Exception\GoneException;
 use Ebremer\Lws\Exception\HttpException;
-use Ebremer\Lws\Exception\InsufficientStorageException;
-use Ebremer\Lws\Exception\MethodNotAllowedException;
-use Ebremer\Lws\Exception\NotAcceptableException;
-use Ebremer\Lws\Exception\NotFoundException;
-use Ebremer\Lws\Exception\NotImplementedException;
-use Ebremer\Lws\Exception\PreconditionFailedException;
 use Ebremer\Lws\Exception\ProtocolException;
 use Ebremer\Lws\Exception\SignatureVerificationException;
 use Ebremer\Lws\Exception\TransportException;
-use Ebremer\Lws\Exception\UnauthorizedException;
-use Ebremer\Lws\Exception\UnprocessableContentException;
-use Ebremer\Lws\Exception\UnsupportedMediaTypeException;
 use Ebremer\Lws\Http\Link;
 use Ebremer\Lws\Http\ProblemDetails;
 use Ebremer\Lws\Json\Json;
@@ -47,7 +37,6 @@ use Ebremer\Lws\Json\JsonPatch;
 use Ebremer\Lws\LwsClient;
 use Ebremer\Lws\Model\ByteRange;
 use Ebremer\Lws\Model\ContainedResource;
-use Ebremer\Lws\Model\ContainerPage;
 use Ebremer\Lws\Model\CreateResult;
 use Ebremer\Lws\Model\Linkset;
 use Ebremer\Lws\Model\MoveResult;
@@ -61,9 +50,13 @@ use Ebremer\Lws\Notification\Subscription;
 use Ebremer\Lws\Notification\WebhookSubscriptionRequest;
 use Ebremer\Lws\Notification\WebhookVerifier;
 
-const PROTOCOL = 'lws-driver/1';
+const PROTOCOL = 'touchstone-driver/1';
+const CLIENT_NAME = 'lws-client (PHP)';
+const HOMEPAGE = 'https://github.com/ebremer/lws-client';
+// The kinds of configure authentication the library supports (PROTOCOL.md section 5.1).
+const AUTH = ['none', 'bearer', 'cid', 'openid', 'saml'];
 
-/** An error the adapter reports itself: `InvalidArguments` or `Unsupported`. */
+/** An error the adapter reports itself: `invalidArguments` or `unsupported`. */
 final class AdapterError extends \RuntimeException
 {
     public function __construct(public readonly string $kind, string $message)
@@ -73,7 +66,12 @@ final class AdapterError extends \RuntimeException
 
     public static function invalid(string $message): self
     {
-        return new self('InvalidArguments', $message);
+        return new self('invalidArguments', $message);
+    }
+
+    public static function unsupported(string $message): self
+    {
+        return new self('unsupported', $message);
     }
 }
 
@@ -124,7 +122,7 @@ final class Args
         return $v;
     }
 
-    /** A request target: an absolute URL. A relative one is malformed (PROTOCOL.md section 3). */
+    /** A request target: an absolute URL. A relative one is malformed (PROTOCOL.md section 4, URLs). */
     public function url(string $name): string
     {
         $v = $this->str($name);
@@ -400,22 +398,6 @@ function item_result(ContainedResource $i): array
 }
 
 /** @return array<string, mixed> */
-function page_result(ContainerPage $p): array
-{
-    return members([
-        'id' => $p->id,
-        'types' => $p->types,
-        'totalItems' => $p->totalItems,
-        'items' => array_map(item_result(...), $p->items),
-        'first' => $p->first,
-        'next' => $p->next,
-        'prev' => $p->prev,
-        'last' => $p->last,
-        'metadata' => metadata_result($p->metadata),
-    ]);
-}
-
-/** @return array<string, mixed> */
 function update_result(UpdateResult $u): array
 {
     return members(['status' => $u->status, 'etag' => $u->etag, 'metadata' => metadata_result($u->metadata)]);
@@ -504,22 +486,6 @@ function listing(iterable $sequence, int $limit): array
 // ---------------------------------------------------------------------------------------------
 // Errors
 
-const HTTP_KINDS = [
-    BadRequestException::class => 'BadRequestError',
-    UnauthorizedException::class => 'UnauthorizedError',
-    ForbiddenException::class => 'ForbiddenError',
-    NotFoundException::class => 'NotFoundError',
-    MethodNotAllowedException::class => 'MethodNotAllowedError',
-    NotAcceptableException::class => 'NotAcceptableError',
-    ConflictException::class => 'ConflictError',
-    GoneException::class => 'GoneError',
-    PreconditionFailedException::class => 'PreconditionFailedError',
-    UnsupportedMediaTypeException::class => 'UnsupportedMediaTypeError',
-    UnprocessableContentException::class => 'UnprocessableContentError',
-    NotImplementedException::class => 'NotImplementedError',
-    InsufficientStorageException::class => 'InsufficientStorageError',
-];
-
 /** @return array<array-key, mixed>|\stdClass the problem object: the standard members present, and the extensions */
 function problem_result(ProblemDetails $p): array|\stdClass
 {
@@ -527,44 +493,43 @@ function problem_result(ProblemDetails $p): array|\stdClass
         'detail' => $p->detail, 'instance' => $p->instance])]);
 }
 
-/** @return array<string, mixed> */
+/**
+ * The error of PROTOCOL.md section 4.2: every non-success status is `http` with that status (the library's
+ * status-specific subclasses of HttpException included), and the library's other exceptions map by their class.
+ *
+ * @return array<string, mixed>
+ */
 function error_result(\Throwable $e): array
 {
     if ($e instanceof AdapterError) {
         return ['kind' => $e->kind, 'message' => $e->getMessage()];
     }
     if ($e instanceof HttpException) {
-        $error = ['kind' => HTTP_KINDS[$e::class] ?? 'HttpError', 'status' => $e->status, 'message' => $e->getMessage()];
+        $error = ['kind' => 'http', 'status' => $e->status, 'message' => $e->getMessage()];
         if ($e->problem !== null) {
             $error['problem'] = problem_result($e->problem);
-        }
-        if ($e instanceof MethodNotAllowedException) {
-            $error['allow'] = $e->allow();
-        }
-        if ($e instanceof UnsupportedMediaTypeException) {
-            $error['acceptPatch'] = $e->acceptPatch();
         }
         return $error;
     }
     if ($e instanceof AuthenticationException) {
-        return members(['kind' => 'AuthenticationError', 'status' => $e->status, 'message' => $e->getMessage(),
-            'oauthError' => $e->oauthError, 'oauthErrorDescription' => $e->oauthErrorDescription]);
+        // The message carries the OAuth error and its description, when the token endpoint gave them.
+        return members(['kind' => 'authentication', 'status' => $e->status, 'message' => $e->getMessage()]);
     }
     if ($e instanceof SignatureVerificationException) {
-        return ['kind' => 'SignatureVerificationError', 'message' => $e->getMessage()];
+        return ['kind' => 'verification', 'message' => $e->getMessage()];
     }
     if ($e instanceof ProtocolException) {
-        return ['kind' => 'ProtocolError', 'message' => $e->getMessage()];
+        return ['kind' => 'protocol', 'message' => $e->getMessage()];
     }
     if ($e instanceof TransportException) {
-        return ['kind' => 'TransportError', 'message' => $e->getMessage()];
+        return ['kind' => 'transport', 'message' => $e->getMessage()];
     }
     if ($e instanceof \InvalidArgumentException) {
-        return ['kind' => 'InvalidArguments', 'message' => $e->getMessage()];
+        return ['kind' => 'invalidArguments', 'message' => $e->getMessage()];
     }
     $message = $e::class . ': ' . $e->getMessage() . "\n" . $e->getTraceAsString();
     fwrite(STDERR, $message . "\n");
-    return ['kind' => 'InternalError', 'message' => $message];
+    return ['kind' => 'internal', 'message' => $message];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -582,10 +547,8 @@ final class Adapter
         $this->operations = [
             'configure' => $this->configure(...),
             'discover_storage' => fn (Args $a): array => storage_result($this->client->discoverStorage($a->url('url'))),
-            'get_storage_description' => fn (Args $a): array => storage_result($this->client->getStorageDescription($a->url('url'))),
             'head' => fn (Args $a): array => metadata_result($this->client->head($a->url('url'))),
             'read' => $this->read(...),
-            'read_container' => fn (Args $a): array => page_result($this->client->readContainer($a->url('url'))),
             'list_container' => fn (Args $a): array => listing($this->client->listContainer($a->url('url')), $a->limit()),
             'create' => $this->create(...),
             'create_container' => fn (Args $a): array => created_result($this->client->createContainer($a->url('parent'), slug: $a->optStr('slug'))),
@@ -595,7 +558,6 @@ final class Adapter
                 $this->client->delete($a->url('url'), ifMatch: $a->optStr('ifMatch'), recursive: $a->optBool('recursive') ?? false);
                 return [];
             },
-            'linkset_url' => fn (Args $a): array => ['linkset' => $this->client->linksetUrl($a->url('url'))],
             'read_linkset' => $this->readLinkset(...),
             'update_linkset' => $this->updateLinkset(...),
             'patch_linkset' => fn (Args $a): array => update_result($this->client->patchLinkset($a->url('linksetUrl'), patch_of($a->raw('patch')), ifMatch: $a->optStr('ifMatch'))),
@@ -628,23 +590,14 @@ final class Adapter
                 $this->client->revokeAccessGrant($a->url('url'));
                 return [];
             },
-            'read_type_index' => function (Args $a): array {
-                $p = $this->client->readTypeIndex($a->url('url'));
-                return members(['totalItems' => $p->totalItems, 'types' => $p->types, 'first' => $p->first, 'next' => $p->next, 'prev' => $p->prev, 'last' => $p->last]);
-            },
             'list_types' => function (Args $a): array {
                 [$types, $truncated] = take($this->client->listTypes($a->url('serviceUrl')), $a->limit());
                 return ['types' => $types, 'truncated' => $truncated];
             },
-            'search_types' => function (Args $a): array {
-                $url = $a->url('serviceUrl');
-                return page_result($this->client->searchTypes($url, query_of($a->object('query'))));
-            },
-            'search_all' => function (Args $a): array {
+            'search' => function (Args $a): array {
                 $url = $a->url('serviceUrl');
                 return listing($this->client->searchAll($url, query_of($a->object('query'))), $a->limit());
             },
-            'accepted_query_formats' => fn (Args $a): array => ['formats' => $this->client->acceptedQueryFormats($a->url('serviceUrl'))],
             'shutdown' => static fn (Args $a): array => [],
         ];
     }
@@ -653,25 +606,30 @@ final class Adapter
     private function configure(Args $args): array
     {
         $auth = Args::of($args->raw('auth') ?? ['type' => 'none'], "argument 'auth'");
-        $allowInsecureHttp = $args->optBool('allowInsecureHttp') ?? false;
-        $result = ['library' => LwsClient::DEFAULT_USER_AGENT];
+        // An authorization server on plain http only for testing (a local session, the mock server).
+        $allowInsecureHttp = getenv('LWS_DRIVER_INSECURE_HTTP') === '1';
+        $result = [];
         $exchange = static fn ($credentials): TokenExchangeAuthenticator => new TokenExchangeAuthenticator($credentials, allowInsecureHttp: $allowInsecureHttp);
         $authenticator = null;
-        switch ($auth->optStr('type')) {
+        $type = $auth->optStr('type');
+        switch ($type) {
             case 'none':
                 break;
             case 'bearer':
-                $authenticator = new BearerTokenAuthenticator($auth->str('token'), $auth->optStr('realm'));
+                $authenticator = new BearerTokenAuthenticator($auth->str('token'));
                 break;
             case 'openid':
                 $authenticator = $exchange(new OpenIdCredentials($auth->str('idToken')));
                 break;
-            case 'selfSigned':
+            case 'saml':
+                $authenticator = $exchange(SamlCredentials::fromEncoded($auth->str('assertion')));
+                break;
+            case 'cid':
                 $agent = $auth->str('agent');
                 $jwk = $auth->object('privateJwk');
                 $kid = $auth->optStr('kid') ?? (Json::members($jwk)['kid'] ?? null);
                 if (!is_string($kid)) {
-                    throw AdapterError::invalid("selfSigned needs 'kid', or a 'kid' in the private JWK");
+                    throw AdapterError::invalid("cid needs 'kid', or a 'kid' in the private JWK");
                 }
                 try {
                     $key = SigningKey::fromJwk($jwk);
@@ -679,33 +637,17 @@ final class Adapter
                     throw AdapterError::invalid("argument 'privateJwk' is not a usable private key: {$e->getMessage()}");
                 }
                 $authenticator = $exchange(SelfSignedCredentials::forAgent($agent, $key, $kid));
-                $result += ['agent' => $agent, 'kid' => $kid];
+                $result['agent'] = $agent;
                 break;
-            case 'didKey':
-                $algorithm = $auth->optStr('algorithm') ?? 'ES256';
-                if ($algorithm !== 'ES256' && $algorithm !== 'EdDSA') {
-                    throw AdapterError::invalid("unknown algorithm '$algorithm'");
-                }
-                $didKey = SelfSignedCredentials::didKey(SigningKey::generate($algorithm));
-                $authenticator = $exchange($didKey);
-                $result += ['agent' => $didKey->agent, 'kid' => $didKey->keyId];
-                break;
+            case null:
+                throw AdapterError::invalid("argument 'auth' must have a type");
             default:
-                throw AdapterError::invalid("unknown auth type '" . json_encode($auth->raw('type')) . "'");
-        }
-        $headers = $args->optObject('headers');
-        $defaultHeaders = [];
-        foreach (Json::members($headers) ?? [] as $name => $value) {
-            if (!is_string($value)) {
-                throw AdapterError::invalid("argument 'headers' must map header names to strings");
-            }
-            $defaultHeaders[] = [(string) $name, $value];
+                throw AdapterError::unsupported("auth type '$type' is not supported");
         }
         $timeout = $args->optInt('timeoutSeconds', 1);
         $this->client = new LwsClient(
             authenticator: $authenticator instanceof Authenticator ? $authenticator : null,
             userAgent: $args->optStr('userAgent') ?? LwsClient::DEFAULT_USER_AGENT,
-            defaultHeaders: $defaultHeaders,
             timeout: $timeout === null ? 30.0 : (float) $timeout,
         );
         return $result;
@@ -721,7 +663,7 @@ final class Adapter
             throw AdapterError::invalid('rangeEnd needs rangeStart');
         }
         $r = $this->client->read($url, accept: $args->optStr('accept'), range: $start === null ? null : ByteRange::of($start, $end),
-            ifNoneMatch: $args->optStr('ifNoneMatch'), prefer: $args->optStr('prefer'));
+            ifNoneMatch: $args->optStr('ifNoneMatch'));
         return members(['metadata' => metadata_result($r->metadata), 'notModified' => $r->notModified, 'contentRange' => $r->contentRange,
             'body' => body_result($r)]);
     }
@@ -743,7 +685,11 @@ final class Adapter
             throw AdapterError::invalid("missing argument 'body'");
         }
         [$data, $contentType] = body_of($args->raw('body'), $args->optStr('contentType'));
-        return update_result($this->client->update($url, $data, $contentType, ifMatch: $args->optStr('ifMatch'), ifNoneMatch: $args->optStr('ifNoneMatch')));
+        // The combined update: with links, they go in Link headers of the PUT, which replace the linkset
+        // (Prefer: set-linkset).
+        $links = $args->optList('links');
+        return update_result($this->client->update($url, $data, $contentType, ifMatch: $args->optStr('ifMatch'), ifNoneMatch: $args->optStr('ifNoneMatch'),
+            links: links_of($links), setLinkset: $links !== null));
     }
 
     /** @return array<string, mixed> */
@@ -790,7 +736,7 @@ final class Adapter
         }
         $trusted = $args->optStrings('trustedStorages');
         if ($trusted === []) {
-            // Section 4.2: the driver leaves trustedStorages out to accept any storage.
+            // Section 5.2: the driver leaves trustedStorages out to accept any storage.
             throw AdapterError::invalid("argument 'trustedStorages' must not be empty; leave it out to accept any storage");
         }
         $verified = (new WebhookVerifier(client: $this->client, trustedStorages: $trusted))->verify($method, $url, $headers, $body);
@@ -827,7 +773,7 @@ function write(array $message): void
     if ($line === false) {
         // A result that cannot be serialized (a non-finite number, say) is a bug: report it.
         $line = (string) json_encode(['id' => $message['id'] ?? null, 'ok' => false,
-            'error' => ['kind' => 'InternalError', 'message' => 'the result is not serializable: ' . json_last_error_msg()]], $flags);
+            'error' => ['kind' => 'internal', 'message' => 'the result is not serializable: ' . json_last_error_msg()]], $flags);
     }
     fwrite(STDOUT, $line . "\n");
     fflush(STDOUT);
@@ -835,7 +781,8 @@ function write(array $message): void
 
 function serve(Adapter $adapter): void
 {
-    write(['hello' => ['protocol' => PROTOCOL, 'language' => 'php', 'library' => LwsClient::DEFAULT_USER_AGENT, 'operations' => array_keys($adapter->operations)]]);
+    write(['hello' => ['protocol' => PROTOCOL, 'client' => ['name' => CLIENT_NAME, 'version' => LwsClient::VERSION, 'homepage' => HOMEPAGE],
+        'language' => 'php', 'auth' => AUTH, 'operations' => array_keys($adapter->operations)]]);
     while (($raw = fgets(STDIN)) !== false) {
         $line = trim($raw);
         if ($line === '') {
@@ -855,7 +802,7 @@ function serve(Adapter $adapter): void
         $op = $request['op'] ?? null;
         $operation = is_string($op) ? ($adapter->operations[$op] ?? null) : null;
         if ($operation === null) {
-            write(['id' => $id, 'ok' => false, 'error' => ['kind' => 'Unsupported', 'message' => 'unknown operation ' . json_encode($op)]]);
+            write(['id' => $id, 'ok' => false, 'error' => ['kind' => 'unsupported', 'message' => 'unknown operation ' . json_encode($op)]]);
             continue;
         }
         try {

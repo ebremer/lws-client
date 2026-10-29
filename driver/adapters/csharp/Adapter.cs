@@ -10,15 +10,20 @@ using Ebremer.Lws.Notifications;
 namespace Ebremer.Lws.Driver.Adapter;
 
 /// <summary>
-/// The operations of <c>driver/PROTOCOL.md</c>, run with lws-client for C#. The adapter is a thin wrapper: it calls
-/// the library's operations with the library's options and reports the library's results and errors, without
-/// retrying or fixing anything up.
+/// The operations of <c>driver/PROTOCOL.md</c> (<c>touchstone-driver/1</c>), run with lws-client for C#. The adapter
+/// is a thin wrapper: it calls the library's operations with the library's options and reports the library's results
+/// and errors, without retrying or fixing anything up.
 /// </summary>
 internal sealed class Adapter : IDisposable
 {
-    public const string Protocol = "lws-driver/1";
+    public const string Protocol = "touchstone-driver/1";
+    public const string ClientName = "lws-client (C#)";
+    public const string ClientVersion = LwsClient.Version;
+    public const string Homepage = "https://github.com/ebremer/lws-client";
     public const string Language = "csharp";
-    public const string Library = "lws-client-csharp/" + LwsClient.Version;
+
+    /// <summary>The kinds of <c>configure</c> authentication (PROTOCOL.md section 5.1) the library supports.</summary>
+    public static readonly string[] AuthKinds = ["none", "bearer", "cid", "openid", "saml"];
 
     private readonly Dictionary<string, Func<JsonObject, Task<JsonObject>>> _operations;
 
@@ -33,17 +38,14 @@ internal sealed class Adapter : IDisposable
         {
             ["configure"] = a => Task.FromResult(Configure(a)),
             ["discover_storage"] = async a => Results.Storage(await _client.DiscoverStorageAsync(Args.RequiredUrl(a, "url"))),
-            ["get_storage_description"] = async a => Results.Storage(await _client.GetStorageDescriptionAsync(Args.RequiredUrl(a, "url"))),
             ["head"] = async a => Results.Metadata(await _client.HeadAsync(Args.RequiredUrl(a, "url"))),
             ["read"] = ReadAsync,
-            ["read_container"] = async a => Results.Page(await _client.ReadContainerAsync(Args.RequiredUrl(a, "url"))),
             ["list_container"] = a => ItemsAsync(_client.ListContainerAsync(Args.RequiredUrl(a, "url")), Args.Limit(a)),
             ["create"] = CreateAsync,
             ["create_container"] = CreateContainerAsync,
             ["update"] = UpdateAsync,
             ["patch"] = async a => Results.Update(await _client.PatchAsync(Args.RequiredUrl(a, "url"), Args.Patch(Args.Get(a, "patch")), IfMatch(a))),
             ["delete"] = DeleteAsync,
-            ["linkset_url"] = async a => new JsonObject { ["linkset"] = Results.Text(await _client.LinksetUrlAsync(Args.RequiredUrl(a, "url"))) },
             ["read_linkset"] = async a => Results.Linkset(await _client.ReadLinksetAsync(Args.RequiredUrl(a, "url"))),
             ["update_linkset"] = UpdateLinksetAsync,
             ["patch_linkset"] = async a =>
@@ -92,25 +94,18 @@ internal sealed class Adapter : IDisposable
                 await _client.RevokeAccessGrantAsync(Args.RequiredUrl(a, "url"));
                 return [];
             },
-            ["read_type_index"] = async a => Results.TypeIndex(await _client.ReadTypeIndexAsync(Args.RequiredUrl(a, "url"))),
             ["list_types"] = async a =>
             {
                 (List<string> types, bool truncated) = await TakeAsync(_client.ListTypesAsync(Args.RequiredUrl(a, "serviceUrl")), Args.Limit(a));
                 return new JsonObject { ["types"] = Results.Strings(types), ["truncated"] = truncated };
             },
-            ["search_types"] = async a =>
-            {
-                Uri service = Args.RequiredUrl(a, "serviceUrl");
-                return Results.Page(await _client.SearchTypesAsync(service, Args.Query(Args.RequiredObject(a, "query"))));
-            },
-            ["search_all"] = a =>
+            // Every page of the results, as the library follows them (its SearchAllAsync).
+            ["search"] = a =>
             {
                 Uri service = Args.RequiredUrl(a, "serviceUrl");
                 TypeQuery query = Args.Query(Args.RequiredObject(a, "query"));
                 return ItemsAsync(_client.SearchAllAsync(service, query), Args.Limit(a));
             },
-            ["accepted_query_formats"] = async a =>
-                new JsonObject { ["formats"] = Results.Strings(await _client.AcceptedQueryFormatsAsync(Args.RequiredUrl(a, "serviceUrl"))) },
             ["shutdown"] = _ => Task.FromResult(new JsonObject()),
         };
     }
@@ -133,7 +128,8 @@ internal sealed class Adapter : IDisposable
         JsonNode? authArg = Args.Get(args, "auth");
         if (authArg is not null and not JsonObject) throw AdapterException.Invalid("argument 'auth' must be an object");
         JsonObject auth = authArg as JsonObject ?? new JsonObject { ["type"] = "none" };
-        bool? allowInsecureHttp = Args.OptionalBoolean(args, "allowInsecureHttp");
+        // Plain-http authorization servers (testing only, such as a local session or the mock server).
+        bool allowInsecureHttp = Environment.GetEnvironmentVariable("LWS_DRIVER_INSECURE_HTTP") == "1";
         string? userAgent = Args.OptionalString(args, "userAgent");
         long? timeoutSeconds;
         try
@@ -145,23 +141,12 @@ internal sealed class Adapter : IDisposable
             timeoutSeconds = 0;
         }
         if (timeoutSeconds == 0) throw AdapterException.Invalid("argument 'timeoutSeconds' must be a positive integer");
-        Dictionary<string, string>? headers = null;
-        if (Args.OptionalObject(args, "headers") is { } h)
-        {
-            headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, JsonNode?> header in h)
-            {
-                headers[header.Key] = header.Value is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.String
-                    ? v.GetValue<string>()
-                    : throw AdapterException.Invalid($"header '{header.Key}' must be a string");
-            }
-        }
 
-        var result = new JsonObject { ["library"] = Library };
+        var result = new JsonObject();
         TimeSpan? timeout = timeoutSeconds is { } s ? TimeSpan.FromSeconds(s) : null;
         TokenExchangeAuthenticator TokenExchange(ICredentialProvider credentials) => new(credentials, new TokenExchangeOptions
         {
-            AllowInsecureHttp = allowInsecureHttp ?? false,
+            AllowInsecureHttp = allowInsecureHttp,
             UserAgent = userAgent ?? LwsClient.DefaultUserAgent,
             Timeout = timeout ?? TimeSpan.FromSeconds(30),
         });
@@ -174,21 +159,15 @@ internal sealed class Adapter : IDisposable
                 authenticator = null;
                 break;
             case "bearer":
-                {
-                    string token = Args.RequiredString(auth, "token");
-                    authenticator = new BearerTokenAuthenticator(token, Args.OptionalUrl(auth, "realm"));
-                    break;
-                }
-            case "openid":
-                authenticator = TokenExchange(new OpenIdCredentials(Args.RequiredString(auth, "idToken")));
+                authenticator = new BearerTokenAuthenticator(Args.RequiredString(auth, "token"));
                 break;
-            case "selfSigned":
+            case "cid":
                 {
                     string agent = Args.Iri(Args.RequiredString(auth, "agent"), "agent");
                     JsonObject jwk = Args.RequiredObject(auth, "privateJwk");
                     string kid = Args.OptionalString(auth, "kid")
                         ?? (Args.Get(jwk, "kid") is JsonValue k && k.GetValueKind() == System.Text.Json.JsonValueKind.String ? k.GetValue<string>() : null)
-                        ?? throw AdapterException.Invalid("selfSigned needs 'kid', or a 'kid' in the private JWK");
+                        ?? throw AdapterException.Invalid("cid needs 'kid', or a 'kid' in the private JWK");
                     SigningKey key;
                     try
                     {
@@ -200,33 +179,22 @@ internal sealed class Adapter : IDisposable
                     }
                     authenticator = TokenExchange(SelfSignedCredentials.ForAgent(agent, key, kid));
                     result["agent"] = agent;
-                    result["kid"] = kid;
                     break;
                 }
-            case "didKey":
-                {
-                    string algorithm = Args.OptionalString(auth, "algorithm") ?? "ES256";
-                    SigningKey key = algorithm switch
-                    {
-                        "ES256" => SigningKey.GenerateP256(),
-                        "EdDSA" => SigningKey.GenerateEd25519(),
-                        _ => throw AdapterException.Invalid($"unknown algorithm '{algorithm}'"),
-                    };
-                    SelfSignedCredentials credentials = SelfSignedCredentials.DidKey(key);
-                    authenticator = TokenExchange(credentials);
-                    result["agent"] = credentials.Agent;
-                    result["kid"] = credentials.KeyId;
-                    break;
-                }
+            case "openid":
+                authenticator = TokenExchange(new OpenIdCredentials(Args.RequiredString(auth, "idToken")));
+                break;
+            case "saml":
+                authenticator = TokenExchange(SamlCredentials.FromEncoded(Args.RequiredString(auth, "assertion")));
+                break;
             default:
-                throw AdapterException.Invalid($"unknown auth type '{type}'");
+                throw AdapterException.Unsupported($"auth type '{type}' is not supported");
         }
 
         var options = new LwsClientOptions
         {
             Authenticator = authenticator,
             UserAgent = userAgent ?? LwsClient.DefaultUserAgent,
-            DefaultHeaders = headers,
         };
         if (timeout is { } t) options = options with { Timeout = t };
         _client.Dispose();
@@ -258,7 +226,6 @@ internal sealed class Adapter : IDisposable
             Accept = Args.OptionalString(args, "accept"),
             Range = range,
             IfNoneMatch = Args.OptionalString(args, "ifNoneMatch"),
-            Prefer = Args.OptionalString(args, "prefer"),
         };
         Resource resource = await _client.ReadAsync(url, options);
         var result = new JsonObject
@@ -276,25 +243,7 @@ internal sealed class Adapter : IDisposable
         Uri container = Args.RequiredUrl(args, "container");
         BodyArg body = Args.Body(Args.Get(args, "body"), Args.OptionalString(args, "contentType"));
         List<string>? types = Args.OptionalArray(args, "types") is { } t ? Args.Strings(t, "types") : null;
-        List<Link>? links = null;
-        if (Args.OptionalArray(args, "links") is { } l)
-        {
-            links = [];
-            foreach (JsonNode? link in l)
-            {
-                if (link is not JsonObject o) throw AdapterException.Invalid("argument 'links' must be a list of {href, rel} objects");
-                string href = Args.RequiredString(o, "href");
-                string rel = Args.RequiredString(o, "rel");
-                try
-                {
-                    links.Add(new Link(href, rel));
-                }
-                catch (UriFormatException)
-                {
-                    throw AdapterException.Invalid($"argument 'links' has an invalid href: {href}");
-                }
-            }
-        }
+        List<Link>? links = Args.OptionalArray(args, "links") is { } l ? Args.Links(l) : null;
         var options = new CreateOptions { Slug = Args.OptionalString(args, "slug"), Types = types, Links = links };
         return Results.Created(await _client.CreateAsync(container, body.Bytes, body.ContentType, options));
     }
@@ -311,6 +260,9 @@ internal sealed class Adapter : IDisposable
         if (Args.Get(args, "body") is null) throw AdapterException.Invalid("missing argument 'body'");
         BodyArg body = Args.Body(Args.Get(args, "body"), Args.OptionalString(args, "contentType"));
         var options = new UpdateOptions { IfMatch = Args.OptionalString(args, "ifMatch"), IfNoneMatch = Args.OptionalString(args, "ifNoneMatch") };
+        // Content and metadata in one request: the links go as Link headers, with Prefer: set-linkset, which makes
+        // them the linkset's.
+        if (Args.OptionalArray(args, "links") is { } l) options = options with { Links = Args.Links(l), SetLinkset = true };
         return Results.Update(await _client.UpdateAsync(url, body.Bytes, body.ContentType, options));
     }
 

@@ -219,11 +219,12 @@ models, moves) and run every operation against an in-process fake transport, inc
 case of `discovery.json` and its security checks. The interop test receives the signed notification on a local
 socket inbox and verifies it, and moves a resource.
 
-The [driver](../driver) adapter is the root package's `lws-driver-adapter-swift` product:
+The [driver](../driver) adapter, which speaks `touchstone-driver/1`, is the root package's `lws-driver-adapter-swift`
+product. Check it against the mock server, which is on plain http:
 
 ```sh
 swift build -c release --product lws-driver-adapter-swift
-node driver/adapters/check.mjs -- .build/release/lws-driver-adapter-swift
+LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- .build/release/lws-driver-adapter-swift
 ```
 
 For a binary that needs only the system libcurl, add `--static-swift-stdlib`; with Swift 6.4 also add

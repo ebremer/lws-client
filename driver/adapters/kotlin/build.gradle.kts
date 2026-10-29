@@ -7,8 +7,9 @@ plugins {
 
 group = "com.ebremer"
 version = "0.1.0"
-description = "The Kotlin adapter of the lws-client driver: runs the operations of the lws-driver/1 protocol " +
-    "(driver/PROTOCOL.md), read as line-delimited JSON on stdin, with lws-client for Kotlin, and reports the results on stdout."
+description = "The Kotlin adapter of the lws-client driver: runs the operations of Touchstone's client driver protocol, " +
+    "touchstone-driver/1 (driver/PROTOCOL.md), read as line-delimited JSON on stdin, with lws-client for Kotlin, and " +
+    "reports the results on stdout."
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

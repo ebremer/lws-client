@@ -247,8 +247,9 @@ LWS_TEST_SERVER=http://localhost:8787 composer test  # adds the cross-language i
 php php/examples/quickstart.php http://localhost:8787/root/
 ```
 
-The driver adapter is [`../driver/adapters/php/adapter.php`](../driver/adapters/php/adapter.php):
-`node driver/adapters/check.mjs -- php driver/adapters/php/adapter.php`.
+The driver adapter is [`../driver/adapters/php/adapter.php`](../driver/adapters/php/adapter.php), which speaks
+`touchstone-driver/1`. Check it against the mock server, which is on plain http:
+`LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- php driver/adapters/php/adapter.php`.
 
 ## License
 

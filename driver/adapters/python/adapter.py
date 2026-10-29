@@ -2,9 +2,12 @@
 """The Python adapter of the lws-client driver.
 
 Runs the operations of driver/PROTOCOL.md with the synchronous ``LwsClient`` of the ``lws_client``
-package (../../../python), speaking the line-delimited JSON protocol ``lws-driver/1`` on stdin and
-stdout. Install the package first (``pip install -e "python[crypto]"``), then run this module with
-that interpreter.
+package (../../../python), speaking Touchstone's client driver protocol ``touchstone-driver/1``,
+line-delimited JSON on stdin and stdout. Install the package first (``pip install -e
+"python[crypto]"``), then run this module with that interpreter.
+
+The client may use an authorization server on plain http (a local session, the mock server) only
+when the environment variable ``LWS_DRIVER_INSECURE_HTTP`` is ``1``.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import base64
 import binascii
 import json
 import logging
+import os
 import re
 import sys
 import traceback
@@ -26,33 +30,22 @@ from lws_client import (
     AccessRequest,
     AuthenticationError,
     Authenticator,
-    BadRequestError,
     BearerTokenAuthenticator,
-    ConflictError,
     ContainedResource,
-    ContainerPage,
     CreateResult,
-    ForbiddenError,
-    GoneError,
     HttpError,
-    InsufficientStorageError,
     JsonPatch,
     Link,
     Linkset,
     LwsClient,
-    MethodNotAllowedError,
     MoveCapability,
     MoveResult,
-    NotAcceptableError,
-    NotFoundError,
-    NotImplementedByServerError,
     OpenIdCredentials,
-    PreconditionFailedError,
     ProblemDetails,
     ProtocolError,
     Resource,
     ResourceMetadata,
-    SearchPage,
+    SamlCredentials,
     SelfSignedCredentials,
     Service,
     SignatureVerificationError,
@@ -62,17 +55,19 @@ from lws_client import (
     TokenExchangeAuthenticator,
     TransportError,
     TypeQuery,
-    UnauthorizedError,
-    UnprocessableContentError,
     UnsupportedError,
-    UnsupportedMediaTypeError,
     UpdateResult,
     WebhookVerifier,
-    generate_key,
 )
 
-PROTOCOL = "lws-driver/1"
-LIBRARY = f"lws-client-python/{lws_client.__version__}"
+PROTOCOL = "touchstone-driver/1"
+CLIENT = {
+    "name": "lws-client (Python)",
+    "version": lws_client.__version__,
+    "homepage": "https://github.com/ebremer/lws-client",
+}
+# The kinds of configure authentication the library supports (PROTOCOL.md section 5.1).
+AUTH = ["none", "bearer", "cid", "openid", "saml"]
 
 Json = dict[str, Any]
 Operation = Callable[[Json], Json]
@@ -80,7 +75,7 @@ T = TypeVar("T")
 
 
 class AdapterError(Exception):
-    """An error the adapter reports itself: ``InvalidArguments`` or ``Unsupported``."""
+    """An error the adapter reports itself: ``invalidArguments`` or ``unsupported``."""
 
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
@@ -88,7 +83,11 @@ class AdapterError(Exception):
 
 
 def invalid(message: str) -> AdapterError:
-    return AdapterError("InvalidArguments", message)
+    return AdapterError("invalidArguments", message)
+
+
+def unsupported(message: str) -> AdapterError:
+    return AdapterError("unsupported", message)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -107,7 +106,8 @@ def req_str(args: Json, name: str) -> str:
 
 def req_url(args: Json, name: str) -> str:
     """A request target (``url``, ``container``, ``parent``, ``linksetUrl``, ``serviceUrl``): an
-    absolute URL. A relative one is malformed (PROTOCOL.md section 3), not the library's to resolve."""
+    absolute URL. A relative one is malformed (PROTOCOL.md section 4, URLs), not the library's to
+    resolve."""
     value = req_str(args, name)
     if not _SCHEME.match(value):
         raise invalid(f"argument '{name}' must be an absolute URL, not {value!r}")
@@ -129,8 +129,8 @@ def opt_bool(args: Json, name: str) -> bool | None:
 
 
 def opt_int(args: Json, name: str, minimum: int = 0) -> int | None:
-    """An integer of at least ``minimum`` (PROTOCOL.md section 3, Numbers). A JSON number with no
-    fraction (``2.0``) counts as an integer, as it does for the drivers that cannot tell them apart."""
+    """An integer of at least ``minimum``. A JSON number with no fraction (``2.0``) counts as an
+    integer, as it does for the drivers that cannot tell them apart."""
     value = args.get(name)
     if value is None:
         return None
@@ -312,7 +312,7 @@ def body_result(resource: Resource) -> Json:
         try:
             return {"text": resource.text}
         except LookupError:
-            # A charset Python does not know, so one the library cannot honour: UTF-8 (section 3).
+            # A charset Python does not know, so one the library cannot honour: UTF-8.
             return {"text": resource.content.decode("utf-8", "replace")}
     return {"base64": base64.b64encode(resource.content).decode("ascii")}
 
@@ -337,20 +337,6 @@ def metadata_result(m: ResourceMetadata) -> Json:
 
 def item_result(i: ContainedResource) -> Json:
     return members(id=i.id, types=list(i.types), format=i.format, size=i.size, modified=i.modified_raw)
-
-
-def page_result(p: ContainerPage | SearchPage) -> Json:
-    return members(
-        id=p.id or None,
-        types=list(p.types),
-        totalItems=p.total_items,
-        items=[item_result(i) for i in p.items],
-        first=p.first,
-        next=p.next,
-        prev=p.prev,
-        last=p.last,
-        metadata=metadata_result(p.metadata),
-    )
 
 
 def update_result(u: UpdateResult) -> Json:
@@ -433,25 +419,6 @@ def listing(iterable: Iterable[ContainedResource], limit: int) -> Json:
 # ---------------------------------------------------------------------------------------------
 # Errors
 
-# The status-specific errors, by the name the API contract gives them (section 10). GoneError
-# comes before NotFoundError, of which it is a subclass in this library.
-_HTTP_KINDS: tuple[tuple[type[HttpError], str], ...] = (
-    (BadRequestError, "BadRequestError"),
-    (UnauthorizedError, "UnauthorizedError"),
-    (ForbiddenError, "ForbiddenError"),
-    (GoneError, "GoneError"),
-    (NotFoundError, "NotFoundError"),
-    (MethodNotAllowedError, "MethodNotAllowedError"),
-    (NotAcceptableError, "NotAcceptableError"),
-    (ConflictError, "ConflictError"),
-    (PreconditionFailedError, "PreconditionFailedError"),
-    (UnsupportedMediaTypeError, "UnsupportedMediaTypeError"),
-    (UnprocessableContentError, "UnprocessableContentError"),
-    (NotImplementedByServerError, "NotImplementedError"),
-    (InsufficientStorageError, "InsufficientStorageError"),
-)
-
-
 def problem_result(p: ProblemDetails) -> Json:
     """The RFC 9457 problem details object: the standard members present, and the extensions."""
     standard = members(type=p.type, title=p.title, status=p.status, detail=p.detail, instance=p.instance)
@@ -459,45 +426,38 @@ def problem_result(p: ProblemDetails) -> Json:
 
 
 def error_result(exc: BaseException) -> Json:
+    """The error of PROTOCOL.md section 4.2: every non-success status is ``http`` with that status
+    (the library's status-specific subclasses of ``HttpError`` included), and the library's other
+    errors map by their class."""
     if isinstance(exc, AdapterError):
         return {"kind": exc.kind, "message": str(exc)}
     if isinstance(exc, HttpError):
-        kind = next((name for cls, name in _HTTP_KINDS if isinstance(exc, cls)), "HttpError")
-        error: Json = {"kind": kind, "status": exc.status, "message": str(exc)}
+        error: Json = {"kind": "http", "status": exc.status, "message": str(exc)}
         if exc.problem is not None:
             error["problem"] = problem_result(exc.problem)
-        if isinstance(exc, MethodNotAllowedError):
-            error["allow"] = exc.allow
-        if isinstance(exc, UnsupportedMediaTypeError):
-            error["acceptPatch"] = exc.accept_patch
         return error
     if isinstance(exc, AuthenticationError):
-        return members(
-            kind="AuthenticationError",
-            status=exc.status,
-            message=str(exc),
-            oauthError=exc.error,
-            oauthErrorDescription=exc.error_description,
-        )
+        # The message carries the OAuth error and its description, when the token endpoint gave them.
+        return members(kind="authentication", status=exc.status, message=str(exc))
     if isinstance(exc, SignatureVerificationError):
-        return {"kind": "SignatureVerificationError", "message": str(exc)}
+        return {"kind": "verification", "message": str(exc)}
     if isinstance(exc, (ProtocolError, UnsupportedError)):
         # UnsupportedError is this library's "the server does not offer that" (contract section 7:
         # "raise UnsupportedError/ProtocolError"); it is the server's shortcoming, not the library's.
-        return {"kind": "ProtocolError", "message": str(exc)}
+        return {"kind": "protocol", "message": str(exc)}
     if isinstance(exc, TransportError):
-        return {"kind": "TransportError", "message": str(exc)}
+        return {"kind": "transport", "message": str(exc)}
     if isinstance(exc, httpx.InvalidURL):
-        return {"kind": "InvalidArguments", "message": str(exc)}
+        return {"kind": "invalidArguments", "message": str(exc)}
     if isinstance(exc, httpx.HTTPError):
         # httpx errors the library does not wrap itself (it wraps httpx.TransportError).
-        return {"kind": "TransportError", "message": f"{type(exc).__name__}: {exc}"}
+        return {"kind": "transport", "message": f"{type(exc).__name__}: {exc}"}
     if isinstance(exc, ImportError):
         # The optional 'cryptography' package is missing: signing and verification are unavailable.
-        return {"kind": "Unsupported", "message": str(exc)}
+        return {"kind": "unsupported", "message": str(exc)}
     message = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     print(message, file=sys.stderr)
-    return {"kind": "InternalError", "message": message}
+    return {"kind": "internal", "message": message}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -505,24 +465,21 @@ def error_result(exc: BaseException) -> Json:
 
 
 class Adapter:
-    """The client every operation uses, and the operations of PROTOCOL.md section 4."""
+    """The client every operation uses, and the operations of PROTOCOL.md section 5."""
 
     def __init__(self) -> None:
         self.client = LwsClient()
         self.operations: dict[str, Operation] = {
             "configure": self.configure,
             "discover_storage": self.discover_storage,
-            "get_storage_description": self.get_storage_description,
             "head": self.head,
             "read": self.read,
-            "read_container": self.read_container,
             "list_container": self.list_container,
             "create": self.create,
             "create_container": self.create_container,
             "update": self.update,
             "patch": self.patch,
             "delete": self.delete,
-            "linkset_url": self.linkset_url,
             "read_linkset": self.read_linkset,
             "update_linkset": self.update_linkset,
             "patch_linkset": self.patch_linkset,
@@ -540,11 +497,8 @@ class Adapter:
             "get_access_grant": self.get_access_grant,
             "list_access_grants": self.list_access_grants,
             "revoke_access_grant": self.revoke_access_grant,
-            "read_type_index": self.read_type_index,
             "list_types": self.list_types,
-            "search_types": self.search_types,
-            "search_all": self.search_all,
-            "accepted_query_formats": self.accepted_query_formats,
+            "search": self.search,
             "shutdown": self.shutdown,
         }
 
@@ -559,46 +513,39 @@ class Adapter:
             auth = {"type": "none"}
         if not isinstance(auth, dict):
             raise invalid("argument 'auth' must be an object")
-        exchange_options: dict[str, Any] = {}
-        allow_insecure_http = opt_bool(args, "allowInsecureHttp")
-        if allow_insecure_http is not None:
-            exchange_options["allow_insecure_http"] = allow_insecure_http
-        result: Json = {"library": LIBRARY}
+        # An authorization server on plain http only for testing (a local session, the mock server).
+        exchange_options: dict[str, Any] = {
+            "allow_insecure_http": os.environ.get("LWS_DRIVER_INSECURE_HTTP") == "1"
+        }
+        result: Json = {}
         authenticator: Authenticator | None = None
         auth_type = auth.get("type")
         if auth_type == "none":
             pass
         elif auth_type == "bearer":
-            authenticator = BearerTokenAuthenticator(req_str(auth, "token"), realm=opt_str(auth, "realm"))
+            authenticator = BearerTokenAuthenticator(req_str(auth, "token"))
         elif auth_type == "openid":
             credentials = OpenIdCredentials(req_str(auth, "idToken"))
             authenticator = TokenExchangeAuthenticator(credentials, **exchange_options)
-        elif auth_type == "selfSigned":
+        elif auth_type == "saml":
+            assertion = SamlCredentials(req_str(auth, "assertion"))
+            authenticator = TokenExchangeAuthenticator(assertion, **exchange_options)
+        elif auth_type == "cid":
             agent = req_str(auth, "agent")
             jwk = req_dict(auth, "privateJwk")
             kid = opt_str(auth, "kid")
             if kid is None:
                 kid = jwk.get("kid")
             if not isinstance(kid, str):
-                raise invalid("selfSigned needs 'kid', or a 'kid' in the private JWK")
+                raise invalid("cid needs 'kid', or a 'kid' in the private JWK")
             key = self._import_key(jwk)
             signed = SelfSignedCredentials.for_agent(agent, key, kid)
             authenticator = TokenExchangeAuthenticator(signed, **exchange_options)
-            result.update(agent=agent, kid=kid)
-        elif auth_type == "didKey":
-            algorithm = opt_str(auth, "algorithm")
-            if algorithm is None:
-                algorithm = "ES256"
-            if algorithm not in ("ES256", "EdDSA"):
-                raise invalid(f"unknown algorithm '{algorithm}'")
-            try:
-                did_key = SelfSignedCredentials.did_key(generate_key(algorithm))
-            except ImportError as exc:
-                raise AdapterError("Unsupported", str(exc)) from exc
-            authenticator = TokenExchangeAuthenticator(did_key, **exchange_options)
-            result.update(agent=did_key.agent, kid=did_key.kid)
+            result["agent"] = agent
+        elif isinstance(auth_type, str):
+            raise unsupported(f"auth type '{auth_type}' is not supported")
         else:
-            raise invalid(f"unknown auth type '{auth_type}'")
+            raise invalid("argument 'auth' must have a type")
 
         options: Json = {"authenticator": authenticator}
         user_agent = opt_str(args, "userAgent")
@@ -607,11 +554,6 @@ class Adapter:
         timeout = opt_int(args, "timeoutSeconds", minimum=1)
         if timeout is not None:
             options["timeout"] = float(timeout)
-        headers = opt_dict(args, "headers")
-        if headers is not None:
-            if not all(isinstance(v, str) for v in headers.values()):
-                raise invalid("argument 'headers' must map header names to strings")
-            options["default_headers"] = headers
         previous, self.client = self.client, LwsClient(**options)
         previous.close()
         return result
@@ -621,7 +563,7 @@ class Adapter:
         try:
             return SigningKey.from_jwk(jwk)
         except ImportError as exc:
-            raise AdapterError("Unsupported", str(exc)) from exc
+            raise unsupported(str(exc)) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise invalid(f"argument 'privateJwk' is not a usable private key: {exc!r}") from exc
 
@@ -629,9 +571,6 @@ class Adapter:
 
     def discover_storage(self, args: Json) -> Json:
         return storage_result(self.client.discover_storage(req_url(args, "url")))
-
-    def get_storage_description(self, args: Json) -> Json:
-        return storage_result(self.client.get_storage_description(req_url(args, "url")))
 
     def head(self, args: Json) -> Json:
         return metadata_result(self.client.head(req_url(args, "url")))
@@ -647,7 +586,6 @@ class Adapter:
             accept=opt_str(args, "accept"),
             range=None if start is None else (start, end),
             if_none_match=opt_str(args, "ifNoneMatch"),
-            prefer=opt_str(args, "prefer"),
         )
         return members(
             metadata=metadata_result(resource),
@@ -655,9 +593,6 @@ class Adapter:
             contentRange=resource.content_range,
             body=body_result(resource),
         )
-
-    def read_container(self, args: Json) -> Json:
-        return page_result(self.client.read_container(req_url(args, "url")))
 
     def list_container(self, args: Json) -> Json:
         url = req_url(args, "url")
@@ -687,12 +622,17 @@ class Adapter:
         if args.get("body") is None:
             raise invalid("missing argument 'body'")
         data, content_type = body_of(args["body"], opt_str(args, "contentType"))
+        links = opt_list(args, "links")
+        # The combined update: with links, they go in Link headers of the PUT, which replace the
+        # linkset (Prefer: set-linkset).
         result = self.client.update(
             url,
             data,
             content_type,
             if_match=opt_str(args, "ifMatch"),
             if_none_match=opt_str(args, "ifNoneMatch"),
+            links=links_of(links),
+            set_linkset=links is not None,
         )
         return update_result(result)
 
@@ -708,9 +648,6 @@ class Adapter:
         return {}
 
     # -- linksets --------------------------------------------------------------------------
-
-    def linkset_url(self, args: Json) -> Json:
-        return {"linkset": self.client.linkset_url(req_url(args, "url"))}
 
     def read_linkset(self, args: Json) -> Json:
         doc = self.client.read_linkset(req_url(args, "url"))
@@ -776,7 +713,7 @@ class Adapter:
             raise invalid(f"argument 'bodyBase64': {exc}") from exc
         trusted = opt_str_list(args, "trustedStorages")
         if trusted is not None and not trusted:
-            # Section 4.2: the driver leaves trustedStorages out to accept any storage, so an empty
+            # Section 5.2: the driver leaves trustedStorages out to accept any storage, so an empty
             # list is malformed (and the library would read it as "no allow-list").
             raise invalid("argument 'trustedStorages' must not be empty; leave it out to accept any storage")
         verifier = WebhookVerifier(client=self.client, trusted_storages=trusted)
@@ -838,34 +775,15 @@ class Adapter:
 
     # -- type index and search -------------------------------------------------------------
 
-    def read_type_index(self, args: Json) -> Json:
-        page = self.client.read_type_index(req_url(args, "url"))
-        return members(
-            totalItems=page.total_items,
-            types=list(page.types),
-            first=page.first,
-            next=page.next,
-            prev=page.prev,
-            last=page.last,
-        )
-
     def list_types(self, args: Json) -> Json:
         service_url = req_url(args, "serviceUrl")
         types, truncated = take(self.client.list_types(service_url), limit_of(args))
         return {"types": types, "truncated": truncated}
 
-    def search_types(self, args: Json) -> Json:
-        service_url = req_url(args, "serviceUrl")
-        query = query_of(req_dict(args, "query"))
-        return page_result(self.client.search_types(service_url, query))
-
-    def search_all(self, args: Json) -> Json:
+    def search(self, args: Json) -> Json:
         service_url = req_url(args, "serviceUrl")
         query = query_of(req_dict(args, "query"))
         return listing(self.client.search_all(service_url, query), limit_of(args))
-
-    def accepted_query_formats(self, args: Json) -> Json:
-        return {"formats": self.client.accepted_query_formats(req_url(args, "serviceUrl"))}
 
     def shutdown(self, args: Json) -> Json:
         return {}
@@ -886,7 +804,7 @@ class Writer:
             line = self._encode(message)
         except (TypeError, ValueError) as exc:
             # A result that cannot be serialized (a non-finite number, say) is a bug: report it.
-            fallback = {"kind": "InternalError", "message": f"the result is not serializable: {exc}"}
+            fallback = {"kind": "internal", "message": f"the result is not serializable: {exc}"}
             line = self._encode({"id": message.get("id"), "ok": False, "error": fallback})
         self._out.write(line)
         self._out.flush()
@@ -907,8 +825,9 @@ def serve(adapter: Adapter, requests: BinaryIO, writer: Writer) -> None:
         {
             "hello": {
                 "protocol": PROTOCOL,
+                "client": CLIENT,
                 "language": "python",
-                "library": LIBRARY,
+                "auth": AUTH,
                 "operations": list(adapter.operations),
             }
         }
@@ -933,7 +852,7 @@ def serve(adapter: Adapter, requests: BinaryIO, writer: Writer) -> None:
             args = {}
         operation = adapter.operations.get(op) if isinstance(op, str) else None
         if operation is None:
-            error = {"kind": "Unsupported", "message": f"unknown operation {op!r}"}
+            error = {"kind": "unsupported", "message": f"unknown operation {op!r}"}
             writer.write({"id": request_id, "ok": False, "error": error})
             continue
         try:

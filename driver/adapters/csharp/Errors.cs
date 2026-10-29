@@ -5,37 +5,25 @@ using Ebremer.Lws;
 
 namespace Ebremer.Lws.Driver.Adapter;
 
-/// <summary>Maps what an operation threw to the protocol's <c>error</c> object (PROTOCOL.md section 3.2).</summary>
+/// <summary>Maps what an operation threw to the protocol's <c>error</c> object (PROTOCOL.md section 4.2).</summary>
 internal static class Errors
 {
-    public const string InvalidArguments = "InvalidArguments";
-    public const string Unsupported = "Unsupported";
-    public const string Internal = "InternalError";
-    public const string Transport = "TransportError";
+    public const string InvalidArguments = "invalidArguments";
+    public const string Unsupported = "unsupported";
+    public const string Internal = "internal";
+    public const string Transport = "transport";
+    public const string Http = "http";
 
     /// <summary>
-    /// Protocol kinds by exception type. A thrown exception takes the kind of its nearest type here, so an HTTP status
-    /// without a type of its own is an <c>HttpError</c>.
+    /// Protocol kinds by exception type. A thrown exception takes the kind of its nearest type here, so every HTTP
+    /// status, with a type of its own (<c>NotFoundException</c>, …) or not, is <c>http</c>.
     /// </summary>
     private static readonly Dictionary<Type, string> Kinds = new()
     {
-        [typeof(BadRequestException)] = "BadRequestError",
-        [typeof(UnauthorizedException)] = "UnauthorizedError",
-        [typeof(ForbiddenException)] = "ForbiddenError",
-        [typeof(NotFoundException)] = "NotFoundError",
-        [typeof(MethodNotAllowedException)] = "MethodNotAllowedError",
-        [typeof(NotAcceptableException)] = "NotAcceptableError",
-        [typeof(ConflictException)] = "ConflictError",
-        [typeof(GoneException)] = "GoneError",
-        [typeof(PreconditionFailedException)] = "PreconditionFailedError",
-        [typeof(UnsupportedMediaTypeException)] = "UnsupportedMediaTypeError",
-        [typeof(UnprocessableContentException)] = "UnprocessableContentError",
-        [typeof(HttpNotImplementedException)] = "NotImplementedError",
-        [typeof(InsufficientStorageException)] = "InsufficientStorageError",
-        [typeof(HttpException)] = "HttpError",
-        [typeof(AuthenticationException)] = "AuthenticationError",
-        [typeof(ProtocolException)] = "ProtocolError",
-        [typeof(SignatureVerificationException)] = "SignatureVerificationError",
+        [typeof(HttpException)] = Http,
+        [typeof(AuthenticationException)] = "authentication",
+        [typeof(ProtocolException)] = "protocol",
+        [typeof(SignatureVerificationException)] = "verification",
         [typeof(LwsTransportException)] = Transport,
         [typeof(HttpRequestException)] = Transport,
         [typeof(TimeoutException)] = Transport,
@@ -60,16 +48,12 @@ internal static class Errors
                     error["status"] = h.Status;
                     // RFC 9457 members are flat: the document as received.
                     if (h.Problem is { } problem) error["problem"] = Results.Raw(problem.Raw);
-                    if (h is MethodNotAllowedException m) error["allow"] = Results.Strings(m.Allow);
-                    if (h is UnsupportedMediaTypeException u) error["acceptPatch"] = Results.Strings(u.AcceptPatch);
                     return error;
                 }
             case AuthenticationException auth:
                 {
                     JsonObject error = Error(kind, auth.Message);
                     if (auth.Status is { } status) error["status"] = status;
-                    Results.Put(error, "oauthError", auth.Error);
-                    Results.Put(error, "oauthErrorDescription", auth.ErrorDescription);
                     return error;
                 }
         }
@@ -78,7 +62,7 @@ internal static class Errors
         return Error(kind, e.Message);
     }
 
-    /// <summary>An <c>InternalError</c>: a bug in the adapter or the library. The stack trace goes to the log too.</summary>
+    /// <summary>An <c>internal</c> error: a bug in the adapter or the library. The stack trace goes to the log too.</summary>
     public static JsonObject InternalError(Exception e)
     {
         string trace = e.ToString();

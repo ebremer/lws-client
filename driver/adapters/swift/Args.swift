@@ -2,12 +2,14 @@
 import Foundation
 import LWS
 
-/// A protocol error the adapter itself raises (`InvalidArguments`, `Unsupported`).
+/// A protocol error the adapter itself raises (`invalidArguments`, `unsupported`).
 struct AdapterError: Error {
     let kind: String
     let message: String
 
     static func invalid(_ message: String) -> AdapterError { AdapterError(kind: Errors.invalidArguments, message: message) }
+
+    static func unsupported(_ message: String) -> AdapterError { AdapterError(kind: Errors.unsupported, message: message) }
 }
 
 /// A request body with the content type it implies.
@@ -38,13 +40,9 @@ enum Args {
         return s
     }
 
-    /// An absolute URL argument; a relative reference is `InvalidArguments`.
+    /// An absolute URL argument; a relative reference is `invalidArguments`.
     static func requiredURL(_ args: JSONObject, _ name: String) throws -> URL {
         try url(try requiredString(args, name), name)
-    }
-
-    static func optionalURL(_ args: JSONObject, _ name: String) throws -> URL? {
-        try optionalString(args, name).map { try url($0, name) }
     }
 
     static func url(_ value: String, _ name: String) throws -> URL {
@@ -202,6 +200,17 @@ enum Args {
             }
         }
         return q
+    }
+
+    /// A `links` argument: a list of `{href, rel}` objects.
+    static func links(_ array: [JSONValue]) throws -> [Link] {
+        try array.map { link in
+            guard let o = link.objectValue else { throw AdapterError.invalid("argument 'links' must be a list of {href, rel} objects") }
+            let href = try requiredString(o, "href")
+            let rel = try requiredString(o, "rel")
+            guard let u = URL(string: href) else { throw AdapterError.invalid("argument 'links' has an invalid href: \(href)") }
+            return Link(href: u, rel: rel)
+        }
     }
 
     /// Parses a document argument with the library's parser; a document it rejects is a malformed argument.

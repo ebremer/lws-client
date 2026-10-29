@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The C# adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md (lws-driver/1) with lws-client
-// for C#. It reads one JSON request per line on stdin and writes one JSON response per line on stdout; everything
-// else (logs, stack traces) goes to stderr.
+// The C# adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md (touchstone-driver/1) with
+// lws-client for C#. It reads one JSON request per line on stdin and writes one JSON response per line on stdout;
+// everything else (logs, stack traces) goes to stderr.
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -27,8 +27,14 @@ await WriteAsync(new JsonObject
     ["hello"] = new JsonObject
     {
         ["protocol"] = Adapter.Protocol,
+        ["client"] = new JsonObject
+        {
+            ["name"] = Adapter.ClientName,
+            ["version"] = Adapter.ClientVersion,
+            ["homepage"] = Adapter.Homepage,
+        },
         ["language"] = Adapter.Language,
-        ["library"] = Adapter.Library,
+        ["auth"] = Results.Strings(Adapter.AuthKinds),
         ["operations"] = Results.Strings(adapter.Operations),
     },
 });

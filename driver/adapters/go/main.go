@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Command lws-driver-adapter-go is the Go adapter of the lws-client driver: it runs the
-// operations of driver/PROTOCOL.md (lws-driver/1) with the lws-client of ../../../go. It reads
-// one JSON request per line on stdin and writes one JSON response per line on stdout; logs go
-// to stderr.
+// operations of driver/PROTOCOL.md (touchstone-driver/1) with the lws-client of ../../../go. It
+// reads one JSON request per line on stdin and writes one JSON response per line on stdout; logs
+// go to stderr.
 //
 // Build: go build -o bin/lws-driver-adapter-go .
 package main
@@ -21,14 +21,25 @@ import (
 	lws "github.com/ebremer/lws-client/go"
 )
 
-const library = "lws-client-go/" + lws.Version
+// The client under test, as the hello names it (PROTOCOL.md section 3).
+const (
+	clientName = "lws-client (Go)"
+	homepage   = "https://github.com/ebremer/lws-client"
+)
+
+type clientJSON struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Homepage string `json:"homepage"`
+}
 
 type helloJSON struct {
 	Hello struct {
-		Protocol   string   `json:"protocol"`
-		Language   string   `json:"language"`
-		Library    string   `json:"library"`
-		Operations []string `json:"operations"`
+		Protocol   string     `json:"protocol"`
+		Client     clientJSON `json:"client"`
+		Language   string     `json:"language"`
+		Auth       []string   `json:"auth"`
+		Operations []string   `json:"operations"`
 	} `json:"hello"`
 }
 
@@ -62,7 +73,7 @@ func write(v any, id json.RawMessage) {
 	line, err := encode(v)
 	if err != nil {
 		log.Printf("encoding a response: %v", err)
-		line, _ = encode(failedJSON{ID: id, Error: errorJSON{Kind: "InternalError", Message: "encoding the response: " + err.Error()}})
+		line, _ = encode(failedJSON{ID: id, Error: errorJSON{Kind: "internal", Message: "encoding the response: " + err.Error()}})
 	}
 	if _, err := out.Write(line); err == nil {
 		err = out.Flush()
@@ -77,12 +88,12 @@ func failed(id json.RawMessage, err error) {
 	write(failedJSON{ID: id, Error: errorResult(err)}, id)
 }
 
-// run runs an operation, turning a panic into an InternalError so that the adapter keeps running.
+// run runs an operation, turning a panic into an internal error so that the adapter keeps running.
 func run(a *adapter, op operation, x args) (result any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic: %v\n%s", r, debug.Stack())
-			err = &adapterError{kind: "InternalError", message: fmt.Sprintf("panic: %v", r)}
+			err = &adapterError{kind: "internal", message: fmt.Sprintf("panic: %v", r)}
 		}
 	}()
 	return op(a, x)
@@ -106,7 +117,7 @@ func handle(a *adapter, ops map[string]operation, line []byte) bool {
 	}
 	op, ok := ops[name]
 	if !ok {
-		failed(id, &adapterError{kind: "Unsupported", message: fmt.Sprintf("unknown operation '%s'", name)})
+		failed(id, unsupported("unknown operation '%s'", name))
 		return false
 	}
 	x := args{}
@@ -132,9 +143,10 @@ func main() {
 
 	ops := map[string]operation{}
 	var hello helloJSON
-	hello.Hello.Protocol = "lws-driver/1"
+	hello.Hello.Protocol = "touchstone-driver/1"
+	hello.Hello.Client = clientJSON{Name: clientName, Version: lws.Version, Homepage: homepage}
 	hello.Hello.Language = "go"
-	hello.Hello.Library = library
+	hello.Hello.Auth = authKinds
 	hello.Hello.Operations = []string{}
 	for _, o := range operations {
 		ops[o.name] = o.run

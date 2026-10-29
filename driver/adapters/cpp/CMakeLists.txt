@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# The C++ adapter of the lws-client driver (driver/PROTOCOL.md). It builds the library of ../../../cpp
-# as a subproject and links the adapter to it:
+# The C++ adapter of the lws-client driver (driver/PROTOCOL.md, touchstone-driver/1). It builds the
+# library of ../../../cpp as a subproject and links the adapter to it:
 #
 #   cmake -S driver/adapters/cpp -B <build> -G Ninja && cmake --build <build>
 #   node driver/adapters/check.mjs -- <build>/lws-driver-adapter-cpp
@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(lws-driver-adapter-cpp
-    DESCRIPTION "lws-driver/1 adapter for the C++ lws-client"
+    DESCRIPTION "touchstone-driver/1 adapter for the C++ lws-client"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)

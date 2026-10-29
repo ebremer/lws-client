@@ -249,8 +249,9 @@ LWS_TEST_SERVER=http://localhost:8787 ./gradlew test  # adds the cross-language 
 
 The compiler runs in explicit API mode with warnings as errors, against the Java 17 API (`-Xjdk-release=17`).
 
-The driver adapter is [`../driver/adapters/kotlin`](../driver/adapters/kotlin): `kotlin/gradlew -p
-driver/adapters/kotlin jar`, then `node driver/adapters/check.mjs -- java -jar
+The driver adapter is [`../driver/adapters/kotlin`](../driver/adapters/kotlin), which speaks `touchstone-driver/1`:
+`kotlin/gradlew -p driver/adapters/kotlin jar`, then, against the mock server, which is on plain http,
+`LWS_DRIVER_INSECURE_HTTP=1 node driver/adapters/check.mjs -- java -jar
 driver/adapters/kotlin/build/libs/lws-driver-adapter-kotlin.jar`.
 
 ## License

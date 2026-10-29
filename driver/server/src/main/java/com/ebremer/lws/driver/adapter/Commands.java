@@ -40,7 +40,7 @@ public final class Commands {
             if (!onSearchPath(executable)) {
                 missing.add(executable + " (not on PATH)");
             }
-        } else if (!Files.isExecutable(Path.of(executable))) {
+        } else if (!isExecutable(Path.of(executable))) {
             missing.add(executable);
         }
         for (String argument : command.subList(1, command.size())) {
@@ -58,7 +58,27 @@ public final class Commands {
             return false;
         }
         for (String dir : path.split(File.pathSeparator)) {
-            if (!dir.isEmpty() && Files.isExecutable(Path.of(dir, name))) {
+            if (!dir.isEmpty() && isExecutable(Path.of(dir, name))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a file can be run: as it is named, or on Windows, where the system adds the extension when it starts
+     * the program, with one of the extensions of {@code PATHEXT}, such as {@code java.exe} for {@code java}.
+     */
+    private static boolean isExecutable(Path path) {
+        if (Files.isExecutable(path)) {
+            return true;
+        }
+        if (File.separatorChar != '\\') {
+            return false;
+        }
+        String extensions = System.getenv("PATHEXT");
+        for (String extension : (extensions == null || extensions.isBlank() ? ".COM;.EXE;.BAT;.CMD" : extensions).split(";")) {
+            if (!extension.isBlank() && Files.isRegularFile(Path.of(path + extension))) {
                 return true;
             }
         }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Errors: the adapter's own, and the library's mapped to the protocol's error kinds
-//! (driver/PROTOCOL.md section 3.2).
+//! (driver/PROTOCOL.md section 4.2).
 
 use std::any::Any;
 use std::error::Error as _;
@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 /// Why an operation did not produce a result.
 #[derive(Debug)]
 pub(crate) enum Failure {
-    /// An error of the adapter's own: `InvalidArguments`, `Unsupported` or `InternalError`.
+    /// An error of the adapter's own: `invalidArguments`, `unsupported` or `internal`.
     Adapter { kind: &'static str, message: String },
     /// An error the library raised.
     Library(Error),
@@ -21,14 +21,14 @@ pub(crate) enum Failure {
 impl Failure {
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Failure::Adapter {
-            kind: "InvalidArguments",
+            kind: "invalidArguments",
             message: message.into(),
         }
     }
 
     pub(crate) fn unsupported(message: impl Into<String>) -> Self {
         Failure::Adapter {
-            kind: "Unsupported",
+            kind: "unsupported",
             message: message.into(),
         }
     }
@@ -41,7 +41,7 @@ impl Failure {
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".to_owned());
         Failure::Adapter {
-            kind: "InternalError",
+            kind: "internal",
             message: format!("panic: {what}"),
         }
     }
@@ -58,26 +58,6 @@ pub(crate) fn error_result(failure: &Failure) -> Value {
     match failure {
         Failure::Adapter { kind, message } => json!({"kind": kind, "message": message}),
         Failure::Library(e) => library_error(e),
-    }
-}
-
-/// The protocol kind of an HTTP status variant.
-fn http_kind(e: &Error) -> &'static str {
-    match e {
-        Error::BadRequest(_) => "BadRequestError",
-        Error::Unauthorized(_) => "UnauthorizedError",
-        Error::Forbidden(_) => "ForbiddenError",
-        Error::NotFound(_) => "NotFoundError",
-        Error::MethodNotAllowed(_) => "MethodNotAllowedError",
-        Error::NotAcceptable(_) => "NotAcceptableError",
-        Error::Conflict(_) => "ConflictError",
-        Error::Gone(_) => "GoneError",
-        Error::PreconditionFailed(_) => "PreconditionFailedError",
-        Error::UnsupportedMediaType(_) => "UnsupportedMediaTypeError",
-        Error::UnprocessableContent(_) => "UnprocessableContentError",
-        Error::NotImplemented(_) => "NotImplementedError",
-        Error::InsufficientStorage(_) => "InsufficientStorageError",
-        _ => "HttpError",
     }
 }
 
@@ -116,47 +96,28 @@ fn message_with_causes(e: &Error) -> String {
 }
 
 fn library_error(e: &Error) -> Value {
+    // Every status variant (BadRequest … InsufficientStorage, Http) is `http`, with its status.
     if let Some(h) = e.http_error() {
         let mut o = Map::new();
-        o.insert("kind".into(), http_kind(e).into());
+        o.insert("kind".into(), "http".into());
         o.insert("status".into(), h.status.as_u16().into());
         o.insert("message".into(), e.to_string().into());
         if let Some(p) = &h.problem {
             o.insert("problem".into(), problem_json(p));
         }
-        if matches!(e, Error::MethodNotAllowed(_)) {
-            o.insert("allow".into(), h.allow().into());
-        }
-        if matches!(e, Error::UnsupportedMediaType(_)) {
-            o.insert("acceptPatch".into(), h.accept_patch().into());
-        }
         return Value::Object(o);
     }
     let kind = match e {
-        Error::Authentication {
-            error,
-            error_description,
-            ..
-        } => {
-            let mut o = Map::new();
-            o.insert("kind".into(), "AuthenticationError".into());
-            o.insert("message".into(), e.to_string().into());
-            if let Some(code) = error {
-                o.insert("oauthError".into(), code.clone().into());
-            }
-            if let Some(description) = error_description {
-                o.insert("oauthErrorDescription".into(), description.clone().into());
-            }
-            return Value::Object(o);
-        }
-        Error::Protocol(_) => "ProtocolError",
-        Error::SignatureVerification(_) => "SignatureVerificationError",
-        Error::InvalidInput(_) => "InvalidArguments",
-        Error::Transport(_) => "TransportError",
+        // The library's authentication error carries no status of its own.
+        Error::Authentication { .. } => "authentication",
+        Error::Protocol(_) => "protocol",
+        Error::SignatureVerification(_) => "verification",
+        Error::InvalidInput(_) => "invalidArguments",
+        Error::Transport(_) => "transport",
         // Key handling failures outside of `configure`'s key import (which reports them as
-        // InvalidArguments) are failures of the library's own: random numbers, signing.
-        Error::Crypto(_) => "InternalError",
-        _ => "InternalError",
+        // invalidArguments) are failures of the library's own: random numbers, signing.
+        Error::Crypto(_) => "internal",
+        _ => "internal",
     };
     json!({"kind": kind, "message": message_with_causes(e)})
 }

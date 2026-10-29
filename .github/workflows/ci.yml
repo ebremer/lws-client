@@ -51,6 +51,8 @@ jobs:
       - name: Driver (the Java adapter and the MCP server)
         run: mvn -B -f driver/pom.xml verify
       - name: Check the Java driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- java -jar driver/adapters/java/target/lws-driver-adapter-java.jar
 
   javascript:
@@ -78,6 +80,8 @@ jobs:
       - run: npm test
         working-directory: js
       - name: Check the JavaScript driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- node driver/adapters/js/adapter.mjs
 
   python:
@@ -106,6 +110,8 @@ jobs:
       - run: pytest
         working-directory: python
       - name: Check the Python driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: |
           ruff check --config python/pyproject.toml driver/adapters/python
           node driver/adapters/check.mjs -- python driver/adapters/python/adapter.py
@@ -141,6 +147,8 @@ jobs:
           go build -o bin/lws-driver-adapter-go .
         working-directory: driver/adapters/go
       - name: Check the Go driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- driver/adapters/go/bin/lws-driver-adapter-go
 
   rust:
@@ -174,6 +182,8 @@ jobs:
           cargo build --release
         working-directory: driver/adapters/rust
       - name: Check the Rust driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- driver/adapters/rust/target/release/lws-driver-adapter-rust
 
   cpp:
@@ -207,6 +217,8 @@ jobs:
           cmake --build build-adapter
       - name: Check the C++ driver adapter
         if: matrix.config == 'full'
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- build-adapter/lws-driver-adapter-cpp
 
   csharp:
@@ -226,6 +238,8 @@ jobs:
       - name: Build the C# driver adapter
         run: dotnet publish driver/adapters/csharp -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o driver/adapters/csharp/bin
       - name: Check the C# driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- driver/adapters/csharp/bin/lws-driver-adapter-csharp
 
   swift:
@@ -253,6 +267,8 @@ jobs:
       - name: Build the Swift driver adapter
         run: swift build -c release --product lws-driver-adapter-swift
       - name: Check the Swift driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- .build/release/lws-driver-adapter-swift
 
   php:
@@ -281,6 +297,8 @@ jobs:
       - run: composer analyse
       - run: composer test
       - name: Check the PHP driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- php driver/adapters/php/adapter.php
 
   kotlin:
@@ -309,6 +327,8 @@ jobs:
       - name: Build the Kotlin driver adapter
         run: kotlin/gradlew --no-daemon -p driver/adapters/kotlin jar
       - name: Check the Kotlin driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- java -jar driver/adapters/kotlin/build/libs/lws-driver-adapter-kotlin.jar
 
   wasm:
@@ -345,6 +365,8 @@ jobs:
           cargo build --release
         working-directory: driver/adapters/wasm
       - name: Check the WebAssembly driver adapter
+        env:
+          LWS_DRIVER_INSECURE_HTTP: "1"
         run: node driver/adapters/check.mjs -- driver/adapters/wasm/target/release/lws-driver-adapter-wasm wasm/target/wasm32-wasip2/release/lws_client.wasm
 
   docs:

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Swift adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md (lws-driver/1) with
+// The Swift adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md (touchstone-driver/1) with
 // lws-client for Swift. It reads one JSON request per line on stdin and writes one JSON response per line on stdout;
 // everything else (logs, diagnostics) goes to stderr.
 import Foundation
@@ -18,8 +18,13 @@ let adapter = Adapter()
 
 write(["hello": [
     "protocol": .string(Adapter.protocol),
+    "client": [
+        "name": .string(Adapter.clientName),
+        "version": .string(Adapter.clientVersion),
+        "homepage": .string(Adapter.homepage),
+    ],
     "language": .string(Adapter.language),
-    "library": .string(Adapter.library),
+    "auth": Results.strings(Adapter.authKinds),
     "operations": .array(adapter.operations.map { .string($0.name) }),
 ]])
 

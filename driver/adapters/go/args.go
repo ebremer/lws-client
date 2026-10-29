@@ -20,7 +20,12 @@ type adapterError struct {
 func (e *adapterError) Error() string { return e.message }
 
 func invalid(format string, a ...any) error {
-	return &adapterError{kind: "InvalidArguments", message: fmt.Sprintf(format, a...)}
+	return &adapterError{kind: "invalidArguments", message: fmt.Sprintf(format, a...)}
+}
+
+// unsupported is an operation, or an argument, this client has no way to honour.
+func unsupported(format string, a ...any) error {
+	return &adapterError{kind: "unsupported", message: fmt.Sprintf(format, a...)}
 }
 
 // args is a JSON object whose members are decoded on demand, so that numbers and nested values
@@ -140,7 +145,7 @@ func (a args) str(name string) (string, error) {
 	return s, nil
 }
 
-// url returns a required argument that must be an absolute URL (PROTOCOL.md section 3).
+// url returns a required argument that must be an absolute URL (PROTOCOL.md section 4).
 func (a args) url(name string) (string, error) {
 	s, err := a.str(name)
 	if err != nil {
@@ -238,7 +243,7 @@ func (a args) strings(name string) ([]string, error) {
 	return list, nil
 }
 
-// limit is the optional limit of a lazy sequence (PROTOCOL.md section 3), default 1000.
+// limit is the optional limit of a lazy sequence (PROTOCOL.md section 4), default 1000.
 func (a args) limit() (int64, error) {
 	n, ok, err := a.optInt("limit")
 	if err != nil || (ok && n < 0) {
@@ -258,7 +263,7 @@ func decodeBase64(s string) ([]byte, error) {
 	return base64.RawStdEncoding.DecodeString(s)
 }
 
-// bodyOf returns a body argument (PROTOCOL.md section 3) as bytes, with the content type it
+// bodyOf returns a body argument (PROTOCOL.md section 4) as bytes, with the content type it
 // implies unless contentType is given.
 func bodyOf(a args, contentType string, hasContentType bool) ([]byte, string, error) {
 	typeOr := func(fallback string) string {

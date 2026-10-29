@@ -46,8 +46,8 @@ impl WasiHttpView for Host {
 impl types::Host for Host {}
 
 impl token_source::Host for Host {
-    /// The driver hands subject tokens to `configure` (`auth.idToken`): it has none to give on
-    /// demand.
+    /// The driver hands subject tokens to `configure` (`auth.idToken`, `auth.assertion`): it has
+    /// none to give on demand.
     fn subject_token(
         &mut self,
         _kind: TokenKind,

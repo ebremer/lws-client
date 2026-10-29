@@ -11,9 +11,9 @@
   <packaging>jar</packaging>
 
   <name>LWS Client Driver: Java Adapter</name>
-  <description>The Java adapter of the lws-client driver: runs the operations of the lws-driver/1 protocol
-    (driver/PROTOCOL.md), read as line-delimited JSON on stdin, with lws-client for Java, and reports the
-    results on stdout.</description>
+  <description>The Java adapter of the lws-client driver: runs the operations of Touchstone's client driver
+    protocol, touchstone-driver/1 (driver/PROTOCOL.md), read as line-delimited JSON on stdin, with lws-client
+    for Java, and reports the results on stdout.</description>
   <url>https://github.com/ebremer/lws-client</url>
 
   <licenses>

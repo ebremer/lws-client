@@ -5,15 +5,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Ebremer.Lws;
+using Ebremer.Lws.Http;
 
 namespace Ebremer.Lws.Driver.Adapter;
 
-/// <summary>A protocol error the adapter itself raises (<c>InvalidArguments</c>, <c>Unsupported</c>).</summary>
+/// <summary>A protocol error the adapter itself raises (<c>invalidArguments</c>, <c>unsupported</c>).</summary>
 internal sealed class AdapterException(string kind, string message) : Exception(message)
 {
     public string Kind { get; } = kind;
 
     public static AdapterException Invalid(string message) => new(Errors.InvalidArguments, message);
+
+    public static AdapterException Unsupported(string message) => new(Errors.Unsupported, message);
 }
 
 /// <summary>A request body with the content type it implies.</summary>
@@ -45,10 +48,8 @@ internal static partial class Args
         _ => throw MustBe(name, "a string"),
     };
 
-    /// <summary>An absolute URL argument; a relative reference is <c>InvalidArguments</c>.</summary>
+    /// <summary>An absolute URL argument; a relative reference is <c>invalidArguments</c>.</summary>
     public static Uri RequiredUrl(JsonObject args, string name) => Url(RequiredString(args, name), name);
-
-    public static Uri? OptionalUrl(JsonObject args, string name) => OptionalString(args, name) is { } s ? Url(s, name) : null;
 
     public static Uri Url(string value, string name)
     {
@@ -205,6 +206,27 @@ internal static partial class Args
             }
         }
         return q;
+    }
+
+    /// <summary>A <c>links</c> argument: a list of <c>{href, rel}</c> objects.</summary>
+    public static List<Link> Links(JsonArray array)
+    {
+        var links = new List<Link>();
+        foreach (JsonNode? link in array)
+        {
+            if (link is not JsonObject o) throw AdapterException.Invalid("argument 'links' must be a list of {href, rel} objects");
+            string href = RequiredString(o, "href");
+            string rel = RequiredString(o, "rel");
+            try
+            {
+                links.Add(new Link(href, rel));
+            }
+            catch (UriFormatException)
+            {
+                throw AdapterException.Invalid($"argument 'links' has an invalid href: {href}");
+            }
+        }
+        return links;
     }
 
     /// <summary>A JSON document argument as a detached element (for the library's parsers).</summary>

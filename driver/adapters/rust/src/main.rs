@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The Rust adapter of the lws-client driver: runs the operations of driver/PROTOCOL.md
-//! (`lws-driver/1`) with the lws-client of ../../../rust.
+//! (`touchstone-driver/1`) with the lws-client of ../../../rust.
 //!
 //! The driver writes one JSON request per line to stdin; the adapter answers each with one JSON
 //! line on stdout. stdout carries protocol messages only: everything else goes to stderr.
@@ -17,10 +17,17 @@ use futures_util::FutureExt as _;
 use serde_json::{Map, Value, json};
 
 use crate::errors::Failure;
-use crate::ops::{OPERATIONS, State};
+use crate::ops::{AUTH, OPERATIONS, State};
 
-/// The library and its version, as announced in the hello and returned by `configure`.
-pub(crate) const LIBRARY: &str = lws_client::constants::USER_AGENT;
+/// The client under test, as the hello names it (PROTOCOL.md section 3).
+const CLIENT: &str = "lws-client (Rust)";
+const HOMEPAGE: &str = "https://github.com/ebremer/lws-client";
+
+/// The library's version, from its default `User-Agent` (`lws-client-rust/<version>`).
+fn version() -> &'static str {
+    let agent = lws_client::constants::USER_AGENT;
+    agent.split_once('/').map_or(agent, |(_, version)| version)
+}
 
 /// The arguments of a request.
 pub(crate) type Args = Map<String, Value>;
@@ -122,9 +129,10 @@ async fn handle(state: &mut State, line: &str) -> bool {
 
 async fn serve() {
     write(&json!({"hello": {
-        "protocol": "lws-driver/1",
+        "protocol": "touchstone-driver/1",
+        "client": {"name": CLIENT, "version": version(), "homepage": HOMEPAGE},
         "language": "rust",
-        "library": LIBRARY,
+        "auth": AUTH,
         "operations": OPERATIONS,
     }}));
     let mut lines = read_lines();

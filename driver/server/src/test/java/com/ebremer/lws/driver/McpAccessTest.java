@@ -15,11 +15,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
 
 /** The MCP endpoint's guard: the bearer token, browser origins, and the refusal to listen openly without a token. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"lws.driver.token=s3cret-token", "lws.driver.allowed-origins=https://trusted.example",
-            "lws.driver.allowed-targets=https://storage.example/"})
+            "lws.driver.allowed-targets=https://storage.example/", "lws.driver.insecure-http=false"})
 class McpAccessTest {
 
     @DynamicPropertySource
@@ -51,6 +52,10 @@ class McpAccessTest {
             assertThat(mcp.call("read", Map.of("client", client, "url", "https://storage.example/a")).get("ok").asBoolean()).isTrue();
             assertThat(mcp.failure("read", Map.of("client", client, "url", "https://elsewhere.example/a")))
                     .contains("outside the targets");
+            // lws.driver.insecure-http is off, so the adapter does not get LWS_DRIVER_INSECURE_HTTP, even when the
+            // tests run with it in their environment.
+            assertThat(mcp.call("client_log", Map.of("client", client)).get("lines"))
+                    .extracting(JsonNode::asString).contains("LWS_DRIVER_INSECURE_HTTP=null");
             mcp.call("stop_client", Map.of("client", client));
         }
     }
@@ -58,7 +63,7 @@ class McpAccessTest {
     @Test
     void anOpenListenerNeedsAToken() {
         DriverProperties open = new DriverProperties(".", Map.of(), null, null, null, null,
-                java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(1), 1, java.time.Duration.ofSeconds(1));
+                java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(1), 1, java.time.Duration.ofSeconds(1), false);
         assertThatThrownBy(() -> new McpAccessFilter(open, "0.0.0.0")).hasMessageContaining("without lws.driver.token");
         assertThatThrownBy(() -> new McpAccessFilter(open, "")).hasMessageContaining("every interface");
         new McpAccessFilter(open, "127.0.0.1");

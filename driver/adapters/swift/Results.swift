@@ -2,7 +2,7 @@
 import Foundation
 import LWS
 
-/// The shared result shapes of PROTOCOL.md section 3.1, built from the library's own results.
+/// The shared result shapes of PROTOCOL.md section 4.1, built from the library's own results.
 enum Results {
     static func strings<S: Sequence>(_ values: S) -> JSONValue where S.Element == String {
         .array(values.map { .string($0) })
@@ -62,19 +62,6 @@ enum Results {
         put(&o, "format", i.format)
         put(&o, "size", i.size)
         put(&o, "modified", i.modifiedRaw)
-        return .object(o)
-    }
-
-    /// Page: a container page or a page of search results.
-    static func page(_ p: ContainerPage) -> JSONValue {
-        var o: JSONObject = ["id": .string(p.id.absoluteString), "types": strings(p.types)]
-        put(&o, "totalItems", p.totalItems)
-        o["items"] = .array(p.items.map(item))
-        put(&o, "first", p.first)
-        put(&o, "next", p.next)
-        put(&o, "prev", p.prev)
-        put(&o, "last", p.last)
-        o["metadata"] = metadata(p.metadata)
         return .object(o)
     }
 
@@ -152,18 +139,6 @@ enum Results {
             }),
             "raw": .object(v.notification.raw),
         ]
-    }
-
-    /// A type index page.
-    static func typeIndex(_ page: TypeIndexPage) -> JSONValue {
-        var o = JSONObject()
-        put(&o, "totalItems", page.totalItems)
-        o["types"] = strings(page.types)
-        put(&o, "first", page.first)
-        put(&o, "next", page.next)
-        put(&o, "prev", page.prev)
-        put(&o, "last", page.last)
-        return .object(o)
     }
 
     /// A linkset document read from a resource.

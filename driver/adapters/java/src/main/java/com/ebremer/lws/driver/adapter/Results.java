@@ -2,7 +2,6 @@
 package com.ebremer.lws.driver.adapter;
 
 import com.ebremer.lws.ContainedResource;
-import com.ebremer.lws.ContainerPage;
 import com.ebremer.lws.CreateResult;
 import com.ebremer.lws.LwsProtocolException;
 import com.ebremer.lws.MoveResult;
@@ -22,7 +21,11 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 
-/** The shared result shapes of PROTOCOL.md section 3.1, built from the library's own results. */
+/**
+ * The shared result shapes of PROTOCOL.md section 4.1, built from the library's own results. Results are open:
+ * the members lws-client exposes beyond the protocol's ({@code linkset}, {@code parent}, {@code storage},
+ * {@code moveCapability}, …) are reported too.
+ */
 final class Results {
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
     /** Content types whose bodies are reported as text. */
@@ -96,22 +99,6 @@ final class Results {
         put(o, "format", i.format());
         put(o, "size", i.size());
         put(o, "modified", i.modifiedRaw());
-        return o;
-    }
-
-    /** Page: a container page or a page of search results. */
-    static ObjectNode page(ContainerPage p) {
-        ObjectNode o = object();
-        put(o, "id", p.id());
-        o.set("types", strings(p.types()));
-        put(o, "totalItems", p.totalItems());
-        ArrayNode items = o.putArray("items");
-        for (ContainedResource i : p.items()) items.add(item(i));
-        put(o, "first", p.first());
-        put(o, "next", p.next());
-        put(o, "prev", p.prev());
-        put(o, "last", p.last());
-        o.set("metadata", metadata(p.metadata()));
         return o;
     }
 

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Results: the component's values in the shapes of driver/PROTOCOL.md section 3.1. Absent
+//! Results: the component's values in the shapes of driver/PROTOCOL.md section 4.1. Absent
 //! values are omitted.
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
 
-use crate::lws::{
-    Created, Item, Metadata, Moved, Page, StorageDescription, Subscription, TypeIndexPage, Updated,
-};
+use crate::lws::{Created, Item, Metadata, Moved, StorageDescription, Subscription, Updated};
 
 /// A JSON object under construction that leaves absent members out.
 #[derive(Default)]
@@ -111,33 +109,6 @@ pub(crate) fn item(i: &Item) -> Value {
 
 pub(crate) fn items(items: &[Item]) -> Vec<Value> {
     items.iter().map(item).collect()
-}
-
-/// Page (`ContainerPage`, or a page of search results).
-pub(crate) fn page(p: &Page) -> Value {
-    Object::new()
-        .set("id", p.id.as_str())
-        .set("types", p.types.clone())
-        .opt("totalItems", p.total_items)
-        .set("items", items(&p.items))
-        .opt("first", p.first.clone())
-        .opt("next", p.next.clone())
-        .opt("prev", p.prev.clone())
-        .opt("last", p.last.clone())
-        .set("metadata", metadata(&p.metadata))
-        .into()
-}
-
-/// A page of the Type Index.
-pub(crate) fn type_index_page(p: &TypeIndexPage) -> Value {
-    Object::new()
-        .opt("totalItems", p.total_items)
-        .set("types", p.types.clone())
-        .opt("first", p.first.clone())
-        .opt("next", p.next.clone())
-        .opt("prev", p.prev.clone())
-        .opt("last", p.last.clone())
-        .into()
 }
 
 /// Update (`UpdateResult`).
