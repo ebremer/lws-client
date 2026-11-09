@@ -651,6 +651,22 @@ try {
     state.members.push(r.location);
   });
 
+  // lws10-core of 9 November 2026 (w3c/lws-protocol #263): a create in a container that does not
+  // exist is the Target Not Found outcome, 404, with optional (RFC 9457) details; one create makes
+  // one resource in one existing container, so a client never expects the missing levels made.
+  await check("create in a container that does not exist is http 404, and nothing is created", async () => {
+    adapter.gate("create");
+    adapter.gate("create_container");
+    need(state.container, "container");
+    const missing = new URL("missing-container/", state.container).href;
+    const error = await adapter.fails("create", { container: missing, body: { text: "test" }, contentType: "text/plain" }, "http", 404);
+    if (error.problem !== undefined && error.problem !== null) {
+      expect(isObject(error.problem) && error.problem.status === 404, `problem ${JSON.stringify(error.problem)}`);
+    }
+    await adapter.fails("create_container", { parent: missing, slug: "deeper" }, "http", 404);
+    await adapter.fails("read", { url: missing }, "http", 404);
+  });
+
   await check("discover_storage finds the same storage from a data resource and from the description itself", async () => {
     adapter.gate("discover_storage");
     need(state.hello, "resource");
