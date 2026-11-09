@@ -12,20 +12,27 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-10-19** (`w3c/lws-protocol` commit `9a08ff6`, "Define how resources move between containers
-(#237)", published as the Working Draft of 19 October 2026). Since the previous baseline (2026-10-05,
-`ef02548`) three changes reach the clients: a `401` now leads to the authorization server through
-OAuth 2.0 Protected Resource Metadata (RFC 9728, #256), with three checks a client must make before it
-asks for a token (section 6.2); only `application/lws+json` is a required container media type (#253,
-section 5.2); and resources move between containers by a change of their `up` link (#237, sections
-5.1, 5.7 and 7).
+**2026-11-09** (`w3c/lws-protocol` commit `db64f56`, published as the Working Draft of 9 November 2026).
+Since the previous baseline (2026-10-19, `9a08ff6`) one change is normative, #263 (core Working Draft of
+23 October 2026): a create in a container that does not exist is the *Target Not Found* outcome, `404`;
+the status table maps *Unknown Requester*, *Not Permitted* and *Target Not Found* to `401`, `403` and
+`404`, each with optional RFC 9457 details; a server MAY answer `404` for `403` so as not to reveal that
+a resource exists; and a create adds one resource to one existing container. The clients already behaved
+so (sections 5.3 and 10 record it); `driver/adapters/check.mjs` checks the core's example through every
+adapter. The rest (#281 section references, #298 the SAML example's XML) is editorial.
 
-| Document | Status (2026-10-19) | Client coverage |
+The baseline before, 2026-10-19 (`9a08ff6`), brought three changes over 2026-10-05 (`ef02548`): a `401`
+leads to the authorization server through OAuth 2.0 Protected Resource Metadata (RFC 9728, #256), with
+three checks a client must make before it asks for a token (section 6.2); only `application/lws+json`
+is a required container media type (#253, section 5.2); and resources move between containers by a
+change of their `up` link (#237, sections 5.1, 5.7 and 7).
+
+| Document | Status (2026-11-09) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-10-19 | full |
-| LWS Vocabulary (`lws10-vocab`) | Group Note Draft (vocabulary of 2026-10-19) | constants |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-11-09 | full |
+| LWS Vocabulary (`lws10-vocab`) | Group Note Draft (vocabulary unchanged since 2026-10-19) | constants |
 | Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-10-15 | credential provider |
-| Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-10-15 | credential provider |
+| Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-09 | credential provider |
 | Authentication Suite: Self-signed Identity using Controlled Identifiers (`lws10-authn-ssi-cid`) | WD 2026-10-15 | credential provider + key helpers |
 | Authentication Suite: Self-signed Identity using did:key (`lws10-authn-ssi-did-key`) | Discontinued (subsumed by ssi-cid) | did:key subjects via the CID provider |
 | Notification Suite: Webhooks (`lws10-notifications-webhook`) | Editor's Draft | subscribe/manage + signed-delivery verifier |
@@ -284,6 +291,12 @@ the listing), `isContainer()`, `isDataResource()`, `hasType(t)`, raw JSON.
 `metadata: ResourceMetadata` (links from the 201: linkset, up, type), optional body.
 Dynamic languages also provide convenience `createJson(containerUrl, value, opts)` /
 `createText(...)` where idiomatic.
+
+A container that does not exist is the *Target Not Found* outcome, `404` → `NotFoundError` (#263);
+nothing is created. **Decision:** a create adds one resource to one existing container, so there is
+no create-with-parents: to make `a/b/c/`, a caller creates `a/`, then `b/` in it, then `c/` in that,
+each with its own `createContainer` (the core does not define creating several levels at once, and a
+server that does so on `PUT` is going beyond it).
 
 POST is **not** idempotent: never auto-retry a POST except for the single authentication retry
 in §6 (which happens only after a `401`, i.e. when nothing was created).
@@ -650,6 +663,13 @@ A single hierarchy (or enum / sentinel set) mapping the LWS abstract responses:
 
 Other statuses map to the generic `HttpError` (5xx → "unknown error"). Transport errors use the
 language's natural mechanism (wrapped in `LwsError` where that is idiomatic).
+
+The details are optional: a `401`, `403` or `404` may come with RFC 9457 problem details (§3.4), or with
+none, and `problem` is then absent. **Decision:** a `NotFoundError` reports the status, not a fact about
+the storage. A server MAY answer `404` where it would answer `403`, so as not to reveal that a resource
+exists to a client that may not access it (core, Summary of HTTP Status Mappings), so a `404` can mean
+"not there" or "not yours"; the clients never act on it as proof of absence (they do not create on a
+`404`), and neither should a caller that might lack access.
 Language mapping: Java unchecked exceptions; TypeScript `Error` subclasses with `status`;
 Python exception classes; Rust `enum Error` + `status()` + `is_not_found()`-style helpers;
 Go `*HTTPError` + sentinels usable with `errors.Is` (`ErrNotFound`, `ErrConflict`, …) and

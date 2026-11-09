@@ -48,7 +48,7 @@ It also attaches the request, the response headers and any RFC 9457 problem deta
 <tr><td>400</td><td>BadRequest</td><td><code>BadRequestException</code></td><td><code>BadRequestError</code></td><td><code>BadRequest</code></td><td><code>ErrBadRequest</code></td><td><code>BadRequestError</code></td><td><code>BadRequestException</code></td><td><code>badRequest</code></td><td><code>BadRequestException</code></td><td><code>BadRequestException</code></td></tr>
 <tr><td>401</td><td>Unauthorized (unknown requester)</td><td><code>UnauthorizedException</code></td><td><code>UnauthorizedError</code></td><td><code>Unauthorized</code></td><td><code>ErrUnauthorized</code></td><td><code>UnauthorizedError</code></td><td><code>UnauthorizedException</code></td><td><code>unauthorized</code></td><td><code>UnauthorizedException</code></td><td><code>UnauthorizedException</code></td></tr>
 <tr><td>403</td><td>Forbidden (not permitted)</td><td><code>ForbiddenException</code></td><td><code>ForbiddenError</code></td><td><code>Forbidden</code></td><td><code>ErrForbidden</code></td><td><code>ForbiddenError</code></td><td><code>ForbiddenException</code></td><td><code>forbidden</code></td><td><code>ForbiddenException</code></td><td><code>ForbiddenException</code></td></tr>
-<tr><td>404</td><td>NotFound</td><td><code>NotFoundException</code></td><td><code>NotFoundError</code></td><td><code>NotFound</code></td><td><code>ErrNotFound</code></td><td><code>NotFoundError</code></td><td><code>NotFoundException</code></td><td><code>notFound</code></td><td><code>NotFoundException</code></td><td><code>NotFoundException</code></td></tr>
+<tr><td>404</td><td>NotFound (target not found)</td><td><code>NotFoundException</code></td><td><code>NotFoundError</code></td><td><code>NotFound</code></td><td><code>ErrNotFound</code></td><td><code>NotFoundError</code></td><td><code>NotFoundException</code></td><td><code>notFound</code></td><td><code>NotFoundException</code></td><td><code>NotFoundException</code></td></tr>
 <tr><td>405</td><td>MethodNotAllowed (+ Allow)</td><td><code>MethodNotAllowedException</code></td><td><code>MethodNotAllowedError</code></td><td><code>MethodNotAllowed</code></td><td><code>ErrMethodNotAllowed</code></td><td><code>MethodNotAllowedError</code></td><td><code>MethodNotAllowedException</code></td><td><code>methodNotAllowed</code></td><td><code>MethodNotAllowedException</code></td><td><code>MethodNotAllowedException</code></td></tr>
 <tr><td>406</td><td>NotAcceptable</td><td><code>NotAcceptableException</code></td><td><code>NotAcceptableError</code></td><td><code>NotAcceptable</code></td><td><code>ErrNotAcceptable</code></td><td><code>NotAcceptableError</code></td><td><code>NotAcceptableException</code></td><td><code>notAcceptable</code></td><td><code>NotAcceptableException</code></td><td><code>NotAcceptableException</code></td></tr>
 <tr><td>409</td><td>Conflict</td><td><code>ConflictException</code></td><td><code>ConflictError</code></td><td><code>Conflict</code></td><td><code>ErrConflict</code></td><td><code>ConflictError</code></td><td><code>ConflictException</code></td><td><code>conflict</code></td><td><code>ConflictException</code></td><td><code>ConflictException</code></td></tr>
@@ -60,6 +60,11 @@ It also attaches the request, the response headers and any RFC 9457 problem deta
 <tr><td>507</td><td>InsufficientStorage (quota)</td><td><code>InsufficientStorageException</code></td><td><code>InsufficientStorageError</code></td><td><code>InsufficientStorage</code></td><td><code>ErrInsufficientStorage</code></td><td><code>InsufficientStorageError</code></td><td><code>InsufficientStorageException</code></td><td><code>insufficientStorage</code></td><td><code>InsufficientStorageException</code></td><td><code>InsufficientStorageException</code></td></tr>
 <tr><td>other</td><td>HttpError</td><td><code>HttpStatusException</code></td><td><code>HttpError</code></td><td><code>Http</code></td><td><code>*HTTPError</code></td><td><code>HttpError</code></td><td><code>HttpException</code></td><td><code>http</code></td><td><code>HttpException</code></td><td><code>HttpException</code></td></tr>
 </tbody></table></div>
+
+<p>Problem details are optional: a <code>401</code>, <code>403</code> or <code>404</code> may carry them or not. And a
+<code>NotFoundError</code> reports a status, not a fact: a server may answer <code>404</code> where it would answer <code>403</code>,
+so as not to reveal that a resource exists, so a <code>404</code> can mean "not there" or "not yours". Do not treat it as
+proof of absence when you might lack access, for example by creating something in its place.</p>
 
 <h2 id="other">Non-HTTP errors</h2>
 <div class="table-wrap"><table><thead><tr><th>Concept</th><th>When</th><th>Java</th><th>TypeScript / C++</th><th>Rust</th><th>Go</th><th>Python</th><th>C#</th><th>Swift</th><th>PHP</th><th>Kotlin</th></tr></thead><tbody>
@@ -308,7 +313,7 @@ catch (ConflictException e) when (e.Problem is { } p)
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-10-19; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-09; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

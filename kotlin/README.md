@@ -1,8 +1,8 @@
 # LWS Client for Kotlin
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-10-19 (the Working Draft of 19 October 2026, `w3c/lws-protocol` commit
-`9a08ff6`): discovery, resources and containers, moves between containers, linkset metadata, authorization server
+specifications, as they stood on 2026-11-09 (the Working Draft of 9 November 2026, `w3c/lws-protocol` commit
+`db64f56`): discovery, resources and containers, moves between containers, linkset metadata, authorization server
 discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID
 Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with
 RFC 9421 signature verification, access requests and grants, and the type index / type search services.

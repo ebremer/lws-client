@@ -3,8 +3,8 @@
 An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 specifications — authentication suites (OpenID Connect, SAML 2.0, self-signed controlled
 identifiers / `did:key`), webhook notifications, access requests/grants, and the Search and Type
-Index services — tracking the Working Group drafts as of **2026-10-19** (the Working Draft of
-19 October 2026, `w3c/lws-protocol` commit `9a08ff6`).
+Index services — tracking the Working Group drafts as of **2026-11-09** (the Working Draft of
+9 November 2026, `w3c/lws-protocol` commit `db64f56`).
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).

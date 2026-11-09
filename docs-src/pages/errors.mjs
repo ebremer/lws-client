@@ -22,7 +22,7 @@ ${table(
     ["400", "BadRequest", c("BadRequestException"), c("BadRequestError"), c("BadRequest"), c("ErrBadRequest"), c("BadRequestError"), c("BadRequestException"), c("badRequest"), c("BadRequestException"), c("BadRequestException")],
     ["401", "Unauthorized (unknown requester)", c("UnauthorizedException"), c("UnauthorizedError"), c("Unauthorized"), c("ErrUnauthorized"), c("UnauthorizedError"), c("UnauthorizedException"), c("unauthorized"), c("UnauthorizedException"), c("UnauthorizedException")],
     ["403", "Forbidden (not permitted)", c("ForbiddenException"), c("ForbiddenError"), c("Forbidden"), c("ErrForbidden"), c("ForbiddenError"), c("ForbiddenException"), c("forbidden"), c("ForbiddenException"), c("ForbiddenException")],
-    ["404", "NotFound", c("NotFoundException"), c("NotFoundError"), c("NotFound"), c("ErrNotFound"), c("NotFoundError"), c("NotFoundException"), c("notFound"), c("NotFoundException"), c("NotFoundException")],
+    ["404", "NotFound (target not found)", c("NotFoundException"), c("NotFoundError"), c("NotFound"), c("ErrNotFound"), c("NotFoundError"), c("NotFoundException"), c("notFound"), c("NotFoundException"), c("NotFoundException")],
     ["405", "MethodNotAllowed (+ Allow)", c("MethodNotAllowedException"), c("MethodNotAllowedError"), c("MethodNotAllowed"), c("ErrMethodNotAllowed"), c("MethodNotAllowedError"), c("MethodNotAllowedException"), c("methodNotAllowed"), c("MethodNotAllowedException"), c("MethodNotAllowedException")],
     ["406", "NotAcceptable", c("NotAcceptableException"), c("NotAcceptableError"), c("NotAcceptable"), c("ErrNotAcceptable"), c("NotAcceptableError"), c("NotAcceptableException"), c("notAcceptable"), c("NotAcceptableException"), c("NotAcceptableException")],
     ["409", "Conflict", c("ConflictException"), c("ConflictError"), c("Conflict"), c("ErrConflict"), c("ConflictError"), c("ConflictException"), c("conflict"), c("ConflictException"), c("ConflictException")],
@@ -35,6 +35,11 @@ ${table(
     ["other", "HttpError", c("HttpStatusException"), c("HttpError"), c("Http"), c("*HTTPError"), c("HttpError"), c("HttpException"), c("http"), c("HttpException"), c("HttpException")],
   ],
 )}
+
+<p>Problem details are optional: a <code>401</code>, <code>403</code> or <code>404</code> may carry them or not. And a
+<code>NotFoundError</code> reports a status, not a fact: a server may answer <code>404</code> where it would answer <code>403</code>,
+so as not to reveal that a resource exists, so a <code>404</code> can mean "not there" or "not yours". Do not treat it as
+proof of absence when you might lack access, for example by creating something in its place.</p>
 
 <h2 id="other">Non-HTTP errors</h2>
 ${table(

@@ -6,7 +6,7 @@ language that can host components: Rust, Python, Go and .NET through
 [Wasmtime](https://wasmtime.dev/), and JavaScript through [jco](https://github.com/bytecodealliance/jco).
 
 It is the same client as the Rust crate, with the same behaviour on the wire, and tracks the same
-specifications: the W3C LWS Working Draft of 19 October 2026 (`w3c/lws-protocol` commit `9a08ff6`),
+specifications: the W3C LWS Working Draft of 9 November 2026 (`w3c/lws-protocol` commit `db64f56`),
 with authorization server discovery through protected resource metadata (RFC 9728) and moving
 resources between containers. The difference is the
 transport: on `wasm32-wasip2` the crate sends its requests through the host's `wasi:http` instead of

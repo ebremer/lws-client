@@ -1,7 +1,7 @@
 # LWS mock server
 
 A zero-dependency, in-memory [Linked Web Storage](https://www.w3.org/TR/lws10-core/) server for
-testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 19 October 2026) plus the
+testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 9 November 2026) plus the
 authentication, webhook notification, access request/grant and type index/search specifications, and
 it is the target of every `lws-client` interop test (see [`conformance/scenario.md`](../../conformance/scenario.md)).
 

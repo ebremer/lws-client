@@ -10,20 +10,23 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>19 October 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/9a08ff6">w3c/lws-protocol@9a08ff6</a>,
-"Define how resources move between containers", published as the Working Draft of 19 October 2026. Since the
-5 October baseline, a <code>401</code> leads to the authorization server through protected resource metadata (RFC 9728),
-only <code>application/lws+json</code> is a required container media type, and resources move between containers.</p>
+<strong>9 November 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/db64f56">w3c/lws-protocol@db64f56</a>,
+published as the Working Draft of 9 November 2026. Since the 19 October baseline, a create in a container that does
+not exist is the <em>target not found</em> outcome (<code>404</code>), the status table maps the three refusals to <code>401</code>,
+<code>403</code> and <code>404</code> with optional problem details, and a server may answer <code>404</code> for <code>403</code>; the clients already
+behaved so. Since the 5 October baseline before it, a <code>401</code> leads to the authorization server through protected
+resource metadata (RFC 9728), only <code>application/lws+json</code> is a required container media type, and resources move
+between containers.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="documents">Documents</h2>
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-10-19", "Full client side"],
-    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (vocabulary of 2026-10-19)", "Constants for all terms"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-11-09", "Full client side"],
+    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (vocabulary unchanged since 2026-10-19)", "Constants for all terms"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-10-15", "<code>OpenIdCredentials</code>"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-10-15", "<code>SamlCredentials</code>"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-09", "<code>SamlCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-10-15", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-did-key/">Authentication Suite: did:key</a>', "Discontinued, subsumed by the CID suite", "did:key identities via <code>SelfSignedCredentials.didKey</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a>', "Editor's Draft", "Subscribe, list, cancel, and verify signed deliveries"],

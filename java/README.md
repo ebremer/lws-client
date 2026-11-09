@@ -1,8 +1,8 @@
 # LWS Client for Java
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as they stand in the Working Draft of 19 October 2026
-(`w3c/lws-protocol` `9a08ff6`): discovery, resources and containers, linkset metadata, moving
+and its companion specifications, as they stand in the Working Draft of 9 November 2026
+(`w3c/lws-protocol` `db64f56`): discovery, resources and containers, linkset metadata, moving
 resources between containers, authorization server discovery through OAuth 2.0 protected resource
 metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect / SAML 2.0 / self-signed
 (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421

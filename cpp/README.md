@@ -1,8 +1,8 @@
 # lws-client for C++
 
 A C++20 client for the [W3C Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol,
-tracking the LWS Working Group specifications as of **2026-10-19** (the core protocol Working Draft
-of 19 October 2026, `w3c/lws-protocol` 9a08ff6; OpenID Connect / SAML 2.0 / self-signed CID
+tracking the LWS Working Group specifications as of **2026-11-09** (the core protocol Working Draft
+of 9 November 2026, `w3c/lws-protocol` db64f56; OpenID Connect / SAML 2.0 / self-signed CID
 authentication suites, webhook notifications, type index and type search). It is one of six sibling clients in
 [ebremer/lws-client](https://github.com/ebremer/lws-client) that share one API contract
 ([`design/client-api.md`](../design/client-api.md)) and one conformance suite.

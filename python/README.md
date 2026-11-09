@@ -2,8 +2,8 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-10-19** (the Working Draft of 19 October 2026,
-`w3c/lws-protocol` 9a08ff6):
+Group specifications as of **2026-11-09** (the Working Draft of 9 November 2026,
+`w3c/lws-protocol` db64f56):
 
 - LWS Protocol 1.0 core — discovery, containers, CRUD, linksets (metadata), moving resources, pagination
 - Authentication suites — OpenID Connect, SAML 2.0, self-signed controlled identifiers (incl. `did:key`)
