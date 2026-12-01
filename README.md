@@ -18,13 +18,14 @@ can host components.
 
 ## Features
 
-Every client implements the full client side of the LWS drafts as of **2026-11-09**:
+Every client implements the full client side of the LWS drafts as of **2026-11-30**:
 
-- **Discovery:** `rel="https://www.w3.org/ns/lws#storage"`, storage descriptions (`application/lws+cid`),
+- **Discovery:** `rel="https://www.w3.org/ns/lws#storage"`, storage descriptions (`application/cid`),
   services and capabilities.
 - **Resources:** create (including containers and `Slug` hints), read, `HEAD`, ranges, conditional requests,
   `PUT` with `If-Match`, JSON Patch (the baseline `PATCH` format), recursive delete.
-- **Containers:** `application/lws+json` listings with lazy, link-based pagination.
+- **Containers:** listings in JSON-LD in the LWS profile (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`) with lazy, link-based
+  pagination, each member's representations (media type and size).
 - **Metadata:** linkset resources (RFC 9264), read, replace and patch, plus `Prefer: set-linkset`.
 - **Moving resources:** `move` changes a resource's `up` link, where the storage describes a
   `MoveResource` capability, and reports its identifier after the move.
@@ -284,11 +285,12 @@ docs/              GitHub Pages site (generated from docs-src/ with `node docs-s
 
 ## Spec baseline
 
-The clients target the W3C LWS Working Group documents as of 2026-11-09
-([w3c/lws-protocol@db64f56](https://github.com/w3c/lws-protocol/commit/db64f56)):
-LWS Protocol 1.0 (Working Draft of 9 November 2026), the OpenID Connect, SAML 2.0 and
-self-signed (CID) authentication suites (Working Drafts of 15 October 2026; SAML's of 9 November 2026), the Webhook notification
-suite, the Search and Type Index services, and the LWS vocabulary. Interpretation decisions for points the drafts leave open are listed
+The clients target the W3C LWS Working Group documents as of 2026-11-30
+([w3c/lws-protocol@81768d3](https://github.com/w3c/lws-protocol/commit/81768d3)):
+LWS Protocol 1.0 (Working Draft of 23 November 2026), the LWS OAuth Profile (editor's draft), the OpenID Connect,
+SAML 2.0 and self-signed (CID) authentication suites (Working Drafts of 16 November 2026), the Webhook notification
+suite, the Search and Type Index services, and the LWS vocabulary. They still read what servers of the earlier
+drafts send (`application/lws+json`, `application/lws+cid`, a member's own `format` and `size`). Interpretation decisions for points the drafts leave open are listed
 in [`design/client-api.md`](design/client-api.md) and on the
 [spec coverage page](https://ebremer.github.io/lws-client/spec-coverage.html).
 

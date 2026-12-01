@@ -10,24 +10,29 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>9 November 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/db64f56">w3c/lws-protocol@db64f56</a>,
-published as the Working Draft of 9 November 2026. Since the 19 October baseline, a create in a container that does
-not exist is the <em>target not found</em> outcome (<code>404</code>), the status table maps the three refusals to <code>401</code>,
-<code>403</code> and <code>404</code> with optional problem details, and a server may answer <code>404</code> for <code>403</code>; the clients already
-behaved so. Since the 5 October baseline before it, a <code>401</code> leads to the authorization server through protected
-resource metadata (RFC 9728), only <code>application/lws+json</code> is a required container media type, and resources move
-between containers.</p>
+<strong>30 November 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/81768d3">w3c/lws-protocol@81768d3</a>,
+the core Working Draft of 23 November 2026, the authentication suites' Working Drafts of 16 November 2026 and the
+editor's drafts of the LWS OAuth Profile, the webhook suite and the index services. Since the 9 November baseline,
+JSON-LD in the LWS profile, <code>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</code>, replaces <code>application/lws+json</code>
+(containers, subscriptions, notifications, access requests and grants, index pages); a storage description is
+<code>application/cid</code>, no longer <code>application/lws+cid</code>; a data resource in a listing describes its
+<code>representations</code>, each with a <code>format</code> and a <code>size</code>; and core's authentication and
+authorization sections moved, unchanged, into the LWS OAuth Profile. The clients send and ask for the new media types
+and still read the old ones. Since the 19 October baseline, a create in a container that does not exist is the
+<em>target not found</em> outcome (<code>404</code>); since 5 October, a <code>401</code> leads to the authorization server
+through protected resource metadata (RFC 9728), and resources move between containers.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="documents">Documents</h2>
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-11-09", "Full client side"],
-    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (vocabulary unchanged since 2026-10-19)", "Constants for all terms"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-10-15", "<code>OpenIdCredentials</code>"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-09", "<code>SamlCredentials</code>"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-10-15", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-11-23", "Full client side"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (core's authentication and authorization, moved)", "<code>TokenExchangeAuthenticator</code>: the discovery checks and the token exchange"],
+    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (adds <code>Representation</code>, <code>representations</code>)", "Constants for all terms"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-11-16", "<code>OpenIdCredentials</code>"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-16", "<code>SamlCredentials</code>"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-11-16", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-did-key/">Authentication Suite: did:key</a>', "Discontinued, subsumed by the CID suite", "did:key identities via <code>SelfSignedCredentials.didKey</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a>', "Editor's Draft", "Subscribe, list, cancel, and verify signed deliveries"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-index/">Search and Type Index Services</a>', "Editor's Draft", "Type index, type search (<code>QUERY</code>), <code>Accept-Query</code> discovery"],
@@ -49,7 +54,7 @@ ${table(
     ["Container listing and lazy pagination", "core §Containers, §Pagination", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Linkset read / replace / patch", "core §Metadata", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Moving resources (<code>MoveResource</code> capability, <code>up</code> link patch)", "core §Moving Resources", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
-    ["401 challenge → protected resource metadata → discovery checks → AS metadata → token exchange → retry", "core §Authorization", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["401 challenge → protected resource metadata → discovery checks → AS metadata → token exchange → retry", "OAuth Profile §Authorization", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["OpenID Connect, SAML 2.0, self-signed (CID, did:key) credentials", "authn suites", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Webhook subscriptions", "core §Notifications, webhook suite", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["RFC 9421 webhook signature verification", "webhook suite §Authentication", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
@@ -96,9 +101,15 @@ new token request.</dd>
   issuers with a path work. The <code>issuer</code> in the metadata must equal the authorization server the
   protected resource metadata named (the first that passes the HTTPS check and your filter).</dd>
   <dt>Container media types</dt>
-  <dd>The clients ask for <code>application/lws+json</code>, the one a server must honour, and read an
-  <code>application/ld+json</code> or <code>application/json</code> answer as the same document, a leniency
-  towards servers of earlier drafts. They do not parse RDF.</dd>
+  <dd>The clients ask for JSON-LD in the LWS profile, the one a server must honour, then for
+  <code>application/lws+json</code> at a lower quality, and read an <code>application/lws+json</code> or
+  <code>application/json</code> answer as the same document, a leniency towards servers of earlier drafts. They do
+  not parse RDF.</dd>
+  <dt>Representations</dt>
+  <dd>A listed data resource's <code>format</code> and <code>size</code> are its first representation's: the core
+  says one representation is in the media type it was last created or replaced with, but not which. A member of the
+  earlier drafts, with a <code>format</code> and <code>size</code> of its own, reads as one representation. An entry
+  without a <code>format</code> is skipped rather than failing the listing.</dd>
   <dt>Moves</dt>
   <dd><code>move</code> reads the linkset, then patches it with a <code>test</code> and a <code>replace</code> of the
   <code>up</code> link's <code>href</code>, conditional on the linkset's ETag. It takes the resource's identifier after

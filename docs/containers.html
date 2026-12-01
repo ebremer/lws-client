@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Containers &amp; pagination · LWS Client</title>
-  <meta name="description" content="Read LWS container listings (application/lws+json), iterate lazily across server-issued pages and work with contained resource metadata.">
+  <meta name="description" content="Read LWS container listings (JSON-LD in the LWS profile), iterate lazily across server-issued pages and work with contained resource metadata.">
   <meta property="og:title" content="Containers &amp; pagination · LWS Client">
-  <meta property="og:description" content="Read LWS container listings (application/lws+json), iterate lazily across server-issued pages and work with contained resource metadata.">
+  <meta property="og:description" content="Read LWS container listings (JSON-LD in the LWS profile), iterate lazily across server-issued pages and work with contained resource metadata.">
   <meta property="og:type" content="website">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -38,20 +38,21 @@
       <article class="content">
 
 <h1>Containers &amp; pagination</h1>
-<p class="lead">A container lists its members in an <code>application/lws+json</code> representation. Large
+<p class="lead">A container lists its members in a JSON-LD representation in the LWS profile. Large
 containers are split into pages linked with <code>first</code>, <code>next</code>, <code>prev</code> and
 <code>last</code>. The clients give you one page at a time, or a lazy sequence over all of them.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="representation">The container representation</h2>
-<pre data-lang="json" data-title="GET /alice/photos/  (Accept: application/lws+json)"><code class="language-json">{
+<pre data-lang="json" data-title="GET /alice/photos/  (Accept: application/ld+json; profile=&quot;https://www.w3.org/ns/lws/v1&quot;)"><code class="language-json">{
   &quot;@context&quot;: &quot;https://www.w3.org/ns/lws/v1&quot;,
   &quot;id&quot;: &quot;/alice/photos/&quot;,
   &quot;type&quot;: &quot;Container&quot;,
   &quot;totalItems&quot;: 150,
   &quot;items&quot;: [
     { &quot;type&quot;: &quot;DataResource&quot;, &quot;id&quot;: &quot;/alice/photos/vacation.jpg&quot;,
-      &quot;format&quot;: &quot;image/jpeg&quot;, &quot;size&quot;: 248392, &quot;modified&quot;: &quot;2025-11-20T10:30:00Z&quot; },
+      &quot;representations&quot;: [{ &quot;format&quot;: &quot;image/jpeg&quot;, &quot;size&quot;: 248392 }],
+      &quot;modified&quot;: &quot;2025-11-20T10:30:00Z&quot; },
     { &quot;type&quot;: &quot;Container&quot;, &quot;id&quot;: &quot;albums/&quot; }
   ]
 }</code></pre>
@@ -60,8 +61,9 @@ containers are split into pages linked with <code>first</code>, <code>next</code
 <tr><td><code>type</code></td><td><code>types</code></td><td>Always a list. <code>Container</code>, <code>lws:Container</code> and the full IRI all match <code>isContainer()</code></td></tr>
 <tr><td><code>totalItems</code></td><td><code>totalItems</code></td><td>All visible members across pages; may be approximate (optional or <code>-1</code> in Go when absent)</td></tr>
 <tr><td><code>items</code></td><td><code>items</code></td><td>This page's members as <code>ContainedResource</code></td></tr>
-<tr><td><code>format</code></td><td><code>format</code></td><td>Media type; required for data resources</td></tr>
-<tr><td><code>size</code> / <code>modified</code></td><td><code>size</code> / <code>modified</code></td><td>Optional. An unparseable date never fails the listing (the raw string is kept)</td></tr>
+<tr><td><code>representations</code></td><td><code>representations</code></td><td>Required for data resources: each with a <code>format</code> (media type) and, usually, a <code>size</code>. One is in the media type the resource was last created or replaced with. An entry without a <code>format</code> is skipped; a member of the earlier drafts, with its own <code>format</code> and <code>size</code>, reads as one representation</td></tr>
+<tr><td>(first representation)</td><td><code>format</code> / <code>size</code></td><td>The first representation's media type and size, for convenience</td></tr>
+<tr><td><code>modified</code></td><td><code>modified</code></td><td>Optional. An unparseable date never fails the listing (the raw string is kept)</td></tr>
 </tbody></table></div>
 <div class="callout tip"><p><strong>Relative identifiers</strong> Servers may return path-relative ids such as <code>/alice/photos/</code> or <code>albums/</code>. The clients always resolve them against the response URL, so every id you receive is absolute and can be passed straight to <code>read</code>.</p></div>
 
@@ -162,9 +164,10 @@ page.next?.let { next -&gt;                               // opaque, server-issu
     println(client.readContainer(next).items.size)
 }</code></pre>
 </div>
-<p>The clients ask for <code>application/lws+json</code>, the one container media type every server must honour. They
-also read an <code>application/ld+json</code> or <code>application/json</code> answer as the same document, a leniency
-towards servers of earlier drafts. Any other content type, or a body whose type is not a container, is reported as a
+<p>The clients ask for JSON-LD in the LWS profile, <code>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</code>, the one container media type
+every server must honour, then for <code>application/lws+json</code> at a lower quality. They also read an
+<code>application/lws+json</code> or <code>application/json</code> answer as the same document, a leniency towards servers
+of earlier drafts. Any other content type, or a body whose type is not a container, is reported as a
 protocol error.</p>
 
 <h2 id="iterate">Iterating every member</h2>
@@ -276,7 +279,7 @@ results use the same <code>ContainerPage</code> shape. The same pagination helpe
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-09; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-30; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

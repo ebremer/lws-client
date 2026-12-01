@@ -92,7 +92,7 @@ ${LANGS.map(([key, name, badge, href, pkg, notes]) => `  <a class="card" href="$
   and optional services such as notifications, access requests and type search.</li>
   <li><strong>Authenticate.</strong> Choose a credential provider: an OpenID Connect ID token, a SAML
   assertion, or a self-signed key. The client exchanges it for short-lived access tokens when it is challenged.</li>
-  <li><strong>Read and write.</strong> Containers list their members as <code>application/lws+json</code>;
+  <li><strong>Read and write.</strong> Containers list their members in JSON-LD in the LWS profile;
   data resources are plain HTTP resources with ETags; metadata lives in linksets and changes through JSON Patch.</li>
   <li><strong>React.</strong> Subscribe a webhook inbox to a container and verify each signed notification
   before trusting it.</li>

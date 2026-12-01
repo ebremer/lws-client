@@ -19,7 +19,8 @@ optional service.</p>
   <code>HEAD</code> with 405 or 501.</li>
   <li>It reads <code>Link: &lt;…&gt;; rel="https://www.w3.org/ns/lws#storage"</code>. Every <code>GET</code>/<code>HEAD</code>
   response carries it, and servers should also send it on <code>401</code>.</li>
-  <li>It fetches that URL with <code>Accept: application/lws+cid</code> and validates the document:
+  <li>It fetches that URL with <code>Accept: application/cid</code> (and, at lower qualities, <code>application/lws+cid</code>,
+  the earlier drafts' type, then JSON-LD and JSON) and validates the document:
   <code>type</code> must include <code>Storage</code>.</li>
 </ol>
 ${code("http", `

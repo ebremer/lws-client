@@ -71,7 +71,7 @@ export LWS_TEST_SERVER=http://localhost:8787`)}
 
 <h2 id="spec-tracking">Tracking the specifications</h2>
 <p>The baseline is pinned to a commit of <a href="https://github.com/w3c/lws-protocol">w3c/lws-protocol</a> (currently
-<code>db64f56</code>, 2026-11-09). To move it, diff the spec repository from the pinned commit, list the normative
+<code>81768d3</code>, 2026-11-30). To move it, diff the spec repository from the pinned commit, list the normative
 changes in a pull request, then follow the process above and update the <a href="spec-coverage.html">spec coverage</a> page.</p>
 
 <h2 id="conventions">Conventions</h2>

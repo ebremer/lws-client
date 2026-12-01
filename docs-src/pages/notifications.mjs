@@ -21,7 +21,7 @@ subscribe and when each event is delivered. The service's <code>subscriptionType
 ${tabs(S.subscribe)}
 ${code("http", `
 POST /notifications/ HTTP/1.1
-Content-Type: application/lws+json
+Content-Type: application/ld+json; profile="https://www.w3.org/ns/lws/v1"
 Authorization: Bearer eyJ…
 
 {"@context":["https://www.w3.org/ns/lws/v1"],"type":"WebhookSubscription",

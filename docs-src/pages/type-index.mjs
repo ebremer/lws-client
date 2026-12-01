@@ -36,7 +36,7 @@ ${tabs(S.search)}
 ${code("http", `
 QUERY /types/search HTTP/1.1
 Content-Type: application/lws-query+json
-Accept: application/lws+json
+Accept: application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9
 
 {"type": [["https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person"], "https://www.w3.org/ns/lws#DataResource"]}`, { title: "On the wire" })}
 <p>The first page comes from <code>QUERY</code>. Later pages are opaque links fetched with <code>GET</code>.

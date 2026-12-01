@@ -202,7 +202,7 @@ println(current.type)
 client.unsubscribe(subscription.url)</code></pre>
 </div>
 <pre data-lang="http" data-title="On the wire"><code class="language-http">POST /notifications/ HTTP/1.1
-Content-Type: application/lws+json
+Content-Type: application/ld+json; profile=&quot;https://www.w3.org/ns/lws/v1&quot;
 Authorization: Bearer eyJ…
 
 {&quot;@context&quot;:[&quot;https://www.w3.org/ns/lws/v1&quot;],&quot;type&quot;:&quot;WebhookSubscription&quot;,
@@ -560,7 +560,7 @@ algorithm confusion.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-09; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-30; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

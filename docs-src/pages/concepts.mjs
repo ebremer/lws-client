@@ -8,7 +8,7 @@ const resourceModel = `
   <defs><marker id="rm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0 0L10 5L0 10z"/></marker></defs>
   <rect class="box-accent" x="8" y="62" width="176" height="84" rx="8"/>
   <text class="label" x="22" y="88">Storage description</text>
-  <text class="sublabel" x="22" y="108">application/lws+cid</text>
+  <text class="sublabel" x="22" y="108">application/cid</text>
   <text class="sublabel" x="22" y="126">service, capability</text>
   <rect class="box" x="268" y="76" width="140" height="56" rx="8"/>
   <text class="label" x="282" y="100">Storage root</text>
@@ -77,7 +77,7 @@ Protocol. This page summarises the model the clients implement.</p>
 <p>A <dfn>storage</dfn> is a hierarchy of HTTP resources managed under LWS rules. Every storage is
 identified by a URI. Dereferencing it yields a <dfn>storage description</dfn>: a
 <a href="https://www.w3.org/TR/cid-1.0/">W3C Controlled Identifier</a> document served as
-<code>application/lws+cid</code>. It lists <code>service</code> entries (one of which is always the
+<code>application/cid</code>. It lists <code>service</code> entries (one of which is always the
 <code>StorageRoot</code>), optional <code>capability</code> entries, and keys the storage uses to sign
 webhooks.</p>
 ${code("json", `
@@ -92,7 +92,7 @@ ${code("json", `
     { "type": "TypeIndexService", "serviceEndpoint": "https://storage.example/types/index" },
     { "type": "TypeSearchService", "serviceEndpoint": "https://storage.example/types/search" }
   ]
-}`, { title: "GET https://storage.example/  →  application/lws+cid" })}
+}`, { title: "GET https://storage.example/  →  application/cid" })}
 <p>Clients never guess URLs. Every response to <code>GET</code>/<code>HEAD</code> on a storage resource
 carries <code>Link: &lt;storage&gt;; rel="https://www.w3.org/ns/lws#storage"</code>, so
 <a href="discovery.html">discovery</a> can start from any resource URL.</p>
@@ -101,8 +101,8 @@ carries <code>Link: &lt;storage&gt;; rel="https://www.w3.org/ns/lws#storage"</co
 ${resourceModel}
 <dl class="defs">
   <dt>Container</dt><dd>A resource that enumerates other resources. Its representation
-  (<code>application/lws+json</code>) has <code>id</code>, <code>type: "Container"</code>,
-  <code>totalItems</code> and <code>items</code>. Large listings are paginated with
+  (JSON-LD in the LWS profile) has <code>id</code>, <code>type: "Container"</code>,
+  <code>totalItems</code> and <code>items</code>; a data resource among them lists its <code>representations</code>. Large listings are paginated with
   <code>first</code>/<code>next</code>/<code>prev</code>/<code>last</code> links.</dd>
   <dt>Data resource</dt><dd>Any data-bearing resource: a document, image, JSON object, RDF graph and so on.</dd>
   <dt>Containment</dt><dd>Expressed through metadata, not URL structure: <code>rel="up"</code> links to
@@ -118,7 +118,7 @@ ${table(
   ["Operation", "HTTP", "Success", "Notes"],
   [
     ["Read", "<code>GET</code> / <code>HEAD</code>", "<code>200</code>, <code>206</code>, <code>304</code>", "ETag on every response; range and conditional requests"],
-    ["List", "<code>GET</code> container", "<code>200</code>", "<code>application/lws+json</code>; link-based pagination"],
+    ["List", "<code>GET</code> container", "<code>200</code>", "JSON-LD in the LWS profile; link-based pagination"],
     ["Create", "<code>POST</code> container", "<code>201</code> + <code>Location</code>", "Container via <code>Link: &lt;…lws#Container&gt;; rel=\"type\"</code>; name hint via <code>Slug</code>"],
     ["Replace", "<code>PUT</code>", "<code>200</code> / <code>204</code>", "<code>If-Match</code> to avoid lost updates (<code>412</code>)"],
     ["Patch", "<code>PATCH</code>", "<code>200</code> / <code>204</code>", "JSON Patch (<code>application/json-patch+json</code>) is the baseline format"],
@@ -132,9 +132,9 @@ ${callout("tip", "Baseline patch format", " The 2026-10-05 editor's draft made J
 ${table(
   ["Media type", "Used for"],
   [
-    ["<code>application/lws+cid</code>", "Storage descriptions"],
-    ["<code>application/lws+json</code>", "Container listings (the one container media type a server must honour), subscriptions, notifications, access requests/grants, type index and search results"],
-    ["RDF media types with <code>profile=\"https://www.w3.org/ns/lws/v1\"</code>", "The <em>LWS profile</em> of a container: JSON-LD, Turtle and the like, RDF isomorphic to the <code>application/lws+json</code> representation, where a server offers them"],
+    ["<code>application/cid</code>", "Storage descriptions (<code>application/lws+cid</code> before 23 November 2026)"],
+    ["<code>application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"</code>", "JSON-LD in the <em>LWS profile</em>: container listings (the one container media type a server must honour), subscriptions, notifications, access requests/grants, type index and search results (<code>application/lws+json</code> before 23 November 2026)"],
+    ["RDF media types with <code>profile=\"https://www.w3.org/ns/lws/v1\"</code>", "The LWS profile of a container in RDF: Turtle and the like, RDF isomorphic to the JSON-LD representation, where a server offers them"],
     ["<code>application/linkset+json</code>", "Linkset (metadata) resources"],
     ["<code>application/json-patch+json</code>", "PATCH bodies"],
     ["<code>application/lws-query+json</code>", "Type search filters sent with the HTTP <code>QUERY</code> method"],

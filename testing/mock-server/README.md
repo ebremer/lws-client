@@ -1,7 +1,7 @@
 # LWS mock server
 
 A zero-dependency, in-memory [Linked Web Storage](https://www.w3.org/TR/lws10-core/) server for
-testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 9 November 2026) plus the
+testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 23 November 2026) plus the
 authentication, webhook notification, access request/grant and type index/search specifications, and
 it is the target of every `lws-client` interop test (see [`conformance/scenario.md`](../../conformance/scenario.md)).
 
@@ -44,7 +44,7 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
 
 | URL | Purpose |
 |---|---|
-| `{base}/` | Storage description (`application/lws+cid`, public). Storage id is `{base}/` |
+| `{base}/` | Storage description (`application/cid`, or `application/lws+cid` when asked for; public). Storage id is `{base}/` |
 | `{base}/root/` | Storage root container |
 | `{base}/root/**.meta` | Linkset (metadata) resource of each storage resource (`/root/notes/.meta`, `/root/notes/a.txt.meta`) |
 | `{base}/notifications/` | `NotificationService` (`WebhookSubscription`) |
@@ -96,9 +96,11 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
   (with `type="application/linkset+json"`), `up`, `type` (`lws:DataResource` plus user types) and
   `https://www.w3.org/ns/lws#storage`. Single byte ranges → `206`/`416`. `If-None-Match` /
   `If-Modified-Since` → `304`.
-* Containers return the LWS container representation as `application/lws+json`, the one media type the
-  drafts require, and, as the same document, as `application/ld+json` (profile echoed) and `application/json`,
-  selected via `Accept` (`Vary: Accept`); anything else → `406`. Item ids are path-absolute references (`/root/notes/a.txt`), as in the spec
+* Containers return the LWS container representation as JSON-LD in the LWS profile,
+  `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` (the profile always named), the one media type the drafts require, and,
+  as the same document, as `application/lws+json` (the earlier drafts' type) and `application/json` for a client
+  that prefers them, selected via `Accept` (`Vary: Accept`); anything else → `406`. A data resource member lists its
+  one representation, `representations: [{"format", "size"}]`. Item ids are path-absolute references (`/root/notes/a.txt`), as in the spec
   examples, so clients must resolve them. Listings with more members than the page size are paginated
   with `?page=N` and `first`/`last`/`next`/`prev` links (relative references).
 * `POST` to a container creates a resource: `Link: <https://www.w3.org/ns/lws#Container>; rel="type"`
@@ -148,7 +150,8 @@ in it (lws10-core "Moving Resources"):
 
 ### Notifications (Webhook suite)
 
-* `POST /notifications/` with `application/lws+json`
+* `POST /notifications/` with `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` (or `application/lws+json`, `application/json`; anything else → `415`
+  with `Accept-Post`)
   `{"type":"WebhookSubscription","topic":[…],"inbox":"…","expires":"…"}` → `200`, `Location` and
   `{"@context", "type", "subscription", "topic", "inbox", "expires"}`. Topics must be existing
   resources of this storage; `expires` defaults to 24 h. `GET /notifications/` lists the caller's
@@ -157,7 +160,7 @@ in it (lws10-core "Moving Resources"):
   see above) and delete (`Delete`, `origin` = former container) is delivered to the inboxes of subscriptions covering the
   resource (container topics are recursive). Several activities produced by one request (e.g. a
   recursive delete) are batched into one envelope with an `activity` array.
-* Deliveries are `POST`s with `Content-Type: application/lws+json`, `Content-Digest: sha-256=…`
+* Deliveries are `POST`s with `Content-Type: application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, `Content-Digest: sha-256=…`
   (RFC 9530) and an RFC 9421 signature over
   `("@method" "@scheme" "@authority" "@path" "content-type" "content-digest")` with `created`,
   `keyid="{base}/#webhook-key"` and `alg="ecdsa-p256-sha256"`. The key is published in the storage
@@ -166,7 +169,7 @@ in it (lws10-core "Moving Resources"):
 
 ### Access requests and grants
 
-`POST` (`application/lws+json`) to `/access/requests/` or `/access/grants/` validates the document
+`POST` (JSON-LD in the LWS profile, or `application/lws+json`) to `/access/requests/` or `/access/grants/` validates the document
 (`@context` includes the LWS context, `type` includes `AccessRequest`/`AccessGrant`, `storage` equals
 `{base}/`, a non-empty `access` array of `AccessPolicy` objects with actions from
 `read`/`modify`/`create`/`delete`, a URI `assignee`, optional `target` and `constraint`s) and returns

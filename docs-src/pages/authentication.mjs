@@ -136,7 +136,7 @@ ${tabs(S["custom-authenticator"])}
   <li><strong>A storage chooses the authorization server.</strong> Self-signed credentials are audience-bound
   to that server, so a malicious storage gains nothing from them. Static OpenID or SAML tokens may not be
   audience-restricted, so restrict them with <code>authorizationServerFilter</code> or obtain audience-restricted tokens.</li>
-  <li><strong>The discovery checks are not optional.</strong> lws10-core requires them before any token request: they
+  <li><strong>The discovery checks are not optional.</strong> The LWS OAuth Profile requires them before any token request: they
   stop a server from collecting a token for a storage that is not its own.</li>
   <li><strong>Server-side applications.</strong> The metadata URL, the storage and the authorization servers are chosen
   by the storage server, and the client fetches them. A server that runs a client on others' behalf should limit what

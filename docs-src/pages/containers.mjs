@@ -5,10 +5,10 @@ import { S } from "../samples.mjs";
 export default {
   path: "containers.html",
   title: "Containers & pagination",
-  description: "Read LWS container listings (application/lws+json), iterate lazily across server-issued pages and work with contained resource metadata.",
+  description: "Read LWS container listings (JSON-LD in the LWS profile), iterate lazily across server-issued pages and work with contained resource metadata.",
   body: `
 <h1>Containers &amp; pagination</h1>
-<p class="lead">A container lists its members in an <code>application/lws+json</code> representation. Large
+<p class="lead">A container lists its members in a JSON-LD representation in the LWS profile. Large
 containers are split into pages linked with <code>first</code>, <code>next</code>, <code>prev</code> and
 <code>last</code>. The clients give you one page at a time, or a lazy sequence over all of them.</p>
 <div id="toc" class="toc"></div>
@@ -22,10 +22,11 @@ ${code("json", `
   "totalItems": 150,
   "items": [
     { "type": "DataResource", "id": "/alice/photos/vacation.jpg",
-      "format": "image/jpeg", "size": 248392, "modified": "2025-11-20T10:30:00Z" },
+      "representations": [{ "format": "image/jpeg", "size": 248392 }],
+      "modified": "2025-11-20T10:30:00Z" },
     { "type": "Container", "id": "albums/" }
   ]
-}`, { title: "GET /alice/photos/  (Accept: application/lws+json)" })}
+}`, { title: 'GET /alice/photos/  (Accept: application/ld+json; profile="https://www.w3.org/ns/lws/v1")' })}
 ${table(
   ["Field", "Model property", "Notes"],
   [
@@ -33,8 +34,9 @@ ${table(
     ["<code>type</code>", "<code>types</code>", "Always a list. <code>Container</code>, <code>lws:Container</code> and the full IRI all match <code>isContainer()</code>"],
     ["<code>totalItems</code>", "<code>totalItems</code>", "All visible members across pages; may be approximate (optional or <code>-1</code> in Go when absent)"],
     ["<code>items</code>", "<code>items</code>", "This page's members as <code>ContainedResource</code>"],
-    ["<code>format</code>", "<code>format</code>", "Media type; required for data resources"],
-    ["<code>size</code> / <code>modified</code>", "<code>size</code> / <code>modified</code>", "Optional. An unparseable date never fails the listing (the raw string is kept)"],
+    ["<code>representations</code>", "<code>representations</code>", "Required for data resources: each with a <code>format</code> (media type) and, usually, a <code>size</code>. One is in the media type the resource was last created or replaced with. An entry without a <code>format</code> is skipped; a member of the earlier drafts, with its own <code>format</code> and <code>size</code>, reads as one representation"],
+    ["(first representation)", "<code>format</code> / <code>size</code>", "The first representation's media type and size, for convenience"],
+    ["<code>modified</code>", "<code>modified</code>", "Optional. An unparseable date never fails the listing (the raw string is kept)"],
   ],
 )}
 ${callout("tip", "Relative identifiers", " Servers may return path-relative ids such as <code>/alice/photos/</code> or <code>albums/</code>. The clients always resolve them against the response URL, so every id you receive is absolute and can be passed straight to <code>read</code>.")}
@@ -43,9 +45,10 @@ ${callout("tip", "Relative identifiers", " Servers may return path-relative ids 
 <p><code>readContainer</code> returns a single page with its pagination links and response metadata. Page URLs are
 opaque: follow them, but never construct them.</p>
 ${tabs(S["read-container"])}
-<p>The clients ask for <code>application/lws+json</code>, the one container media type every server must honour. They
-also read an <code>application/ld+json</code> or <code>application/json</code> answer as the same document, a leniency
-towards servers of earlier drafts. Any other content type, or a body whose type is not a container, is reported as a
+<p>The clients ask for JSON-LD in the LWS profile, <code>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</code>, the one container media type
+every server must honour, then for <code>application/lws+json</code> at a lower quality. They also read an
+<code>application/lws+json</code> or <code>application/json</code> answer as the same document, a leniency towards servers
+of earlier drafts. Any other content type, or a body whose type is not a container, is reported as a
 protocol error.</p>
 
 <h2 id="iterate">Iterating every member</h2>

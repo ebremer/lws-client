@@ -49,7 +49,8 @@ optional service.</p>
   <code>HEAD</code> with 405 or 501.</li>
   <li>It reads <code>Link: &lt;…&gt;; rel="https://www.w3.org/ns/lws#storage"</code>. Every <code>GET</code>/<code>HEAD</code>
   response carries it, and servers should also send it on <code>401</code>.</li>
-  <li>It fetches that URL with <code>Accept: application/lws+cid</code> and validates the document:
+  <li>It fetches that URL with <code>Accept: application/cid</code> (and, at lower qualities, <code>application/lws+cid</code>,
+  the earlier drafts' type, then JSON-LD and JSON) and validates the document:
   <code>type</code> must include <code>Storage</code>.</li>
 </ol>
 <pre data-lang="http"><code class="language-http">HEAD /root/notes/ HTTP/1.1
@@ -267,7 +268,7 @@ for you; see <a href="notifications.html#verify">verifying deliveries</a>.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-09; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-30; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>
