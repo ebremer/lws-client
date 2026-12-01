@@ -64,7 +64,7 @@ public struct ProtectedResourceMetadata: Sendable {
 
     /// Parses a protected resource metadata document.
     /// - Throws: ``LWSError/protocolError(_:)`` when it is not an object, `resource` is not a string, or
-    ///   `authorization_servers` is not a non-empty array of strings (lws10-core makes it REQUIRED).
+    ///   `authorization_servers` is not a non-empty array of strings (the LWS OAuth Profile, `lws10-oauth`, makes it REQUIRED).
     public static func parse(_ json: JSONValue) throws -> ProtectedResourceMetadata {
         let o = try LWSJSON.object(json, "Protected resource metadata")
         guard let resource = o.string("resource") else { throw LWSError.protocolError("Protected resource metadata has no resource") }

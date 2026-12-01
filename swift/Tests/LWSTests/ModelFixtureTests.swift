@@ -42,6 +42,9 @@ import Testing
             #expect(item.isDataResource == x["isDataResource"]!.boolValue)
             #expect(item.format == x["format"]!.stringValue)
             #expect(item.size == x["size"]!.intValue)
+            let representations = x["representations"]!.array
+            #expect(item.representations.map(\.format) == representations.map { $0["format"]!.str }, "\(item.id)")
+            #expect(item.representations.map(\.size) == representations.map { $0["size"]!.intValue }, "\(item.id)")
             #expect(item.types == x["types"]!.strings)
             if let modified = x["modified"]?.stringValue {
                 #expect(item.modified == iso(modified))
@@ -63,9 +66,24 @@ import Testing
         }
     }
 
+    @Test func representationsNeverFailTheListing() throws {
+        func representations(_ item: String) throws -> [String] {
+            try ContainedResource.parse(try JSONValue(parsing: item), base: url("https://s.example/c/")).representations.map(\.description)
+        }
+        #expect(try representations(#"{"id":"a","representations":[1,"text/plain",{"format":5},{"format":"text/plain","size":-1},{"format":"text/csv","size":2.5},{"format":"text/html","size":3}]}"#)
+                == ["text/plain", "text/csv", "text/html (3 bytes)"])
+        // A representations member that is not an object or a list has none, whatever the item's own format says.
+        #expect(try representations(#"{"id":"a","representations":"text/plain","format":"text/plain"}"#).isEmpty)
+        #expect(try representations(#"{"id":"a","format":"text/plain","size":"12"}"#) == ["text/plain"])
+        #expect(try representations(#"{"id":"a","format":7,"size":12}"#).isEmpty)
+        let item = try ContainedResource.parse(try JSONValue(parsing: #"{"id":"a","representations":{"format":"text/plain","size":12,"x":1}}"#), base: url("https://s.example/c/"))
+        #expect(item.format == "text/plain" && item.size == 12 && item.representations[0].raw["x"] == 1)
+    }
+
     @Test func storageDescriptionFixture() throws {
         let f = Fixtures.load("responses/storage-description.json")
-        let s = try StorageDescription.parse(f["body"]!, base: url(f["url"]!.str))
+        let s = try StorageDescription.parse(contentType: f["headers"]!["content-type"]!.str, body: Data(f["body"]!.serialized().utf8),
+                                             url: url(f["url"]!.str))
         let e = f["expected"]!
         #expect(s.id.absoluteString == e["id"]!.str)
         #expect(s.types == e["types"]!.strings)

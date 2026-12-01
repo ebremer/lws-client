@@ -80,13 +80,14 @@ public struct StorageDescription: Sendable, CustomStringConvertible {
         return URLs.resolve(r, against: id)
     }
 
-    /// The `Accept` header of a storage description request (internal).
-    static let accept = MediaType.lwsCID + ", " + MediaType.ldJSON + ";q=0.9, " + MediaType.json + ";q=0.8"
+    /// The `Accept` header of a storage description request (internal): `application/cid`, then
+    /// `application/lws+cid` of the drafts before 23 November 2026.
+    static let accept = MediaType.cid + ", " + MediaType.lwsCID + ";q=0.9, " + MediaType.ldJSON + ";q=0.8, " + MediaType.json + ";q=0.7"
 
-    /// Parses a storage description response retrieved from `url`, whose media type must be `application/lws+cid`
-    /// or JSON (internal).
+    /// Parses a storage description response retrieved from `url`, whose media type must be `application/cid`,
+    /// `application/lws+cid` or JSON (internal).
     static func parse(contentType: String?, body: Data, url: URL) throws -> StorageDescription {
-        if let ct = contentType, !HeaderLists.isJSON(ct), HeaderLists.essence(ct) != MediaType.lwsCID {
+        if let ct = contentType, !HeaderLists.isJSON(ct), HeaderLists.essence(ct) != MediaType.cid, HeaderLists.essence(ct) != MediaType.lwsCID {
             throw LWSError.protocolError("The storage description has the unexpected media type \(ct)")
         }
         return try parse(LWSJSON.parse(body, "Storage description"), base: url)

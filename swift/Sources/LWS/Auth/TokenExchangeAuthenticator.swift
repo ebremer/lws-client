@@ -37,7 +37,8 @@ public struct TokenExchangeOptions: Sendable {
     }
 }
 
-/// The LWS authorization flow (OAuth 2.0 protected resource metadata, RFC 9728, and token exchange, RFC 8693):
+/// The LWS authorization flow of the LWS OAuth Profile (`lws10-oauth`: OAuth 2.0 protected resource metadata, RFC 9728,
+/// and token exchange, RFC 8693):
 ///
 /// 1. a request is answered `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage
 ///    that holds the resource;
@@ -171,7 +172,7 @@ public actor TokenExchangeAuthenticator: Authenticator {
 
     // MARK: - Discovery
 
-    /// The checks of a challenge with `resource_metadata` (lws10-core "Discovery Validation by a Client"), in order,
+    /// The checks of a challenge with `resource_metadata` (LWS OAuth Profile, `lws10-oauth`, "Discovery Validation by a Client"), in order,
     /// and the authorization server it leads to.
     private func discover(_ requestURL: URL, _ metadataText: String, _ headers: HTTPHeaders) async throws -> Target {
         guard let metadataURL = URLs.resolve(metadataText, against: requestURL), URLs.isHTTP(metadataURL) else {

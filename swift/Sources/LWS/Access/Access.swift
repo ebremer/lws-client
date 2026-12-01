@@ -186,7 +186,7 @@ public protocol AccessDocument: Sendable {
 }
 
 extension AccessDocument {
-    /// The `application/lws+json` serialization.
+    /// The serialization in JSON-LD in the LWS profile (``MediaType/lwsJSONLD``).
     public var json: JSONObject {
         var o: JSONObject = ["@context": .array([.string(Vocabulary.context)]), "type": LWSJSON.strings(types)]
         if let inbox { o["inbox"] = .string(inbox.absoluteString) }

@@ -1,9 +1,10 @@
 # LWS Client for Swift
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as of the Working Draft of 9 November 2026 (`w3c/lws-protocol` db64f56): discovery, resources and
-containers, linkset metadata, moving resources between containers, authorization server discovery through OAuth 2.0
-protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect / SAML 2.0 / self-signed
+specifications, as of the drafts of 30 November 2026 (`w3c/lws-protocol` 81768d3: the core Working Draft of
+23 November 2026 and the LWS OAuth Profile): discovery, resources and containers, linkset metadata, moving resources
+between containers, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and
+OAuth 2.0 token exchange (the LWS OAuth Profile, `lws10-oauth`) with the OpenID Connect / SAML 2.0 / self-signed
 (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature verification,
 access requests and grants, and the type index / type search services.
 
@@ -90,6 +91,14 @@ Runnable versions live in [`Examples/`](Examples): `Quickstart`, `SelfSignedAuth
 Constants are grouped in caseless enums: `Vocabulary` (namespaces, contexts, type matching), `LinkRelation`,
 `ResourceType`, `MediaType`, `ServiceType`, `CapabilityType`, `SubscriptionType`, `TokenType`, `AccessAction`, `ConstraintOperand`,
 `ConstraintOperator`, `Prefer`, `ActivityType`. Every returned URL is absolute.
+
+Containers, subscriptions, access requests and grants and the index services' pages are JSON-LD in the LWS profile,
+`application/ld+json; profile="https://www.w3.org/ns/lws/v1"` (`MediaType.lwsJSONLD`), and the storage description
+is `application/cid` (`MediaType.cid`). The client sends request bodies in the profile and asks for it first; it still
+reads `application/lws+json` and `application/lws+cid` (`MediaType.lwsJSON`, `MediaType.lwsCID`, deprecated), the
+media types of the drafts before 23 November 2026. A listed data resource describes its `representations`
+(`Representation`: `format`, `size`); `ContainedResource.format` and `size` are the first one's, and a member of the
+earlier drafts, with a `format` of its own, reads as one representation.
 
 ## Errors
 
@@ -207,7 +216,7 @@ At the repository root (where `Package.swift` is):
 
 ```sh
 swift build                                          # library, tests, examples and the driver adapter
-swift test                                           # 95 tests (Swift Testing); the interop scenario is skipped
+swift test                                           # 96 tests (Swift Testing); the interop scenario is skipped
 LWS_TEST_SERVER=http://localhost:8787 swift test     # also runs ../conformance/scenario.md against the mock server
 ```
 

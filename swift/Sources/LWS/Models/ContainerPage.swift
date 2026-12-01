@@ -69,10 +69,13 @@ public struct ContainedResource: Sendable, CustomStringConvertible {
     public let id: URL
     /// The raw type values, as received.
     public let types: [String]
-    /// The media type (required for data resources).
-    public let format: String?
-    /// The size in bytes.
-    public let size: Int64?
+    /// The representations a data resource describes, in order (a container has none). A member of the drafts before
+    /// 23 November 2026, with a `format` and `size` of its own and no `representations`, has one, of that `format`.
+    public let representations: [Representation]
+    /// The media type: the first representation's.
+    public var format: String? { representations.first?.format }
+    /// The size in bytes: the first representation's.
+    public var size: Int64? { representations.first?.size }
     /// The `modified` value as sent.
     public let modifiedRaw: String?
     /// The JSON object.
@@ -95,9 +98,43 @@ public struct ContainedResource: Sendable, CustomStringConvertible {
         let o = try LWSJSON.object(json, "Contained resource description")
         guard let idText = o.string("id") else { throw LWSError.protocolError("Contained resource description without id") }
         guard let id = URLs.resolve(idText, against: base) else { throw LWSError.protocolError("Invalid contained resource id: \(idText)") }
-        return ContainedResource(id: id, types: o.strings("type"), format: o.string("format"), size: o.integer("size"),
+        return ContainedResource(id: id, types: o.strings("type"), representations: Representation.list(o),
                                  modifiedRaw: o.string("modified"), raw: o)
     }
 
     public var description: String { id.absoluteString }
+}
+
+/// One representation of a data resource in a container listing (lws10-core since 23 November 2026).
+public struct Representation: Sendable, CustomStringConvertible {
+    /// The media type.
+    public let format: String
+    /// The size in bytes, when the listing gives it as a non-negative integer.
+    public let size: Int64?
+    /// The JSON object (for a member of the earlier drafts, the member's own).
+    public let raw: JSONObject
+
+    /// The representations of a contained resource description: its `representations` (a single object counts as a
+    /// list of one; an entry that is not an object or has no string `format` is skipped), or else, for a member of the
+    /// drafts before 23 November 2026, one of its own string `format`.
+    static func list(_ item: JSONObject) -> [Representation] {
+        if let member = item["representations"] {
+            let entries: [JSONValue]
+            switch member {
+            case .array(let a): entries = a
+            case .object: entries = [member]
+            default: entries = []
+            }
+            return entries.compactMap { entry in entry.objectValue.flatMap(parse) }
+        }
+        return parse(item).map { [$0] } ?? []
+    }
+
+    private static func parse(_ o: JSONObject) -> Representation? {
+        guard let format = o.string("format") else { return nil }
+        let size = o.integer("size").flatMap { $0 >= 0 ? $0 : nil }
+        return Representation(format: format, size: size, raw: o)
+    }
+
+    public var description: String { size.map { "\(format) (\($0) bytes)" } ?? format }
 }

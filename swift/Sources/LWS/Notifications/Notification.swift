@@ -20,7 +20,7 @@ public struct WebhookSubscriptionRequest: Sendable, Hashable {
         self.expires = expires
     }
 
-    /// The `application/lws+json` request body.
+    /// The request body, in JSON-LD in the LWS profile (``MediaType/lwsJSONLD``).
     public var json: JSONObject {
         var o: JSONObject = [
             "@context": .array([.string(Vocabulary.context)]),

@@ -3,6 +3,9 @@ import Foundation
 
 extension LWSClient {
     private static let acceptLinkset = MediaType.linksetJSON + ", " + MediaType.json + ";q=0.5"
+    /// The LWS JSON-LD `Accept`: JSON-LD in the LWS profile, then `application/lws+json` of the drafts before
+    /// 23 November 2026 (internal).
+    static let acceptLWSJSONLD = MediaType.lwsJSONLD + ", " + MediaType.lwsJSON + ";q=0.9"
 
     // MARK: - Discovery
 
@@ -21,7 +24,8 @@ extension LWSClient {
         return try await getStorageDescription(storage, options: options)
     }
 
-    /// Retrieves and parses a storage description (`application/lws+cid`).
+    /// Retrieves and parses a storage description (`application/cid`; `application/lws+cid` of the earlier drafts
+    /// is read too).
     /// - Throws: ``LWSError/protocolError(_:)`` when the document is not a storage description.
     public func getStorageDescription(_ storageURL: URL, options: RequestOptions = RequestOptions()) async throws -> StorageDescription {
         let url = try URLs.requireHTTP(storageURL, "storageURL")
@@ -46,11 +50,12 @@ extension LWSClient {
         return try Self.resource(r)
     }
 
-    /// Reads one page of a container listing (`Accept: application/lws+json`); also takes opaque page URLs.
+    /// Reads one page of a container listing (JSON-LD in the LWS profile, the LWS JSON-LD `Accept`); also takes opaque
+    /// page URLs. An `application/lws+json` or `application/json` response is read the same way.
     /// - Throws: ``LWSError/protocolError(_:)`` when the response is not an LWS container representation.
     public func readContainer(_ url: URL, options: RequestOptions = RequestOptions()) async throws -> ContainerPage {
         let u = try URLs.requireHTTP(url, "url")
-        let r = try await call("GET", u, nil, ["Accept": MediaType.lwsJSON], options)
+        let r = try await call("GET", u, nil, ["Accept": Self.acceptLWSJSONLD], options)
         let page = try Self.page(r)
         guard page.isContainer else {
             throw LWSError.protocolError("\(r.url.absoluteString) is not a container (type [\(page.types.joined(separator: ", "))])")
@@ -232,7 +237,7 @@ extension LWSClient {
 
     /// Retrieves a subscription's current state.
     public func getSubscription(_ url: URL, options: RequestOptions = RequestOptions()) async throws -> Subscription {
-        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": MediaType.lwsJSON], options)
+        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": Self.acceptLWSJSONLD], options)
         try r.check()
         return try Subscription.parse(LWSJSON.parse(r.body, "Subscription"), base: r.url, location: r.url)
     }
@@ -288,7 +293,7 @@ extension LWSClient {
 
     /// Reads a type index page (the service endpoint, or an opaque page URL).
     public func readTypeIndex(_ url: URL, options: RequestOptions = RequestOptions()) async throws -> TypeIndexPage {
-        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": MediaType.lwsJSON], options)
+        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": Self.acceptLWSJSONLD], options)
         try r.check()
         try Self.requireLWSJSON(r)
         return try TypeIndexPage.parse(LWSJSON.parse(r.body, "Type index"), metadata: r.metadata)
@@ -305,7 +310,7 @@ extension LWSClient {
     /// first page. The page's ``ContainerPage/id`` is the page URL when the body has no `id`.
     public func searchTypes(_ serviceURL: URL, query: TypeQuery, options: RequestOptions = RequestOptions()) async throws -> ContainerPage {
         let u = try URLs.requireHTTP(serviceURL, "serviceURL")
-        let headers: HTTPHeaders = ["Content-Type": MediaType.lwsQueryJSON, "Accept": MediaType.lwsJSON]
+        let headers: HTTPHeaders = ["Content-Type": MediaType.lwsQueryJSON, "Accept": Self.acceptLWSJSONLD]
         return try Self.page(try await call("QUERY", u, query.data, headers, options))
     }
 
@@ -317,7 +322,7 @@ extension LWSClient {
     }
 
     private func readSearchPage(_ url: URL, _ options: RequestOptions) async throws -> ContainerPage {
-        try Self.page(try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": MediaType.lwsJSON], options))
+        try Self.page(try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": Self.acceptLWSJSONLD], options))
     }
 
     /// The query formats a search service accepts (`OPTIONS`, `Accept-Query`).
@@ -350,7 +355,8 @@ extension LWSClient {
         return try await send(Call(method: method, url: url, body: body, headers: h, timeout: options.timeout))
     }
 
-    private static let jsonHeaders: HTTPHeaders = ["Content-Type": MediaType.lwsJSON, "Accept": MediaType.lwsJSON]
+    /// A request body in JSON-LD in the LWS profile (no fallback on `415`).
+    private static let jsonHeaders: HTTPHeaders = ["Content-Type": MediaType.lwsJSONLD, "Accept": acceptLWSJSONLD]
 
     private static func resource(_ r: Answer) throws -> Resource {
         if r.status == 304 { return Resource(metadata: r.metadata, body: Data(), notModified: true) }
@@ -364,10 +370,11 @@ extension LWSClient {
         return try ContainerPage.parse(LWSJSON.parse(r.body, "Container representation"), metadata: r.metadata)
     }
 
+    /// JSON-LD in the LWS profile, `application/lws+json` (the earlier drafts) or `application/json`, parameters ignored.
     private static func requireLWSJSON(_ r: Answer) throws {
         guard let essence = HeaderLists.essence(r.headers.first("content-type")) else { return }
-        guard essence == MediaType.lwsJSON || essence == MediaType.ldJSON || essence == MediaType.json else {
-            throw LWSError.protocolError("Unexpected media type \(essence) for an LWS JSON representation at \(r.url.absoluteString)")
+        guard essence == MediaType.ldJSON || essence == MediaType.lwsJSON || essence == MediaType.json else {
+            throw LWSError.protocolError("Unexpected media type \(essence) for JSON-LD in the LWS profile at \(r.url.absoluteString)")
         }
     }
 
@@ -386,7 +393,7 @@ extension LWSClient {
     }
 
     private func getJSON(_ url: URL, _ options: RequestOptions) async throws -> JSONValue {
-        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": MediaType.lwsJSON], options)
+        let r = try await call("GET", try URLs.requireHTTP(url, "url"), nil, ["Accept": Self.acceptLWSJSONLD], options)
         try r.check()
         return try LWSJSON.parse(r.body, "Response of \(r.url.absoluteString)")
     }

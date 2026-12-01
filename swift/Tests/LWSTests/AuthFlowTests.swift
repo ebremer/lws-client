@@ -55,7 +55,7 @@ import Testing
             let token = state.mint()
             return Respond.json(200, #"{"access_token":"\#(token)","token_type":"Bearer","expires_in":\#(state.expiresIn)}"#)
         }
-        server.on("GET", Self.storage) { _ in Respond.json(200, Self.descriptionJSON(Self.storage, Self.root), contentType: MediaType.lwsCID) }
+        server.on("GET", Self.storage) { _ in Respond.json(200, Self.descriptionJSON(Self.storage, Self.root), contentType: MediaType.cid) }
         protect("GET", Self.root + "a") { Respond.text(200, "a") }
         protect("GET", Self.root + "b") { Respond.text(200, "b") }
         protect("POST", Self.root) { Respond.status(201, ("Location", "/root/new")) }
@@ -147,7 +147,7 @@ import Testing
         #expect(discovery.allSatisfy { $0.header("Authorization") == nil })
         #expect(discovery.allSatisfy { $0.header("User-Agent") == LWSClient.defaultUserAgent })
         #expect(server.requests("GET", prm).first?.header("Accept") == "application/json")
-        #expect(server.requests("GET", Self.storage).first?.header("Accept") == "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8")
+        #expect(server.requests("GET", Self.storage).first?.header("Accept") == "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7")
         let exchange = try #require(server.requests("POST", Self.tokenEndpoint).first)
         #expect(exchange.header("Content-Type") == "application/x-www-form-urlencoded")
         let f = form(exchange)
@@ -194,7 +194,7 @@ import Testing
         // A storage at /alice whose root is /alice/: the token goes to both, and to nothing beside them.
         let alice = Self.base + "/alice"
         let state = state
-        server.on("GET", alice) { _ in Respond.json(200, Self.descriptionJSON(alice, alice + "/"), contentType: MediaType.lwsCID) }
+        server.on("GET", alice) { _ in Respond.json(200, Self.descriptionJSON(alice, alice + "/"), contentType: MediaType.cid) }
         server.on("GET", alice + "/notes/a") { r in Self.authorized(r, state) ? Respond.text(200, "a") : Self.challenge(alice + "/notes/a", storage: alice) }
         publishMetadata(alice + "/notes/a")
         let client = client(authenticator())
@@ -211,7 +211,7 @@ import Testing
         // A storage at /alice (root /alice/) whose 401s also come from service endpoints beside it.
         let alice = Self.base + "/alice"
         let state = state
-        server.on("GET", alice) { _ in Respond.json(200, Self.descriptionJSON(alice, alice + "/"), contentType: MediaType.lwsCID) }
+        server.on("GET", alice) { _ in Respond.json(200, Self.descriptionJSON(alice, alice + "/"), contentType: MediaType.cid) }
         for path in ["/services/inbox", "/services/other"] {
             let u = Self.base + path
             server.on("GET", u) { r in Self.authorized(r, state) ? Respond.text(200, path) : Self.challenge(u, storage: alice) }
@@ -394,7 +394,7 @@ import Testing
         let storageLink = ("Link", #"<\#(Self.storage)>; rel="\#(LinkRelation.storage)""#)
         let elsewhere = "https://evil.example" + Vocabulary.wellKnownOAuthProtectedResource + "/root/decoy"
         server.on("GET", Self.base + "/vault/") { _ in
-            Respond.json(200, Self.descriptionJSON(Self.base + "/vault/", "https://evil.example/vault/"), contentType: MediaType.lwsCID)
+            Respond.json(200, Self.descriptionJSON(Self.base + "/vault/", "https://evil.example/vault/"), contentType: MediaType.cid)
         }
         let decoys: [(challenge: HTTPResponse, metadata: String)] = [
             (Respond.status(401, ("WWW-Authenticate", #"Bearer resource_metadata="\#(elsewhere)""#), storageLink), Self.resourceMetadataJSON(decoy)),
@@ -456,7 +456,7 @@ import Testing
         let state = state
         server.on("GET", x) { r in Self.authorized(r, state) ? Respond.text(200, "x") : Self.challenge(x, storage: local + "/") }
         publishMetadata(x, [local])
-        server.on("GET", local + "/") { _ in Respond.json(200, Self.descriptionJSON(local + "/", local + "/root/"), contentType: MediaType.lwsCID) }
+        server.on("GET", local + "/") { _ in Respond.json(200, Self.descriptionJSON(local + "/", local + "/root/"), contentType: MediaType.cid) }
         server.on("GET", local + "/.well-known/lws-configuration") { _ in Respond.json(200, Self.metadataJSON(local, local + "/oauth/token")) }
         server.on("POST", local + "/oauth/token") { _ in Respond.json(200, #"{"access_token":"at-local","token_type":"Bearer"}"#) }
         state.allow("at-local")
@@ -479,7 +479,7 @@ import Testing
         let description = await error { try await client.read(url(a)) }
         #expect(kind(description) == "authentication")
         #expect((description as? LWSError)?.status == 301)
-        server.on("GET", Self.storage) { _ in Respond.json(200, Self.descriptionJSON(Self.storage, Self.root), contentType: MediaType.lwsCID) }
+        server.on("GET", Self.storage) { _ in Respond.json(200, Self.descriptionJSON(Self.storage, Self.root), contentType: MediaType.cid) }
 
         server.on("GET", Self.metadata) { _ in Respond.status(307, ("Location", "https://attacker.example/.well-known/lws-configuration")) }
         let md = await error { try await client.read(url(a)) }
@@ -507,7 +507,7 @@ import Testing
         #expect(kind(await error { try await self.client(authenticator()).read(url(a)) }) == "authentication")
         publishMetadata(a)
         for (status, body) in [(404, ""), (200, #"{"id":"\#(Self.storage)","type":"Container"}"#), (200, "<html/>")] {
-            server.on("GET", Self.storage) { _ in Respond.json(status, body, contentType: MediaType.lwsCID) }
+            server.on("GET", Self.storage) { _ in Respond.json(status, body, contentType: MediaType.cid) }
             let e = await error { try await self.client(authenticator()).read(url(a)) }
             #expect(kind(e) == "authentication", "\(status) \(body)")
         }

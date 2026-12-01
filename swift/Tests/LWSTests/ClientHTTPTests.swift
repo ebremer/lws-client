@@ -17,6 +17,10 @@ import Testing
     private var base: String { Self.base }
     private var root: String { Self.root }
 
+    /// JSON-LD in the LWS profile, and the LWS JSON-LD `Accept`.
+    private static let lwsJSONLD = #"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#
+    private static let acceptLWS = #"application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9"#
+
     private static var storageDescriptionJSON: String {
         Fixtures.load("responses/storage-description.json")["body"]!.serialized()
     }
@@ -55,14 +59,17 @@ import Testing
 
     @Test func discoverStorageFollowsTheStorageLink() async throws {
         server.on("HEAD", root) { _ in Respond.status(200, ("Link", "</>; rel=\"https://www.w3.org/ns/lws#storage\"")) }
-        server.on("GET", base + "/") { _ in Respond.json(200, Self.storageDescriptionJSON, contentType: "application/lws+cid") }
+        server.on("GET", base + "/") { _ in Respond.json(200, Self.storageDescriptionJSON, contentType: "application/cid") }
         let s = try await client.discoverStorage(url(root))
         #expect(s.id.absoluteString == base + "/")
         #expect(try s.storageRoot().absoluteString == root)
         let get = server.requests("GET", base + "/")
         #expect(get.count == 1)
-        #expect(get.first?.header("Accept") == "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8")
+        #expect(get.first?.header("Accept") == "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7")
         #expect(get.first?.header("User-Agent") == LWSClient.defaultUserAgent)
+        // The media type of the drafts before 23 November 2026 is still read.
+        server.on("GET", base + "/") { _ in Respond.json(200, Self.storageDescriptionJSON, contentType: "application/lws+cid") }
+        #expect(try await client.getStorageDescription(url(base + "/")).id.absoluteString == base + "/")
     }
 
     @Test func discoverStorageFallsBackToGetAndAcceptsAnAnonymous401() async throws {
@@ -163,13 +170,17 @@ import Testing
     }
 
     @Test func readContainerChecksTheRepresentation() async throws {
-        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "/root/a", "b"), contentType: "application/lws+json", ("ETag", "\"c1\"")) }
+        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "/root/a", "b"), contentType: Self.lwsJSONLD, ("ETag", "\"c1\"")) }
         let page = try await client.readContainer(url(root))
         #expect(page.id.absoluteString == root)
         #expect(page.items.map(\.id.absoluteString) == [root + "a", root + "b"])
+        #expect(page.items.map(\.format) == ["text/plain", "text/plain"])
         #expect(page.totalItems == 7)
         #expect(page.etag == "\"c1\"")
-        #expect(server.requests.first?.header("Accept") == "application/lws+json")
+        #expect(server.requests.first?.header("Accept") == Self.acceptLWS)
+        // application/lws+json, the media type of the drafts before 23 November 2026, is still read.
+        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "c"), contentType: "application/lws+json") }
+        #expect(try await client.readContainer(url(root)).items.map(\.id.absoluteString) == [root + "c"])
 
         server.on("GET", root) { _ in Respond.text(200, "<html/>", contentType: "text/html") }
         #expect(kind(await error { try await client.readContainer(url(root)) }) == "protocolError")
@@ -183,9 +194,9 @@ import Testing
     }
 
     @Test func listContainerFollowsThreePagesLazily() async throws {
-        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "a", "b"), contentType: "application/lws+json", ("Link", "</root/?page=2>; rel=\"next\"")) }
-        server.on("GET", root + "?page=2") { _ in Respond.json(200, Self.page("/root/", "c", "d"), contentType: "application/lws+json", ("Link", "<?page=3>; rel=\"next\"")) }
-        server.on("GET", root + "?page=3") { _ in Respond.json(200, Self.page("/root/", "e"), contentType: "application/lws+json", ("Link", "</root/>; rel=\"first\"")) }
+        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "a", "b"), contentType: Self.lwsJSONLD, ("Link", "</root/?page=2>; rel=\"next\"")) }
+        server.on("GET", root + "?page=2") { _ in Respond.json(200, Self.page("/root/", "c", "d"), contentType: Self.lwsJSONLD, ("Link", "<?page=3>; rel=\"next\"")) }
+        server.on("GET", root + "?page=3") { _ in Respond.json(200, Self.page("/root/", "e"), contentType: Self.lwsJSONLD, ("Link", "</root/>; rel=\"first\"")) }
         let all = client.listContainer(url(root))
         #expect(server.requests.isEmpty)
         var ids: [String] = []
@@ -202,8 +213,8 @@ import Testing
     }
 
     @Test func listContainerStopsOnALoop() async throws {
-        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "a"), contentType: "application/lws+json", ("Link", "</root/?page=2>; rel=\"next\"")) }
-        server.on("GET", root + "?page=2") { _ in Respond.json(200, Self.page("/root/", "b"), contentType: "application/lws+json", ("Link", "</root/>; rel=\"next\"")) }
+        server.on("GET", root) { _ in Respond.json(200, Self.page("/root/", "a"), contentType: Self.lwsJSONLD, ("Link", "</root/?page=2>; rel=\"next\"")) }
+        server.on("GET", root + "?page=2") { _ in Respond.json(200, Self.page("/root/", "b"), contentType: Self.lwsJSONLD, ("Link", "</root/>; rel=\"next\"")) }
         #expect(try await client.listContainer(url(root)).collect().count == 2)
     }
 
@@ -418,7 +429,8 @@ import Testing
         let fixture = Fixtures.load("responses/subscription.json")
         let response = fixture["response"]!
         server.on("POST", service) { _ in
-            Respond.json(200, response["body"]!.serialized(), contentType: "application/lws+json", ("Location", response["headers"]!["location"]!.str))
+            Respond.json(200, response["body"]!.serialized(), contentType: response["headers"]!["content-type"]!.str,
+                         ("Location", response["headers"]!["location"]!.str))
         }
         let input = fixture["input"]!
         let expires = ISO8601DateFormatter().date(from: input["expires"]!.str)!
@@ -427,7 +439,8 @@ import Testing
         #expect(s.url.absoluteString == "https://notification.example/subscriptions/9e8d7c6b5a4f")
         #expect(s.type == "WebhookSubscription")
         let post = try #require(server.requests.first)
-        #expect(post.header("Content-Type") == "application/lws+json")
+        #expect(post.header("Content-Type") == #"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#)
+        #expect(post.header("Accept") == Self.acceptLWS)
         #expect(try JSONValue(parsing: post.text) == fixture["expectedRequestBody"]!)
 
         // A response without a body falls back to Location.
@@ -442,12 +455,13 @@ import Testing
             base: nil)
         #expect(kind(await error { try await client.subscribe(sd.notificationService!, request: request) }) == "protocolError")
 
-        server.on("GET", service) { _ in Respond.json(200, Self.page("/notifications/", "s/1", "s/2"), contentType: "application/lws+json") }
+        server.on("GET", service) { _ in Respond.json(200, Self.page("/notifications/", "s/1", "s/2"), contentType: Self.lwsJSONLD) }
         #expect(try await client.listSubscriptions(url(service)).collect().map(\.id.absoluteString) == [service + "s/1", service + "s/2"])
         server.on("GET", service + "s/2") { _ in
-            Respond.json(200, #"{"type":"WebhookSubscription","expires":"2026-11-01T00:00:00Z"}"#, contentType: "application/lws+json")
+            Respond.json(200, #"{"type":"WebhookSubscription","expires":"2026-11-01T00:00:00Z"}"#, contentType: Self.lwsJSONLD)
         }
         let got = try await client.getSubscription(url(service + "s/2"))
+        #expect(server.requests.last?.header("Accept") == Self.acceptLWS)
         #expect(got.url.absoluteString == service + "s/2")
         #expect(got.expiresRaw == "2026-11-01T00:00:00Z")
         server.on("DELETE", service + "s/2") { _ in Respond.status(204) }
@@ -462,26 +476,28 @@ import Testing
         let requests = base + "/access/requests/"
         let grants = base + "/access/grants/"
         server.on("POST", requests) { _ in Respond.status(201, ("Location", "r1")) }
-        server.on("GET", requests + "r1") { _ in Respond.json(200, fixture["request"]!.serialized(), contentType: "application/lws+json") }
-        server.on("GET", requests) { _ in Respond.json(200, Self.page("/access/requests/", "r1"), contentType: "application/lws+json") }
+        server.on("GET", requests + "r1") { _ in Respond.json(200, fixture["request"]!.serialized(), contentType: Self.lwsJSONLD) }
+        server.on("GET", requests) { _ in Respond.json(200, Self.page("/access/requests/", "r1"), contentType: Self.lwsJSONLD) }
         server.on("DELETE", requests + "r1") { _ in Respond.status(204) }
         server.on("POST", grants) { _ in Respond.status(201, ("Location", grants + "g1")) }
-        server.on("GET", grants + "g1") { _ in Respond.json(200, fixture["grant"]!.serialized(), contentType: "application/lws+json") }
-        server.on("GET", grants) { _ in Respond.json(200, Self.page("/access/grants/", "g1"), contentType: "application/lws+json") }
+        server.on("GET", grants + "g1") { _ in Respond.json(200, fixture["grant"]!.serialized(), contentType: Self.lwsJSONLD) }
+        server.on("GET", grants) { _ in Respond.json(200, Self.page("/access/grants/", "g1"), contentType: Self.lwsJSONLD) }
         server.on("DELETE", grants + "g1") { _ in Respond.status(204) }
 
         let request = try AccessRequest.parse(fixture["request"]!)
         let r1 = try await client.requestAccess(url(requests), request: request)
         #expect(r1.absoluteString == requests + "r1")
         let post = try #require(server.requests.last)
-        #expect(post.header("Content-Type") == "application/lws+json")
+        #expect(post.header("Content-Type") == #"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#)
         #expect(try JSONValue(parsing: post.text) == fixture["request"]!)
         let got = try await client.getAccessRequest(r1)
+        #expect(server.requests.last?.header("Accept") == Self.acceptLWS)
         #expect(got.access[0].assignee == request.access[0].assignee)
         #expect(try await client.listAccessRequests(url(requests)).collect().map(\.id.absoluteString) == [requests + "r1"])
 
         let g1 = try await client.grantAccess(url(grants), grant: .approving(got))
         #expect(g1.absoluteString == grants + "g1")
+        #expect(server.requests.last?.header("Content-Type") == Self.lwsJSONLD)
         #expect(try JSONValue(parsing: server.requests.last!.text)["type"]?[0] == "AccessGrant")
         let grant = try await client.getAccessGrant(g1)
         #expect(grant.access[0].actions == ["read"])
@@ -490,7 +506,7 @@ import Testing
         try await client.cancelAccessRequest(r1)
         #expect(server.requests.suffix(2).map(\.method) == ["DELETE", "DELETE"])
 
-        server.on("GET", grants + "g1") { _ in Respond.json(200, #"{"type":"Other"}"#, contentType: "application/lws+json") }
+        server.on("GET", grants + "g1") { _ in Respond.json(200, #"{"type":"Other"}"#, contentType: Self.lwsJSONLD) }
         #expect(kind(await error { try await client.getAccessGrant(g1) }) == "protocolError")
     }
 
@@ -499,33 +515,33 @@ import Testing
     @Test func typeIndexPages() async throws {
         let index = base + "/types/index"
         server.on("GET", index) { _ in
-            Respond.json(200, #"{"type":"TypeIndex","totalItems":3,"items":[{"id":"https://schema.org/Person"}]}"#, contentType: "application/lws+json",
+            Respond.json(200, #"{"type":"TypeIndex","totalItems":3,"items":[{"id":"https://schema.org/Person"}]}"#, contentType: Self.lwsJSONLD,
                          ("Link", "<?page=2>; rel=\"next\""))
         }
         server.on("GET", index + "?page=2") { _ in
             Respond.json(200, #"{"type":"TypeIndex","items":["https://schema.org/Event"]}"#, contentType: "application/lws+json", ("Link", "<?page=3>; rel=\"next\""))
         }
         server.on("GET", index + "?page=3") { _ in
-            Respond.json(200, #"{"type":"TypeIndex","items":[{"id":"https://schema.org/Note"}]}"#, contentType: "application/lws+json")
+            Respond.json(200, #"{"type":"TypeIndex","items":[{"id":"https://schema.org/Note"}]}"#, contentType: "application/json")
         }
         let first = try await client.readTypeIndex(url(index))
         #expect(first.totalItems == 3)
         #expect(first.next?.absoluteString == index + "?page=2")
         #expect(try await client.listTypes(url(index)).collect() == ["https://schema.org/Person", "https://schema.org/Event", "https://schema.org/Note"])
-        #expect(server.requests.allSatisfy { $0.header("Accept") == "application/lws+json" })
+        #expect(server.requests.allSatisfy { $0.header("Accept") == Self.acceptLWS })
     }
 
     @Test func searchUsesQueryThenGetsTheNextPages() async throws {
         let search = base + "/types/search"
         server.on("QUERY", search) { _ in
             Respond.json(200, #"{"type":"ContainerPage","totalItems":3,"items":[{"id":"/data/1","type":["DataResource","https://schema.org/Person"]}]}"#,
-                         contentType: "application/lws+json", ("Link", "</types/search?cursor=b>; rel=\"next\""))
+                         contentType: Self.lwsJSONLD, ("Link", "</types/search?cursor=b>; rel=\"next\""))
         }
         server.on("GET", search + "?cursor=b") { _ in
-            Respond.json(200, #"{"type":"ContainerPage","items":[{"id":"/data/2"}]}"#, contentType: "application/lws+json",
+            Respond.json(200, #"{"type":"ContainerPage","items":[{"id":"/data/2"}]}"#, contentType: Self.lwsJSONLD,
                          ("Link", "</types/search?cursor=c>; rel=\"next\""))
         }
-        server.on("GET", search + "?cursor=c") { _ in Respond.json(200, #"{"type":"ContainerPage","items":[{"id":"/data/3"}]}"#, contentType: "application/lws+json") }
+        server.on("GET", search + "?cursor=c") { _ in Respond.json(200, #"{"type":"ContainerPage","items":[{"id":"/data/3"}]}"#, contentType: Self.lwsJSONLD) }
         server.on("OPTIONS", search) { _ in Respond.status(204, ("Allow", "OPTIONS, QUERY"), ("Accept-Query", "application/lws-query+json, \"application/jsonpath\"")) }
 
         let query = try TypeQuery().allOf("https://schema.org/Person")
@@ -535,12 +551,13 @@ import Testing
         let q = try #require(server.requests.first)
         #expect(q.method == "QUERY")
         #expect(q.header("Content-Type") == "application/lws-query+json")
-        #expect(q.header("Accept") == "application/lws+json")
+        #expect(q.header("Accept") == Self.acceptLWS)
         #expect(q.text == #"{"type":["https://schema.org/Person"]}"#)
 
         let all = try await client.searchAll(url(search), query: query).collect().map(\.id.absoluteString)
         #expect(all == [base + "/data/1", base + "/data/2", base + "/data/3"])
         #expect(server.requests.map(\.method) == ["QUERY", "QUERY", "GET", "GET"])
+        #expect(server.requests.allSatisfy { $0.method == "OPTIONS" || $0.header("Accept") == Self.acceptLWS })
 
         #expect(try await client.acceptedQueryFormats(url(search)) == ["application/lws-query+json", "application/jsonpath"])
     }
@@ -632,7 +649,7 @@ import Testing
 
         // 303 turns a QUERY into a GET of the result; 307 keeps a POST and its body; 302 does not redirect a POST.
         server.on("QUERY", base + "/q") { _ in Respond.status(303, ("Location", "/q/result")) }
-        server.on("GET", base + "/q/result") { _ in Respond.json(200, #"{"type":"ContainerPage","items":[]}"#, contentType: "application/lws+json") }
+        server.on("GET", base + "/q/result") { _ in Respond.json(200, #"{"type":"ContainerPage","items":[]}"#, contentType: Self.lwsJSONLD) }
         #expect(try await client.searchTypes(url(base + "/q"), query: .empty).items.isEmpty)
         let result = try #require(server.requests("GET", base + "/q/result").first)
         #expect(result.header("Content-Type") == nil)

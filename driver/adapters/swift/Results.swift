@@ -61,6 +61,13 @@ enum Results {
         var o: JSONObject = ["id": .string(i.id.absoluteString), "types": strings(i.types)]
         put(&o, "format", i.format)
         put(&o, "size", i.size)
+        if !i.representations.isEmpty {
+            o["representations"] = .array(i.representations.map { r in
+                var e: JSONObject = ["format": .string(r.format)]
+                put(&e, "size", r.size)
+                return .object(e)
+            })
+        }
         put(&o, "modified", i.modifiedRaw)
         return .object(o)
     }

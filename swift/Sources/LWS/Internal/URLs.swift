@@ -124,7 +124,7 @@ enum URLs {
         return c.string ?? withoutFragment(url.absoluteString)
     }
 
-    /// Whether a protected resource metadata `resource` names the requested URL itself (lws10-core "Discovery
+    /// Whether a protected resource metadata `resource` names the requested URL itself (LWS OAuth Profile, "Discovery
     /// Validation by a Client"): identical once scheme and host are lower-cased and a default port is dropped, with no
     /// other leniency (trailing slash, case of the path, percent-encoding).
     static func isSameResource(_ resource: String, _ requested: URL) -> Bool {

@@ -9,8 +9,9 @@ public enum Vocabulary {
     public static let namespace = "https://www.w3.org/ns/lws#"
     /// The LWS JSON-LD context.
     public static let context = "https://www.w3.org/ns/lws/v1"
-    /// The LWS profile: the `profile` parameter of an RDF media type whose representation is RDF isomorphic to the
-    /// `application/lws+json` one (`text/turtle; profile="https://www.w3.org/ns/lws/v1"`).
+    /// The LWS profile: the `profile` parameter of JSON-LD in the LWS profile (``MediaType/lwsJSONLD``), and of an RDF
+    /// media type whose representation is RDF isomorphic to the JSON-LD one
+    /// (`text/turtle; profile="https://www.w3.org/ns/lws/v1"`).
     public static let profile = "https://www.w3.org/ns/lws/v1"
     /// The W3C Controlled Identifiers JSON-LD context.
     public static let cidContext = "https://www.w3.org/ns/cid/v1"
@@ -94,9 +95,18 @@ public enum ResourceType {
 
 /// Media types used by LWS.
 public enum MediaType {
-    /// `application/lws+json`.
+    /// JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`: containers,
+    /// subscriptions, webhook deliveries, access requests and grants, index pages (lws10-core since 23 November 2026).
+    public static let lwsJSONLD = #"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#
+    /// `application/cid`, CID 1.0's media type (storage descriptions).
+    public static let cid = "application/cid"
+    /// `application/lws+json`, the media type of the drafts before 23 November 2026 (now ``lwsJSONLD``).
+    ///
+    /// Deprecated: the client still reads it and asks for it after JSON-LD in the LWS profile, at a lower quality.
     public static let lwsJSON = "application/lws+json"
-    /// `application/lws+cid` (storage descriptions).
+    /// `application/lws+cid`, the storage description's media type in the drafts before 23 November 2026 (now ``cid``).
+    ///
+    /// Deprecated: the client still reads it and asks for it after `application/cid`, at a lower quality.
     public static let lwsCID = "application/lws+cid"
     /// `application/linkset+json` (RFC 9264).
     public static let linksetJSON = "application/linkset+json"
