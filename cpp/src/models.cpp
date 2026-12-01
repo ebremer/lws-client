@@ -160,7 +160,8 @@ ContainedResource ContainedResource::from_json(const nlohmann::json& json, std::
     r.raw = json;
     if (auto id = string_member(json, "id")) r.id = resolve_url(base, *id);
     if (json.is_object() && json.contains("type")) r.types = json_types(json["type"]);
-    if (const auto it = json.is_object() ? json.find("representations") : json.end(); it != json.end()) {
+    // A null representations member counts as absent (JSON-LD drops null values).
+    if (const auto it = json.is_object() ? json.find("representations") : json.end(); it != json.end() && !it->is_null()) {
         if (it->is_array()) {
             for (const auto& entry : *it)
                 if (auto rep = representation_of(entry)) r.representations.push_back(std::move(*rep));

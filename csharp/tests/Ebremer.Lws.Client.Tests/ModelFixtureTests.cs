@@ -71,7 +71,8 @@ public sealed class ModelFixtureTests
             + "{\"id\":\"a\",\"representations\":[\"text/plain\",null,{\"format\":7},{\"format\":\"text/plain\",\"size\":-1},{\"format\":\"text/html\",\"size\":1.5}]},"
             + "{\"id\":\"b\",\"representations\":\"text/plain\",\"format\":\"text/plain\",\"size\":3},"
             + "{\"id\":\"c\",\"format\":\"text/plain\",\"size\":\"3\"},"
-            + "{\"id\":\"d\",\"representations\":[]}]}"), metadata);
+            + "{\"id\":\"d\",\"representations\":[]},"
+            + "{\"id\":\"e\",\"representations\":null,\"format\":\"text/plain\",\"size\":12}]}"), metadata);
         ContainedResource a = page.Items[0];
         Assert.Equal([("text/plain", (long?)null), ("text/html", null)], a.Representations.Select(r => (r.Format, r.Size)));
         Assert.Equal("text/plain", a.Format);
@@ -82,6 +83,8 @@ public sealed class ModelFixtureTests
         Assert.Equal([("text/plain", (long?)null)], page.Items[2].Representations.Select(r => (r.Format, r.Size)));
         Assert.Empty(page.Items[3].Representations);
         Assert.Null(page.Items[3].Size);
+        // A null representations member counts as absent: the item's own format and size are read.
+        Assert.Equal([("text/plain", (long?)12)], page.Items[4].Representations.Select(r => (r.Format, r.Size)));
     }
 
     [Fact]

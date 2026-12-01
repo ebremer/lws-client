@@ -315,7 +315,8 @@ If the response's rel=type links / body `type` show it is not a `Container`, →
 `size?` (the first representation's), `modified?` (date-time; keep raw string too; an unparseable date
 MUST NOT fail the listing), `isContainer()`, `isDataResource()`, `hasType(t)`, raw JSON.
 `Representation { format (media type), size? (bytes), raw }`, one per member of the item's
-`representations` (MUST for a data resource since #277), in order: a single object counts as a list of one,
+`representations` (MUST for a data resource since #277), in order: a `null` member counts as absent (JSON-LD
+drops null values), a single object counts as a list of one,
 and an entry that is not an object or has no string `format` is skipped (like a date, it MUST NOT fail the
 listing); `size` is absent unless it is a non-negative integer. An item with no `representations` but a
 string `format` of its own (the drafts before 23 November 2026) has one representation, of that `format`

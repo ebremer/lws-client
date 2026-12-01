@@ -75,6 +75,7 @@ import Testing
         // A representations member that is not an object or a list has none, whatever the item's own format says.
         #expect(try representations(#"{"id":"a","representations":"text/plain","format":"text/plain"}"#).isEmpty)
         #expect(try representations(#"{"id":"a","format":"text/plain","size":"12"}"#) == ["text/plain"])
+        #expect(try representations(#"{"id":"a","representations":null,"format":"text/plain","size":12}"#) == ["text/plain (12 bytes)"])
         #expect(try representations(#"{"id":"a","format":7,"size":12}"#).isEmpty)
         let item = try ContainedResource.parse(try JSONValue(parsing: #"{"id":"a","representations":{"format":"text/plain","size":12,"x":1}}"#), base: url("https://s.example/c/"))
         #expect(item.format == "text/plain" && item.size == 12 && item.representations[0].raw["x"] == 1)

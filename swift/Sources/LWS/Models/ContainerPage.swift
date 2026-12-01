@@ -118,7 +118,8 @@ public struct Representation: Sendable, CustomStringConvertible {
     /// list of one; an entry that is not an object or has no string `format` is skipped), or else, for a member of the
     /// drafts before 23 November 2026, one of its own string `format`.
     static func list(_ item: JSONObject) -> [Representation] {
-        if let member = item["representations"] {
+        // A null representations member counts as absent (JSON-LD drops null values).
+        if let member = item["representations"], member != .null {
             let entries: [JSONValue]
             switch member {
             case .array(let a): entries = a

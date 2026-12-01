@@ -191,7 +191,8 @@ public sealed class Representation
     /// <returns>The representations, in order.</returns>
     public static IReadOnlyList<Representation> ParseAll(JsonElement item)
     {
-        if (LwsJson.Get(item, "representations") is { } value)
+        // A null representations member counts as absent (JSON-LD drops null values).
+        if (LwsJson.Get(item, "representations") is { ValueKind: not JsonValueKind.Null } value)
         {
             var list = new List<Representation>();
             IEnumerable<JsonElement> entries = value.ValueKind switch

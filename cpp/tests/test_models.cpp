@@ -159,6 +159,12 @@ TEST(ContainerPageModel, ReadsRepresentations) {
     EXPECT_TRUE(none.representations.empty());
     EXPECT_FALSE(none.format);
     EXPECT_FALSE(none.size);
+    // A null representations member counts as absent: the item's own format and size are read.
+    const auto null_reps = ContainedResource::from_json(
+        nlohmann::json::parse(R"({"id":"c","representations":null,"format":"text/plain","size":12})"), "https://s.example/c/");
+    ASSERT_EQ(null_reps.representations.size(), 1u);
+    EXPECT_EQ(null_reps.format, "text/plain");
+    EXPECT_EQ(null_reps.size, 12);
 }
 
 TEST(ContainerPageModel, ReadsTheMediaTypesOfTheEarlierDrafts) {
