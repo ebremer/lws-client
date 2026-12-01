@@ -1,8 +1,8 @@
 {
-  "description": "GET of a storage description (application/lws+cid). Based on the lws10-core Discovery examples, the MoveResource capability included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none).",
+  "description": "GET of a storage description (application/cid, CID 1.0's media type; application/lws+cid before 23 November 2026). Based on the lws10-core Discovery examples, the MoveResource capability included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none).",
   "url": "https://storage.example/",
   "status": 200,
-  "headers": { "content-type": "application/lws+cid", "etag": "\"sd-1\"" },
+  "headers": { "content-type": "application/cid", "etag": "\"sd-1\"" },
   "body": {
     "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
     "id": "https://storage.example/",

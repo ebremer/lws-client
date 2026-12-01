@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { activitiesOf, authed, launch, LWS, login, startInbox, verifyDelivery } from "./helpers.mjs";
+import { activitiesOf, authed, launch, LWS, LWS_JSONLD, login, startInbox, verifyDelivery } from "./helpers.mjs";
 
 let server;
 let base;
@@ -18,7 +18,7 @@ before(async () => {
 after(() => server.close());
 
 const subscribe = (body, headers = {}) =>
-  http(`${base}/notifications/`, { method: "POST", headers: { "content-type": "application/lws+json", ...headers }, body: JSON.stringify(body) });
+  http(`${base}/notifications/`, { method: "POST", headers: { "content-type": LWS_JSONLD, ...headers }, body: JSON.stringify(body) });
 
 async function container(slug) {
   const r = await http(`${base}/root/`, { method: "POST", headers: { link: `<${LWS}Container>; rel="type"`, slug } });
@@ -46,7 +46,7 @@ describe("subscriptions", () => {
     const expires = new Date(Date.now() + 3600_000).toISOString();
     const r = await subscribe({ "@context": ["https://www.w3.org/ns/lws/v1"], type: "WebhookSubscription", topic: [c], inbox: "https://receiver.example/hooks/lws", expires });
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get("content-type"), "application/lws+json");
+    assert.equal(r.headers.get("content-type"), LWS_JSONLD);
     const body = await r.json();
     assert.equal(body.type, "WebhookSubscription");
     assert.equal(body.expires, expires);
@@ -100,7 +100,7 @@ describe("webhook delivery", () => {
       const kinds = [];
       for (const d of deliveries) {
         assert.equal(d.method, "POST");
-        assert.equal(d.headers["content-type"], "application/lws+json");
+        assert.equal(d.headers["content-type"], LWS_JSONLD);
         const { keyid, notification, signatureBase } = await verifyDelivery(d, inbox.url);
         assert.equal(keyid, `${base}/#webhook-key`);
         assert.match(signatureBase, /"@authority": 127\.0\.0\.1:\d+\n/);

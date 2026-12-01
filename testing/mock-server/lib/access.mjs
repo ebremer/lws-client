@@ -4,15 +4,18 @@
 import { randomUUID } from "node:crypto";
 import { renderListing } from "./resources.mjs";
 import {
+  ACCEPT_POST,
   asArray,
   HttpError,
   isAbsoluteIri,
   isObject,
+  LWS_BODY_MEDIA,
   LWS_CONTEXT,
   LWS_NS,
   makeEtag,
   MEDIA,
   mediaTypeOf,
+  negotiateLwsJson,
   parseJsonBody,
   readBody,
   REL_STORAGE,
@@ -96,9 +99,8 @@ export function createAccessService(app) {
   }
 
   async function createEntry(req, res, coll, agent) {
-    const ct = mediaTypeOf(req.headers["content-type"]);
-    if (ct !== MEDIA.LWS_JSON && ct !== MEDIA.LD_JSON && ct !== MEDIA.JSON) {
-      throw new HttpError(415, `${coll.type} documents must use ${MEDIA.LWS_JSON}`);
+    if (!LWS_BODY_MEDIA.includes(mediaTypeOf(req.headers["content-type"]))) {
+      throw new HttpError(415, `${coll.type} documents must use ${MEDIA.LWS_JSONLD}`, { headers: { "Accept-Post": ACCEPT_POST } });
     }
     const doc = parseJsonBody(await readBody(req), `${coll.type} document`);
     validate(doc, coll.type);
@@ -114,7 +116,7 @@ export function createAccessService(app) {
       201,
       {
         Location: itemUrl(coll, entry),
-        "Content-Type": MEDIA.LWS_JSON,
+        "Content-Type": negotiateLwsJson(req.headers.accept) ?? MEDIA.LWS_JSONLD,
         ETag: entry.etag,
         Link: [serializeLink(coll.path, "up"), serializeLink(TYPE_DATA_RESOURCE, "type"), serializeLink(app.storageId, REL_STORAGE)],
       },
@@ -136,8 +138,7 @@ export function createAccessService(app) {
             items: [...coll.items.values()].map((e) => ({
               type: ["DataResource", coll.type],
               id: `${coll.path}${e.id}`,
-              format: MEDIA.LWS_JSON,
-              size: Buffer.byteLength(e.json),
+              representations: [{ format: MEDIA.LWS_JSONLD, size: Buffer.byteLength(e.json) }],
               modified: e.created.toISOString(),
             })),
             links: [serializeLink(TYPE_CONTAINER, "type"), serializeLink(app.storageId, REL_STORAGE)],
@@ -159,7 +160,7 @@ export function createAccessService(app) {
           res,
           200,
           {
-            "Content-Type": MEDIA.LWS_JSON,
+            "Content-Type": negotiateLwsJson(req.headers.accept) ?? MEDIA.LWS_JSONLD,
             ETag: entry.etag,
             Allow: "GET, HEAD, DELETE, OPTIONS",
             Link: [serializeLink(coll.path, "up"), serializeLink(TYPE_DATA_RESOURCE, "type"), serializeLink(app.storageId, REL_STORAGE)],

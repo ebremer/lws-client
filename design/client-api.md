@@ -12,28 +12,54 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-11-09** (`w3c/lws-protocol` commit `db64f56`, published as the Working Draft of 9 November 2026).
-Since the previous baseline (2026-10-19, `9a08ff6`) one change is normative, #263 (core Working Draft of
-23 October 2026): a create in a container that does not exist is the *Target Not Found* outcome, `404`;
+**2026-11-30** (`w3c/lws-protocol` commit `81768d3`): the core Working Draft of 23 November 2026, the
+authentication suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth
+Profile, the Webhooks notification suite and the index services. Since the previous baseline (2026-11-09,
+`db64f56`) four changes reach the clients:
+
+* **JSON-LD in the LWS profile** (#307): `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`
+  replaces `application/lws+json` for container representations, subscription requests and responses,
+  webhook deliveries, access requests and grants, and the index services' pages; a server MUST name the
+  profile in `Content-Type`. The clients send it and ask for it first (sections 5.2, 7, 8 and 9).
+* **`application/cid`** (#306), CID 1.0's media type, replaces `application/lws+cid` for the storage
+  description (section 5.1).
+* **Representations** (#277): a data resource in a container listing describes its representations, a
+  `representations` list of objects with a `format` (MUST) and a `size` (SHOULD), one of them in the media
+  type the resource was last created or replaced with, instead of a `format` and `size` of its own
+  (section 5.2). The vocabulary adds `Representation` and `representations`.
+* **The LWS OAuth Profile** (#299, `lws10-oauth`): core's Authentication and Authorization sections moved,
+  with their numbering, into a profile of their own, which a server MUST conform to; core allows additional
+  authorization mechanisms. Nothing in the flow changed; section 6 cites the profile.
+
+#301 (the `401` example names `invalid_token` alone) and #293 are editorial.
+**Decision:** the clients still read what a server of the earlier drafts sends: an `application/lws+json`
+container, an `application/lws+cid` storage description, a member with its own `format` and `size`. They
+ask for the earlier media types after the current ones, at a lower quality, so that such a server still
+answers. Request bodies go in the current media type only: a server that refuses one with `415` is an error
+the caller sees (section 10), as for any other `415`.
+
+The baseline before, 2026-11-09 (`db64f56`), brought one normative change over 2026-10-19, #263 (core
+Working Draft of 23 October 2026): a create in a container that does not exist is the *Target Not Found* outcome, `404`;
 the status table maps *Unknown Requester*, *Not Permitted* and *Target Not Found* to `401`, `403` and
 `404`, each with optional RFC 9457 details; a server MAY answer `404` for `403` so as not to reveal that
 a resource exists; and a create adds one resource to one existing container. The clients already behaved
 so (sections 5.3 and 10 record it); `driver/adapters/check.mjs` checks the core's example through every
 adapter. The rest (#281 section references, #298 the SAML example's XML) is editorial.
 
-The baseline before, 2026-10-19 (`9a08ff6`), brought three changes over 2026-10-05 (`ef02548`): a `401`
+The baseline of 2026-10-19 (`9a08ff6`) brought three changes over 2026-10-05 (`ef02548`): a `401`
 leads to the authorization server through OAuth 2.0 Protected Resource Metadata (RFC 9728, #256), with
 three checks a client must make before it asks for a token (section 6.2); only `application/lws+json`
-is a required container media type (#253, section 5.2); and resources move between containers by a
+was a required container media type (#253, section 5.2); and resources move between containers by a
 change of their `up` link (#237, sections 5.1, 5.7 and 7).
 
-| Document | Status (2026-11-09) | Client coverage |
+| Document | Status (2026-11-30) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-11-09 | full |
-| LWS Vocabulary (`lws10-vocab`) | Group Note Draft (vocabulary unchanged since 2026-10-19) | constants |
-| Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-10-15 | credential provider |
-| Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-09 | credential provider |
-| Authentication Suite: Self-signed Identity using Controlled Identifiers (`lws10-authn-ssi-cid`) | WD 2026-10-15 | credential provider + key helpers |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-11-23 | full |
+| LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (new: core's Authentication and Authorization) | the token flow (section 6.2) |
+| LWS Vocabulary (`lws10-vocab`) | Group Note Draft (adds `Representation`, `representations`) | constants |
+| Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-11-16 | credential provider |
+| Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-16 | credential provider |
+| Authentication Suite: Self-signed Identity using Controlled Identifiers (`lws10-authn-ssi-cid`) | WD 2026-11-16 | credential provider + key helpers |
 | Authentication Suite: Self-signed Identity using did:key (`lws10-authn-ssi-did-key`) | Discontinued (subsumed by ssi-cid) | did:key subjects via the CID provider |
 | Notification Suite: Webhooks (`lws10-notifications-webhook`) | Editor's Draft | subscribe/manage + signed-delivery verifier |
 | Search and Type Index Services (`lws10-index`) | Editor's Draft | type index + type search (HTTP QUERY) |
@@ -46,8 +72,8 @@ Every client exposes these values as named constants (grouped idiomatically: Jav
 constants, TS `const` objects, Python module constants/`StrEnum`, Rust `pub const` in modules,
 Go `const` blocks, C++ `inline constexpr std::string_view` in namespaces, C# `const` members of nested
 static classes, Swift `static let` members of caseless enums such as `LinkRelation`, `MediaType`, `ResourceType`, PHP class
-constants of final classes of the same names, `MediaType::LWS_JSON`, Kotlin `const val` members of objects of the same
-names, `MediaType.LWS_JSON`).
+constants of final classes of the same names, `MediaType::LWS_JSONLD`, Kotlin `const val` members of objects of the same
+names, `MediaType.LWS_JSONLD`).
 
 ```
 # Namespaces / contexts
@@ -70,8 +96,10 @@ TYPE_DATA_RESOURCE        https://www.w3.org/ns/lws#DataResource
 TYPE_STORAGE_RESOURCE     https://www.w3.org/ns/lws#StorageResource
 
 # Media types
-MEDIA_LWS_JSON            application/lws+json
-MEDIA_LWS_CID             application/lws+cid
+MEDIA_LWS_JSONLD          application/ld+json; profile="https://www.w3.org/ns/lws/v1"   (JSON-LD in the LWS profile)
+MEDIA_CID                 application/cid                (a controlled identifier document: the storage description)
+MEDIA_LWS_JSON            application/lws+json           (the drafts before 23 November 2026; deprecated, still read)
+MEDIA_LWS_CID             application/lws+cid            (the drafts before 23 November 2026; deprecated, still read)
 MEDIA_LINKSET_JSON        application/linkset+json
 MEDIA_JSON_PATCH          application/json-patch+json
 MEDIA_LWS_QUERY_JSON      application/lws-query+json
@@ -215,7 +243,12 @@ headers and relative `Link` targets.
 | Operation | HTTP | Result |
 |---|---|---|
 | `discoverStorage(resourceUrl)` | `HEAD resourceUrl` (on 405/501 fall back to `GET`); find `Link rel="https://www.w3.org/ns/lws#storage"`; then `getStorageDescription(target)` | `StorageDescription` |
-| `getStorageDescription(storageUrl)` | `GET` with `Accept: application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8` | `StorageDescription` |
+| `getStorageDescription(storageUrl)` | `GET` with `Accept: application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7` | `StorageDescription` |
+
+A storage description is a CID document, `application/cid` (#306; `application/lws+cid` in the drafts before
+23 November 2026, which the `Accept` still names, after it). The response is read as JSON whatever its JSON
+content type (`application/cid`, `application/lws+cid`, `application/ld+json`, `application/json`); a client
+does not refuse a description for its media type.
 
 `StorageDescription` (a Controlled Identifier document specialisation):
 * `id` (absolute URI), `types` (list), `services: List<Service>`, `capabilities: List<Capability>`,
@@ -245,7 +278,7 @@ matching (section 2). The cases are `conformance/fixtures/responses/storage-desc
 |---|---|---|
 | `head(url)` | `HEAD` | `ResourceMetadata` |
 | `read(url, opts)` | `GET` (opts: `accept`, `range` (`bytes=` start/end), `ifNoneMatch`, `ifModifiedSince`, `prefer`) | `Resource` |
-| `readContainer(url, opts)` | `GET` with `Accept: application/lws+json` | `ContainerPage` |
+| `readContainer(url, opts)` | `GET` with `Accept: application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9` (the *LWS JSON-LD `Accept`*) | `ContainerPage` |
 | `listContainer(url)` | follows `rel="next"` from `readContainer` lazily | lazy sequence of `ContainedResource` (Java `Stream`/`Iterable`, JS `AsyncIterable`, Python generator / async generator, Rust `Stream`, Go `iter.Seq2`, C++ input range, C# `IAsyncEnumerable`, Swift `AsyncSequence`, PHP `IteratorAggregate` for `foreach`, Kotlin cold `Flow`) |
 
 `ResourceMetadata` (parsed response headers):
@@ -264,21 +297,33 @@ A `304 Not Modified` (conditional read) is **not an error**: it is returned as a
 `ContainerPage`: `id` (absolute), `types`, `totalItems?` (integer; MAY be approximate),
 `items: List<ContainedResource>`, pagination `first? / next? / prev? / last?` (absolute URIs
 from Link headers), `metadata: ResourceMetadata` (etag etc.), raw JSON.
-`readContainer` asks for `application/lws+json`, the one container media type lws10-core requires a
-server to honour (#253). It accepts response content types `application/lws+json`,
-`application/ld+json` and `application/json` (ignore parameters), reading each as an
-`application/lws+json` document; anything else → `ProtocolError`.
-**Decision:** the drafts no longer make `application/ld+json` and `application/json` equivalent to
-`application/lws+json`, and only an `application/lws+json` response is a container representation;
-the clients keep reading the other two as one, a leniency towards servers of earlier drafts, which
-fails with a `ProtocolError` where the document does not have the container's shape. A representation
-in the *LWS profile* (an RDF media type with `profile="https://www.w3.org/ns/lws/v1"`, RDF isomorphic to
-the `application/lws+json` one) is available through `read(url, accept)`; the clients do not parse RDF.
+`readContainer` asks for JSON-LD in the LWS profile, the one container media type lws10-core requires a
+server to honour (#307; `application/lws+json` from #253 until then), and for `application/lws+json`
+after it. It accepts response content types `application/ld+json`, `application/lws+json` and
+`application/json` (ignore parameters), reading each as a JSON-LD document in the LWS profile, compacted
+with the LWS context; anything else → `ProtocolError`.
+**Decision:** only JSON-LD in the LWS profile is a container representation now; the clients keep reading
+`application/lws+json` and `application/json` as one, a leniency towards servers of earlier drafts, which
+fails with a `ProtocolError` where the document does not have the container's shape. A representation in
+the LWS profile in RDF (an RDF media type with `profile="https://www.w3.org/ns/lws/v1"`, RDF isomorphic to
+the JSON-LD one) is available through `read(url, accept)`; the clients do not parse RDF.
+Every other GET of a JSON-LD document in the LWS profile (a subscription, an access request or grant, an
+index page) sends the same LWS JSON-LD `Accept` and accepts the same three content types.
 If the response's rel=type links / body `type` show it is not a `Container`, → `ProtocolError`.
 
-`ContainedResource`: `id` (absolute), `types`, `format?` (media type; MUST for DataResources),
-`size?` (bytes), `modified?` (date-time; keep raw string too; an unparseable date MUST NOT fail
-the listing), `isContainer()`, `isDataResource()`, `hasType(t)`, raw JSON.
+`ContainedResource`: `id` (absolute), `types`, `representations: List<Representation>`, `format?` and
+`size?` (the first representation's), `modified?` (date-time; keep raw string too; an unparseable date
+MUST NOT fail the listing), `isContainer()`, `isDataResource()`, `hasType(t)`, raw JSON.
+`Representation { format (media type), size? (bytes), raw }`, one per member of the item's
+`representations` (MUST for a data resource since #277), in order: a single object counts as a list of one,
+and an entry that is not an object or has no string `format` is skipped (like a date, it MUST NOT fail the
+listing); `size` is absent unless it is a non-negative integer. An item with no `representations` but a
+string `format` of its own (the drafts before 23 November 2026) has one representation, of that `format`
+and `size`. A container has none.
+**Decision:** `format` and `size` are the first representation's. lws10-core says one of the
+representations is in the media type the resource was last created or replaced with, but not which one;
+servers list that one first, or only it, and a caller that cares about another looks through the list.
+The cases are `conformance/fixtures/responses/container-page.json`.
 
 ### 5.3 Creating
 
@@ -402,7 +447,7 @@ Users may implement their own (cookies, DPoP, mTLS…).
 Since the drafts of 19 October 2026 a `401` names the requested resource's protected resource metadata
 (RFC 9728), which names the authorization servers, and links to the storage that holds the resource,
 which is what the token is for. Before it asks for a token a client MUST check what the `401` told it
-against the URL that drew it (lws10-core "Discovery Validation by a Client"), as a malicious server could
+against the URL that drew it (LWS OAuth Profile, "Discovery Validation by a Client"), as a malicious server could
 otherwise have it get a token for another storage, and replay it there. The *request URL* below is the URL
 of the request the `401` answered (after redirects, the last hop's). The steps, in this order:
 
@@ -419,7 +464,7 @@ of the request the `401` answered (after redirects, the last hop's). The steps, 
 4. **Protected resource metadata:** `GET` the `resource_metadata` URL with `Accept: application/json`,
    no credentials, following **no redirect**. Anything but a `200` JSON object → `AuthenticationError`.
    Parse it as `ProtectedResourceMetadata { resource, authorizationServers: List<string>, raw }`:
-   `resource` a string (RFC 9728), `authorization_servers` a non-empty array of strings (lws10-core
+   `resource` a string (RFC 9728), `authorization_servers` a non-empty array of strings (the LWS OAuth Profile
    makes it REQUIRED), else `AuthenticationError` (the cases are `protectedResourceMetadata*` in
    `responses/oauth.json`). Not cached: it describes one resource.
 5. **Metadata resource (client MUST):** `resource` is identical to the request URL, compared after
@@ -431,7 +476,7 @@ of the request the `401` answered (after redirects, the last hop's). The steps, 
    service's `serviceEndpoint` has the scheme and authority of the request URL. A description that
    cannot be read or parsed, has no `StorageRoot`, or whose root is on another origin →
    `AuthenticationError`. Descriptions are cached per storage URL for the authenticator's lifetime
-   (lws10-core: a client can cache a storage description); `clear()` forgets them.
+   (LWS OAuth Profile: a client can cache a storage description); `clear()` forgets them.
 7. **Authorization server:** the first entry of `authorizationServers` that passes the transport
    check (step 8) and the filter (step 9) is the issuer; none → `AuthenticationError`.
 8. **Transport security:** the issuer and the token endpoint MUST be `https`, except loopback hosts
@@ -529,7 +574,7 @@ CredentialProvider
 
 | Operation | HTTP | Result |
 |---|---|---|
-| `subscribe(serviceUrl, WebhookSubscriptionRequest{topics, inbox, expires?})` | `POST` `application/lws+json` body `{"@context":["https://www.w3.org/ns/lws/v1"],"type":"WebhookSubscription","topic":[…],"inbox":"…","expires":"…"}` | `Subscription { type, subscription (absolute URL; fall back to Location), expires?, raw }` (accept 200 or 201) |
+| `subscribe(serviceUrl, WebhookSubscriptionRequest{topics, inbox, expires?})` | `POST` `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` body, LWS JSON-LD `Accept`, `{"@context":["https://www.w3.org/ns/lws/v1"],"type":"WebhookSubscription","topic":[…],"inbox":"…","expires":"…"}` | `Subscription { type, subscription (absolute URL; fall back to Location), expires?, raw }` (accept 200 or 201) |
 | `listSubscriptions(serviceUrl)` | container listing of the endpoint | lazy sequence of `ContainedResource` |
 | `getSubscription(url)` | `GET` | `Subscription` (raw JSON preserved) |
 | `unsubscribe(url)` | `DELETE` | nothing |
@@ -593,7 +638,8 @@ Go `http.Handler` middleware, Python ASGI/WSGI-friendly function, Java and Kotli
 
 ## 8. Access requests and grants
 
-Models (JSON-LD `application/lws+json`, `@context: ["https://www.w3.org/ns/lws/v1"]`):
+Models (JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`,
+`@context: ["https://www.w3.org/ns/lws/v1"]`):
 * `AccessRequest { types (incl. "AccessRequest"), storage, inbox?, access: List<AccessPolicy>, raw }`
 * `AccessGrant { types (incl. "AccessGrant"), storage, inbox?, access: List<AccessPolicy>, raw }`
 * `AccessPolicy { types (incl. "AccessPolicy"), actions: List<string>, assignee, target?:
@@ -606,11 +652,11 @@ Models (JSON-LD `application/lws+json`, `@context: ["https://www.w3.org/ns/lws/v
 
 | Operation | HTTP | Result |
 |---|---|---|
-| `requestAccess(serviceUrl, AccessRequest)` | `POST` `application/lws+json` | URI of the created request (`Location`) |
+| `requestAccess(serviceUrl, AccessRequest)` | `POST` `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` | URI of the created request (`Location`) |
 | `listAccessRequests(serviceUrl)` | container listing | lazy sequence of `ContainedResource` |
 | `getAccessRequest(url)` | `GET` | `AccessRequest` |
 | `cancelAccessRequest(url)` | `DELETE` | nothing |
-| `grantAccess(serviceUrl, AccessGrant)` | `POST` | URI of the grant |
+| `grantAccess(serviceUrl, AccessGrant)` | `POST` (as `requestAccess`) | URI of the grant |
 | `listAccessGrants(serviceUrl)` | container listing | lazy sequence |
 | `getAccessGrant(url)` | `GET` | `AccessGrant` |
 | `revokeAccessGrant(url)` | `DELETE` | nothing |
@@ -619,9 +665,9 @@ Models (JSON-LD `application/lws+json`, `@context: ["https://www.w3.org/ns/lws/v
 
 | Operation | HTTP | Result |
 |---|---|---|
-| `readTypeIndex(serviceUrl or pageUrl)` | `GET`, `Accept: application/lws+json` | `TypeIndexPage { totalItems?, types: List<string>, first/next/prev/last }` |
+| `readTypeIndex(serviceUrl or pageUrl)` | `GET`, LWS JSON-LD `Accept` (section 5.2) | `TypeIndexPage { totalItems?, types: List<string>, first/next/prev/last }` |
 | `listTypes(serviceUrl)` | follows `next` | lazy sequence of type IRIs |
-| `searchTypes(serviceUrl, TypeQuery)` | **`QUERY`** (RFC 10008) with `Content-Type: application/lws-query+json`, `Accept: application/lws+json`; body is the filter JSON | `SearchPage` (= `ContainerPage` shape, `type: "ContainerPage"`, items carry at least `id`/`type`; `id` is the page's own URL when the body has none) |
+| `searchTypes(serviceUrl, TypeQuery)` | **`QUERY`** (RFC 10008) with `Content-Type: application/lws-query+json`, LWS JSON-LD `Accept`; body is the filter JSON | `SearchPage` (= `ContainerPage` shape, `type: "ContainerPage"`, items carry at least `id`/`type`; `id` is the page's own URL when the body has none) |
 | `searchAll(serviceUrl, TypeQuery)` | `QUERY` first page, then `GET` each opaque `next` link | lazy sequence of `ContainedResource` |
 | `acceptedQueryFormats(serviceUrl)` | `OPTIONS`; parse `Accept-Query` (and `Allow`) | list of media types |
 

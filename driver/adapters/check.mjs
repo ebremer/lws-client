@@ -855,6 +855,10 @@ try {
     const hello = all.items.find((i) => i.id === state.hello);
     if (hello && !absent(hello.types)) expect(hasType(hello.types, "DataResource"), `item ${JSON.stringify(hello)}`);
     if (hello && !absent(hello.format)) expect(isString(hello.format) && hello.format.startsWith("text/plain"), `item ${JSON.stringify(hello)}`);
+    if (hello && !absent(hello.representations)) {
+      expect(Array.isArray(hello.representations) && hello.representations.some((r) => isString(r?.format) && r.format.startsWith("text/plain")),
+        `item ${JSON.stringify(hello)}: its representations should include the text/plain one`);
+    }
     for (const limit of [3, 7].filter((n) => n < expected.size)) {
       const some = await adapter.call("list_container", { url: state.container, limit });
       expect(some.items.length === limit && some.truncated === true, `limit ${limit}: ${some.items.length} items, truncated ${some.truncated}`);

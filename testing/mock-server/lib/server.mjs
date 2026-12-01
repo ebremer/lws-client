@@ -93,8 +93,9 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
   function handleStorageDescription(req, res) {
     if (req.method === "OPTIONS") return send(req, res, 204, { Allow: "GET, HEAD, OPTIONS" });
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, undefined, { headers: { Allow: "GET, HEAD, OPTIONS" } });
-    // application/lws+cid unless content negotiation explicitly asks for a JSON-LD / JSON alternative.
-    const contentType = negotiate(req.headers.accept, [MEDIA.LWS_CID, MEDIA.LD_JSON, MEDIA.JSON]) ?? MEDIA.LWS_CID;
+    // application/cid (CID 1.0's media type, lws10-core since 23 November 2026), application/lws+cid for a client
+    // of the earlier drafts that asks for it, or a JSON-LD / JSON alternative when content negotiation asks for one.
+    const contentType = negotiate(req.headers.accept, [MEDIA.CID, MEDIA.LWS_CID, MEDIA.LD_JSON, MEDIA.JSON]) ?? MEDIA.CID;
     const json = JSON.stringify(storageDescription());
     const etag = makeEtag(contentType, json);
     const headers = { ETag: etag, Vary: "Accept", Link: serializeLink(app.storageId, REL_STORAGE) };

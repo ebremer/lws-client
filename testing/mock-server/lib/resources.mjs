@@ -14,7 +14,7 @@ import {
   makeEtag,
   MEDIA,
   mediaTypeOf,
-  negotiate,
+  negotiateLwsJson,
   normalizeRel,
   parseJsonBody,
   parseLinkHeader,
@@ -55,7 +55,7 @@ function patchHeaders(resource) {
  * honouring media type equivalence, conditional requests and link-based pagination.
  */
 export function renderListing(app, req, res, url, { path, items, links = [], lastModified, headers = {} }) {
-  const contentType = negotiate(req.headers.accept, CONTAINER_MEDIA);
+  const contentType = negotiateLwsJson(req.headers.accept);
   if (!contentType) {
     throw new HttpError(406, `Container representations are available as ${CONTAINER_MEDIA.join(", ")}`, { headers: { Vary: "Accept" } });
   }

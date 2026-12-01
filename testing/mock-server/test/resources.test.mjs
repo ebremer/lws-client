@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { authed, launch, LWS, linkTo, links, login } from "./helpers.mjs";
+import { authed, launch, LWS, LWS_JSONLD, linkTo, links, login } from "./helpers.mjs";
 
 let server;
 let base;
@@ -138,7 +138,7 @@ describe("read", () => {
     await http(c, { method: "POST", headers: { link: `<${LWS}Container>; rel="type", <https://schema.org/Collection>; rel="type"`, slug: "sub" } });
     const r = await http(c);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get("content-type"), "application/lws+json");
+    assert.equal(r.headers.get("content-type"), LWS_JSONLD);
     assert.equal(r.headers.get("vary"), "Accept");
     assert.deepEqual(linkTo(r, c, "type"), [`${LWS}Container`]);
     assert.deepEqual(linkTo(r, c, "up"), [`${base}/root/`]);
@@ -150,17 +150,19 @@ describe("read", () => {
     assert.equal(body.type, "Container");
     assert.equal(body.totalItems, 2);
     const [file, sub] = body.items;
-    assert.deepEqual({ ...file, modified: undefined }, { type: "DataResource", id: `${path}a.txt`, format: "text/plain", size: 3, modified: undefined });
+    assert.deepEqual({ ...file, modified: undefined }, { type: "DataResource", id: `${path}a.txt`, representations: [{ format: "text/plain", size: 3 }], modified: undefined });
     assert.ok(!Number.isNaN(Date.parse(file.modified)));
     assert.deepEqual(sub.type, ["Container", "https://schema.org/Collection"]);
     assert.equal(sub.id, `${path}sub/`);
-    assert.equal(sub.size, undefined);
+    assert.equal(sub.representations, undefined);
 
     for (const [accept, expected] of [
-      ["application/ld+json", "application/ld+json"],
+      ["application/ld+json", LWS_JSONLD],
       ["application/json", "application/json"],
-      ['application/ld+json; profile="https://www.w3.org/ns/lws/v1"', 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"'],
-      ["text/html, */*;q=0.1", "application/lws+json"],
+      [LWS_JSONLD, LWS_JSONLD],
+      [`${LWS_JSONLD}, application/lws+json;q=0.9`, LWS_JSONLD],
+      ["text/html, */*;q=0.1", LWS_JSONLD],
+      ["application/lws+json", "application/lws+json"],
       ["application/json;q=0.5, application/lws+json", "application/lws+json"],
     ]) {
       const x = await http(c, { headers: { accept } });

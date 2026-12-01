@@ -1,9 +1,9 @@
 {
-  "description": "First page of a paginated container (lws10-core Pagination example), with relative ids and relative Link targets that must be resolved against the request URL.",
+  "description": "First page of a paginated container (lws10-core Pagination example), in JSON-LD in the LWS profile, with relative ids and relative Link targets that must be resolved against the request URL. A data resource describes its representations (lws10-core since 23 November 2026, #277): format and size are the first one's; an entry without a format is skipped; a single object counts as a list of one; a member of the earlier drafts (odd.bin), with its own format and size and no representations, reads as one representation of that format.",
   "url": "https://storage.example/alice/photos/",
   "status": 200,
   "headers": {
-    "content-type": "application/lws+json",
+    "content-type": "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"",
     "etag": "\"photos-page1-etag\"",
     "vary": "Accept",
     "link": [
@@ -22,8 +22,9 @@
     "type": "Container",
     "totalItems": 150,
     "items": [
-      { "type": "DataResource", "id": "/alice/photos/vacation.jpg", "format": "image/jpeg", "size": 248392, "modified": "2025-11-20T10:30:00Z" },
-      { "type": ["DataResource", "http://example.org/customType"], "id": "/alice/photos/portrait.png", "format": "image/png", "size": 102400, "modified": "2025-11-21T14:15:00Z" },
+      { "type": "DataResource", "id": "/alice/photos/vacation.jpg", "representations": [{ "format": "image/jpeg", "size": 248392 }], "modified": "2025-11-20T10:30:00Z" },
+      { "type": ["DataResource", "http://example.org/customType"], "id": "/alice/photos/portrait.png", "representations": [{ "format": "image/png", "size": 102400 }, { "size": 7 }, { "format": "image/webp" }], "modified": "2025-11-21T14:15:00Z" },
+      { "type": "DataResource", "id": "/alice/photos/notes.txt", "representations": { "format": "text/plain", "size": 12 } },
       { "type": "Container", "id": "albums/" },
       { "type": ["lws:DataResource"], "id": "https://storage.example/alice/photos/odd.bin", "format": "application/octet-stream", "modified": "not-a-date" }
     ]
@@ -41,10 +42,11 @@
     "prev": null,
     "last": "https://storage.example/alice/photos/?page=3",
     "items": [
-      { "id": "https://storage.example/alice/photos/vacation.jpg", "isContainer": false, "isDataResource": true, "format": "image/jpeg", "size": 248392, "modified": "2025-11-20T10:30:00Z", "types": ["DataResource"] },
-      { "id": "https://storage.example/alice/photos/portrait.png", "isContainer": false, "isDataResource": true, "format": "image/png", "size": 102400, "modified": "2025-11-21T14:15:00Z", "types": ["DataResource", "http://example.org/customType"], "hasType": "http://example.org/customType" },
-      { "id": "https://storage.example/alice/photos/albums/", "isContainer": true, "isDataResource": false, "format": null, "size": null, "modified": null, "types": ["Container"] },
-      { "id": "https://storage.example/alice/photos/odd.bin", "isContainer": false, "isDataResource": true, "format": "application/octet-stream", "size": null, "modified": null, "modifiedRaw": "not-a-date", "types": ["lws:DataResource"] }
+      { "id": "https://storage.example/alice/photos/vacation.jpg", "isContainer": false, "isDataResource": true, "format": "image/jpeg", "size": 248392, "representations": [{ "format": "image/jpeg", "size": 248392 }], "modified": "2025-11-20T10:30:00Z", "types": ["DataResource"] },
+      { "id": "https://storage.example/alice/photos/portrait.png", "isContainer": false, "isDataResource": true, "format": "image/png", "size": 102400, "representations": [{ "format": "image/png", "size": 102400 }, { "format": "image/webp", "size": null }], "modified": "2025-11-21T14:15:00Z", "types": ["DataResource", "http://example.org/customType"], "hasType": "http://example.org/customType" },
+      { "id": "https://storage.example/alice/photos/notes.txt", "isContainer": false, "isDataResource": true, "format": "text/plain", "size": 12, "representations": [{ "format": "text/plain", "size": 12 }], "modified": null, "types": ["DataResource"] },
+      { "id": "https://storage.example/alice/photos/albums/", "isContainer": true, "isDataResource": false, "format": null, "size": null, "representations": [], "modified": null, "types": ["Container"] },
+      { "id": "https://storage.example/alice/photos/odd.bin", "isContainer": false, "isDataResource": true, "format": "application/octet-stream", "size": null, "representations": [{ "format": "application/octet-stream", "size": null }], "modified": null, "modifiedRaw": "not-a-date", "types": ["lws:DataResource"] }
     ]
   }
 }

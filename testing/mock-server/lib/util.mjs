@@ -16,6 +16,11 @@ export const REL_STORAGE = `${LWS_NS}storage`;
 export const WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource";
 
 export const MEDIA = Object.freeze({
+  /** JSON-LD in the LWS profile (lws10-core since the draft of 23 November 2026, w3c/lws-protocol#307). */
+  LWS_JSONLD: `application/ld+json; profile="${LWS_CONTEXT}"`,
+  /** A controlled identifier document (CID 1.0), the storage description's media type (#306). */
+  CID: "application/cid",
+  /** The LWS media types of the drafts before 23 November 2026, still honoured for their clients. */
   LWS_JSON: "application/lws+json",
   LWS_CID: "application/lws+cid",
   LD_JSON: "application/ld+json",
@@ -27,8 +32,18 @@ export const MEDIA = Object.freeze({
   FORM: "application/x-www-form-urlencoded",
 });
 
-/** Media types that are equivalent for container representations (lws10-core "Media Type Equivalence"). */
-export const CONTAINER_MEDIA = [MEDIA.LWS_JSON, MEDIA.LD_JSON, MEDIA.JSON];
+/**
+ * The media types a container representation (and every other JSON-LD document in the LWS profile) is served
+ * in, in the server's order of preference: JSON-LD, then application/lws+json for a client of the earlier
+ * drafts, then plain JSON. The document is the same in each.
+ */
+export const CONTAINER_MEDIA = [MEDIA.LD_JSON, MEDIA.LWS_JSON, MEDIA.JSON];
+
+/** The media types a JSON-LD request body in the LWS profile is accepted in (parameters aside). */
+export const LWS_BODY_MEDIA = [MEDIA.LD_JSON, MEDIA.LWS_JSON, MEDIA.JSON];
+
+/** Accept-Post of the services that take such a body. */
+export const ACCEPT_POST = `${MEDIA.LWS_JSONLD}, ${MEDIA.LWS_JSON}, ${MEDIA.JSON}`;
 
 /** Relations managed by the server that clients can neither set nor have indexed. */
 export const STRUCTURAL_RELS = new Set(["up", "linkset", REL_STORAGE, "first", "last", "next", "prev", "items", "anchor"]);
@@ -201,6 +216,16 @@ export function negotiate(acceptHeader, available) {
     return `${MEDIA.LD_JSON}; profile="${best.entry.params.profile}"`;
   }
   return best.media;
+}
+
+/**
+ * The Content-Type for a JSON-LD document in the LWS profile, by Accept: JSON-LD always names the profile
+ * (lws10-core: servers MUST include it), application/lws+json and application/json are answered when a client
+ * prefers them. Null when none of the three is acceptable.
+ */
+export function negotiateLwsJson(acceptHeader) {
+  const chosen = negotiate(acceptHeader, CONTAINER_MEDIA);
+  return chosen && mediaTypeOf(chosen) === MEDIA.LD_JSON ? MEDIA.LWS_JSONLD : chosen;
 }
 
 // ---------------------------------------------------------------------------

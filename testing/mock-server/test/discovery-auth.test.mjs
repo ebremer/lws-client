@@ -16,10 +16,10 @@ before(async () => {
 after(() => server.close());
 
 describe("storage description", () => {
-  test("GET / returns an application/lws+cid storage description", async () => {
+  test("GET / returns an application/cid storage description", async () => {
     const r = await fetch(`${base}/`);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get("content-type"), "application/lws+cid");
+    assert.equal(r.headers.get("content-type"), "application/cid");
     assert.ok(r.headers.get("etag"));
     const d = await r.json();
     assert.deepEqual(d["@context"], ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"]);
@@ -49,7 +49,11 @@ describe("storage description", () => {
     const ld = await fetch(`${base}/`, { headers: { accept: "application/ld+json" } });
     assert.equal(ld.headers.get("content-type"), "application/ld+json");
     const any = await fetch(`${base}/`, { headers: { accept: "*/*" } });
-    assert.equal(any.headers.get("content-type"), "application/lws+cid");
+    assert.equal(any.headers.get("content-type"), "application/cid");
+    const legacy = await fetch(`${base}/`, { headers: { accept: "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8" } });
+    assert.equal(legacy.headers.get("content-type"), "application/lws+cid", "a client of the earlier drafts");
+    const current = await fetch(`${base}/`, { headers: { accept: "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7" } });
+    assert.equal(current.headers.get("content-type"), "application/cid");
   });
 
   test("authorization server metadata and JWKS", async () => {

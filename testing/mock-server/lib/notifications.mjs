@@ -6,14 +6,17 @@ import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { contentDigest, signRequest } from "./crypto.mjs";
 import { renderListing } from "./resources.mjs";
 import {
+  ACCEPT_POST,
   AS_CONTEXT,
   HttpError,
   isHttpUrl,
   isObject,
+  LWS_BODY_MEDIA,
   LWS_CONTEXT,
   makeEtag,
   MEDIA,
   mediaTypeOf,
+  negotiateLwsJson,
   parseJsonBody,
   readBody,
   REL_STORAGE,
@@ -65,7 +68,7 @@ export function createNotifications(app) {
   }
 
   async function post(inbox, body) {
-    const headers = { "content-type": MEDIA.LWS_JSON, "content-digest": contentDigest(body) };
+    const headers = { "content-type": MEDIA.LWS_JSONLD, "content-digest": contentDigest(body) };
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const signed = signRequest({ method: "POST", url: inbox, headers, privateKey, keyid: keyId() });
       try {
@@ -130,9 +133,8 @@ export function createNotifications(app) {
   }
 
   async function subscribe(req, res, agent) {
-    const ct = mediaTypeOf(req.headers["content-type"]);
-    if (ct !== MEDIA.LWS_JSON && ct !== MEDIA.LD_JSON && ct !== MEDIA.JSON) {
-      throw new HttpError(415, `Subscription requests must use ${MEDIA.LWS_JSON}`);
+    if (!LWS_BODY_MEDIA.includes(mediaTypeOf(req.headers["content-type"]))) {
+      throw new HttpError(415, `Subscription requests must use ${MEDIA.LWS_JSONLD}`, { headers: { "Accept-Post": ACCEPT_POST } });
     }
     const body = parseJsonBody(await readBody(req), "subscription request");
     if (!isObject(body)) throw new HttpError(400, "A subscription request must be a JSON object");
@@ -181,7 +183,7 @@ export function createNotifications(app) {
     };
     subscriptions.set(sub.id, sub);
     app.log?.(`subscription ${sub.id} -> ${sub.inbox} for ${topics.join(", ")}`);
-    send(req, res, 200, { "Content-Type": MEDIA.LWS_JSON, Location: subscriptionUrl(sub) }, representation(sub));
+    send(req, res, 200, { "Content-Type": negotiateLwsJson(req.headers.accept) ?? MEDIA.LWS_JSONLD, Location: subscriptionUrl(sub) }, representation(sub));
   }
 
   function listingItem(sub) {
@@ -189,8 +191,7 @@ export function createNotifications(app) {
     return {
       type: ["DataResource", "WebhookSubscription"],
       id: `${NOTIFICATIONS_PATH}${sub.id}`,
-      format: MEDIA.LWS_JSON,
-      size: Buffer.byteLength(json),
+      representations: [{ format: MEDIA.LWS_JSONLD, size: Buffer.byteLength(json) }],
       modified: sub.created.toISOString(),
     };
   }
@@ -227,7 +228,7 @@ export function createNotifications(app) {
           res,
           200,
           {
-            "Content-Type": MEDIA.LWS_JSON,
+            "Content-Type": negotiateLwsJson(req.headers.accept) ?? MEDIA.LWS_JSONLD,
             ETag: makeEtag(JSON.stringify(rep)),
             Allow: "GET, HEAD, DELETE, OPTIONS",
             "Cache-Control": "private",

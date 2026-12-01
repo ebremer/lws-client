@@ -18,6 +18,53 @@
         },
         "{A}/storage_1": {
           "status": 200,
+          "headers": { "content-type": "application/cid" },
+          "body": {
+            "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
+            "id": "{A}/storage_1",
+            "type": "Storage",
+            "service": [{ "type": "StorageRoot", "serviceEndpoint": "{A}/storage_1/" }]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": { "content-type": "application/json" },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": ["urn:ietf:params:oauth:grant-type:token-exchange"],
+            "subject_token_types_supported": ["urn:ietf:params:oauth:token-type:jwt", "urn:ietf:params:oauth:token-type:id_token", "urn:ietf:params:oauth:token-type:saml2"]
+          }
+        }
+      },
+      "expected": {
+        "outcome": "ok",
+        "tokenRequest": { "endpoint": "{A}/as/token", "resource": "{A}/storage_1" },
+        "notFetched": [],
+        "then": [
+          { "request": "{A}/storage_1/notes/a.txt", "sendsToken": true },
+          { "request": "{A}/storage_1", "sendsToken": true },
+          { "request": "{A}/storage_10/x", "sendsToken": false },
+          { "request": "{B}/storage_1/notes/a.txt", "sendsToken": false }
+        ]
+      }
+    },
+    {
+      "name": "storage-description-of-the-earlier-drafts",
+      "description": "As valid, with the storage description served as application/lws+cid, the media type of the drafts before 23 November 2026: a client still reads it.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\"",
+        "Link": "<{A}/storage_1>; rel=\"https://www.w3.org/ns/lws#storage\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": { "content-type": "application/json" },
+          "body": { "resource": "{A}/storage_1/photos/img.jpg", "authorization_servers": ["{A}/as"] }
+        },
+        "{A}/storage_1": {
+          "status": 200,
           "headers": { "content-type": "application/lws+cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
@@ -65,7 +112,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -112,7 +159,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -153,7 +200,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -199,7 +246,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -236,7 +283,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -273,7 +320,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -293,7 +340,7 @@
         },
         "{A}/vault/": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/vault/",
@@ -320,7 +367,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -340,7 +387,7 @@
         },
         "{B}/storage_9": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{B}/storage_9",
@@ -370,7 +417,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -411,7 +458,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -448,7 +495,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -485,7 +532,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -527,7 +574,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -564,7 +611,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",
@@ -641,7 +688,7 @@
         },
         "{A}/storage_1": {
           "status": 200,
-          "headers": { "content-type": "application/lws+cid" },
+          "headers": { "content-type": "application/cid" },
           "body": {
             "@context": ["https://www.w3.org/ns/cid/v1", "https://www.w3.org/ns/lws/v1"],
             "id": "{A}/storage_1",

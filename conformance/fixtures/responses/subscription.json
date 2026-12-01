@@ -14,7 +14,7 @@
   },
   "response": {
     "status": 200,
-    "headers": { "content-type": "application/lws+json", "location": "https://notification.example/subscriptions/9e8d7c6b5a4f" },
+    "headers": { "content-type": "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"", "location": "https://notification.example/subscriptions/9e8d7c6b5a4f" },
     "body": {
       "@context": ["https://www.w3.org/ns/lws/v1"],
       "type": "WebhookSubscription",

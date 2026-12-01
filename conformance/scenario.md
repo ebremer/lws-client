@@ -14,7 +14,7 @@ LWS_TEST_SERVER=http://localhost:8787 <language test command>
 
 | URL | Purpose |
 |---|---|
-| `{base}/` | storage description (`application/lws+cid`, public); storage id is `{base}/` |
+| `{base}/` | storage description (`application/cid`, public); storage id is `{base}/` |
 | `{base}/root/` | storage root container |
 | `{base}/notifications/` | `NotificationService` (`WebhookSubscription`) |
 | `{base}/access/requests/`, `{base}/access/grants/` | `AccessRequestService`, `AccessGrantService` |

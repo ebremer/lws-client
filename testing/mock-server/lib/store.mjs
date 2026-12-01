@@ -94,8 +94,9 @@ export class Resource {
     const user = this.userTypes(base);
     const item = { type: user.length ? [intrinsic, ...user] : intrinsic, id: absolute ? base + this.path : this.path };
     if (!this.isContainer) {
-      item.format = mediaTypeOf(this.contentType);
-      item.size = this.body.length;
+      // lws10-core (#277): a data resource describes its representations; this store keeps one, in the media
+      // type it was last created or replaced with.
+      item.representations = [{ format: mediaTypeOf(this.contentType), size: this.body.length }];
     }
     item.modified = this.modified.toISOString();
     return item;

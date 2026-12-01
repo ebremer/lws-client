@@ -279,7 +279,7 @@ function signedDelivery({
   label = "sig1",
 }) {
   const headers = {
-    "content-type": "application/lws+json",
+    "content-type": 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"',
     "content-digest": digestHeader(body, digestAlgs),
   };
   const params = { created, keyid, alg };

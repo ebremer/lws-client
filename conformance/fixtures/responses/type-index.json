@@ -3,7 +3,7 @@
   "typeIndex": {
     "url": "https://example.org/types/index",
     "headers": {
-      "content-type": "application/lws+json",
+      "content-type": "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"",
       "cache-control": "private",
       "link": [
         "<https://example.org/types/index?page=1>; rel=\"first\"",
@@ -26,7 +26,7 @@
   "search": {
     "url": "https://example.org/types/search",
     "headers": {
-      "content-type": "application/lws+json",
+      "content-type": "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"",
       "cache-control": "private",
       "link": ["<https://example.org/types/search?cursor=8f2a1c>; rel=\"first\"", "<https://example.org/types/search?cursor=b71e90>; rel=\"next\""]
     },

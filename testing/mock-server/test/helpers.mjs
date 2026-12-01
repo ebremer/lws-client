@@ -10,6 +10,8 @@ import { startServer } from "../lib/server.mjs";
 export const JWT_TYPE = "urn:ietf:params:oauth:token-type:jwt";
 export const TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 export const LWS = "https://www.w3.org/ns/lws#";
+/** JSON-LD in the LWS profile, the media type of containers and of the services' documents since 23 November 2026. */
+export const LWS_JSONLD = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"';
 
 export function launch(options = {}) {
   return startServer({ port: 0, ...options });

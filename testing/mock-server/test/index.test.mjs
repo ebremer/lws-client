@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { authed, launch, LWS, linkTo, login } from "./helpers.mjs";
+import { authed, launch, LWS, LWS_JSONLD, linkTo, login } from "./helpers.mjs";
 
 let server;
 let base;
@@ -49,7 +49,7 @@ describe("type index", () => {
   test("lists distinct types across pages", async () => {
     const r = await http(`${base}/types/index`);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get("content-type"), "application/lws+json");
+    assert.equal(r.headers.get("content-type"), LWS_JSONLD);
     assert.equal(r.headers.get("cache-control"), "private");
     const body = await r.json();
     assert.equal(body.type, "TypeIndex");
@@ -99,8 +99,7 @@ describe("type search", () => {
     res = await searchAll({ "@context": "https://www.w3.org/ns/lws/v1", type: [] });
     assert.equal(res.total, 6, "empty filter matches every resource");
     const item = (await searchAll({ type: ["https://schema.org/Event"] })).items[0];
-    assert.equal(item.format, "application/json");
-    assert.equal(item.size, 2);
+    assert.deepEqual(item.representations, [{ format: "application/json", size: 2 }]);
   });
 
   test("indexed descriptive relations and unindexed structural relations", async () => {
@@ -117,7 +116,7 @@ describe("type search", () => {
   test("response format, caching and pagination", async () => {
     const r = await query({ type: [`${LWS}DataResource`] });
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get("content-type"), "application/lws+json");
+    assert.equal(r.headers.get("content-type"), LWS_JSONLD);
     assert.equal(r.headers.get("cache-control"), "private");
     const body = await r.json();
     assert.equal(body.type, "ContainerPage");

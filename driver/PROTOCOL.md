@@ -143,8 +143,8 @@ its client exposes.
 {"id": "https://…/a.txt", "types": ["DataResource"]}
 ```
 
-`id` is required; anything else the listing says, such as `format`, `size` or `modified`, may be
-added as received.
+`id` is required; anything else the listing says, such as `format`, `size`, `representations` (a list
+of `{"format", "size"}`) or `modified`, may be added as received.
 
 **Created**: `{"location": "https://…/hello.txt", "metadata": Metadata}`.
 

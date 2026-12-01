@@ -12,7 +12,7 @@ import {
   makeEtag,
   MEDIA,
   mediaTypeOf,
-  negotiate,
+  negotiateLwsJson,
   normalizeRel,
   parseJsonBody,
   readBody,
@@ -51,7 +51,7 @@ export function createIndexService(app) {
 
   function typeIndex(req, res, url) {
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, undefined, { headers: { Allow: "GET, HEAD, OPTIONS" } });
-    const contentType = negotiate(req.headers.accept, CONTAINER_MEDIA);
+    const contentType = negotiateLwsJson(req.headers.accept);
     if (!contentType) throw new HttpError(406, `The type index is available as ${CONTAINER_MEDIA.join(", ")}`, { headers: { Vary: "Accept" } });
     const types = new Set();
     for (const r of storageResources()) for (const t of r.allTypes(app.base)) types.add(t);
@@ -166,7 +166,7 @@ export function createIndexService(app) {
     if (mediaTypeOf(ct) !== MEDIA.LWS_QUERY_JSON) {
       throw new HttpError(415, `Unsupported query format ${mediaTypeOf(ct)}`, { headers: { "Accept-Query": MEDIA.LWS_QUERY_JSON } });
     }
-    const contentType = negotiate(req.headers.accept, CONTAINER_MEDIA);
+    const contentType = negotiateLwsJson(req.headers.accept);
     if (!contentType) throw new HttpError(406, `Search results are available as ${CONTAINER_MEDIA.join(", ")}`, { headers: { Vary: "Accept" } });
     const constraints = parseFilter(parseJsonBody(await readBody(req), "filter document"));
     const items = storageResources()
@@ -196,7 +196,7 @@ export function createIndexService(app) {
     if (!entry || entry.snapshot.expires <= Date.now() || entry.snapshot.owner !== agent.sub) {
       throw new HttpError(404, "This search page has expired or is unknown; re-send the QUERY request");
     }
-    const contentType = negotiate(req.headers.accept, CONTAINER_MEDIA);
+    const contentType = negotiateLwsJson(req.headers.accept);
     if (!contentType) throw new HttpError(406, `Search results are available as ${CONTAINER_MEDIA.join(", ")}`, { headers: { Vary: "Accept" } });
     sendPage(req, res, entry.snapshot, entry.index, contentType);
   }

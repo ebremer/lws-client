@@ -6,7 +6,9 @@ import { decodeJwt, didKeyToPublicJwk, publicJwkToDidKey, publicKeyFromJwk, seri
 import { applyPatch, escapeSegment, PatchError } from "../lib/jsonpatch.mjs";
 import { parseRange } from "../lib/resources.mjs";
 import { sanitizeSlug } from "../lib/store.mjs";
-import { isAbsoluteIri, negotiate, parseEtagList, parseLinkHeader, preferences } from "../lib/util.mjs";
+import { isAbsoluteIri, MEDIA, negotiate, negotiateLwsJson, parseEtagList, parseLinkHeader, preferences } from "../lib/util.mjs";
+
+const LWS_JSONLD = MEDIA.LWS_JSONLD;
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`../../../conformance/fixtures/${name}`, import.meta.url), "utf8"));
 
@@ -70,6 +72,10 @@ describe("header parsing", () => {
   });
 
   test("content negotiation", () => {
+    assert.equal(negotiateLwsJson(undefined), LWS_JSONLD);
+    assert.equal(negotiateLwsJson("application/ld+json"), LWS_JSONLD);
+    assert.equal(negotiateLwsJson("application/lws+json, application/ld+json;q=0.5"), "application/lws+json");
+    assert.equal(negotiateLwsJson("text/turtle"), null);
     const media = ["application/lws+json", "application/ld+json", "application/json"];
     assert.equal(negotiate(undefined, media), "application/lws+json");
     assert.equal(negotiate("application/json", media), "application/json");
