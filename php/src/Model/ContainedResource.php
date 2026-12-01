@@ -17,13 +17,18 @@ final class ContainedResource implements \Stringable
     /** When {@see $modifiedRaw} is a date-time (an unparseable value is null here, not an error). */
     public readonly ?\DateTimeImmutable $modified;
 
+    /** @var list<Representation> the representations the listing describes, in order (none for a container) */
+    public readonly array $representations;
+
     /**
      * @param string $id the resource (absolute)
      * @param list<string> $types the `type` values as received
-     * @param ?string $format the media type (present for data resources)
-     * @param ?int $size the size in bytes
+     * @param ?string $format the media type of the first representation (present for data resources)
+     * @param ?int $size the size in bytes of the first representation
      * @param ?string $modifiedRaw the `modified` value as received
      * @param array<array-key, mixed> $raw the item object
+     * @param ?list<Representation> $representations the representations (null: one of `format` and `size`, when
+     *     there is a `format`); `format` and `size` should be the first one's
      */
     public function __construct(
         public readonly string $id,
@@ -32,8 +37,10 @@ final class ContainedResource implements \Stringable
         public readonly ?int $size = null,
         public readonly ?string $modifiedRaw = null,
         public readonly array $raw = [],
+        ?array $representations = null,
     ) {
         $this->modified = Dates::parseRfc3339($modifiedRaw);
+        $this->representations = $representations ?? ($format === null ? [] : [new Representation($format, $size)]);
     }
 
     /**
@@ -46,8 +53,10 @@ final class ContainedResource implements \Stringable
         $o = JsonAccess::object($json, 'A contained resource description');
         $idText = JsonAccess::str($o, 'id') ?? throw new ProtocolException('A contained resource description has no id');
         $id = Url::resolve($idText, $base) ?? throw new ProtocolException("Invalid contained resource id: $idText");
-        return new self($id, JsonAccess::types($o), JsonAccess::str($o, 'format'), JsonAccess::int($o, 'size'),
-            JsonAccess::str($o, 'modified'), $o);
+        $representations = Representation::listOf($o);
+        $first = $representations[0] ?? null;
+        return new self($id, JsonAccess::types($o), $first?->format, $first?->size, JsonAccess::str($o, 'modified'), $o,
+            $representations);
     }
 
     public function isContainer(): bool

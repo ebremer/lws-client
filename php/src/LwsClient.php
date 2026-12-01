@@ -74,8 +74,13 @@ final class LwsClient
     public const VERSION = '0.1.0';
     public const DEFAULT_USER_AGENT = 'lws-client-php/' . self::VERSION;
 
-    /** The `Accept` of storage description requests. */
-    public const ACCEPT_DESCRIPTION = MediaType::LWS_CID . ', ' . MediaType::LD_JSON . ';q=0.9, ' . MediaType::JSON . ';q=0.8';
+    /** The `Accept` of storage description requests: `application/cid`, then `application/lws+cid` of the earlier drafts. */
+    public const ACCEPT_DESCRIPTION = MediaType::CID . ', application/lws+cid;q=0.9, ' . MediaType::LD_JSON . ';q=0.8, ' . MediaType::JSON . ';q=0.7';
+    /**
+     * The `Accept` of reads of JSON-LD documents in the LWS profile (container and index pages, subscriptions, access
+     * requests and grants): the profile, then `application/lws+json` of the earlier drafts.
+     */
+    public const ACCEPT_LWS_JSONLD = MediaType::LWS_JSONLD . ', application/lws+json;q=0.9';
     private const ACCEPT_LINKSET = MediaType::LINKSET_JSON . ', ' . MediaType::JSON . ';q=0.5';
     private const REDIRECTS = [301, 302, 303, 307, 308];
     private const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS', 'QUERY'];
@@ -136,7 +141,8 @@ final class LwsClient
     }
 
     /**
-     * Retrieves and parses a storage description (`application/lws+cid`).
+     * Retrieves and parses a storage description (`application/cid`; `application/lws+cid` before 23 November 2026,
+     * or any JSON media type).
      *
      * @param Headers|iterable<array-key, mixed> $headers
      * @throws ProtocolException when the document is not a storage description
@@ -147,7 +153,7 @@ final class LwsClient
         $r = $this->call('GET', $url, null, new Headers(['Accept' => self::ACCEPT_DESCRIPTION]), $headers, $timeout);
         self::check($r);
         $ct = $r->headers->first('content-type');
-        if ($ct !== null && !HeaderLists::isJson($ct) && HeaderLists::essence($ct) !== MediaType::LWS_CID) {
+        if ($ct !== null && !HeaderLists::isStorageDescription($ct)) {
             throw new ProtocolException("The storage description has the unexpected media type $ct");
         }
         return StorageDescription::parse(JsonAccess::parse($r->body, 'The storage description'), $r->url);
@@ -195,15 +201,15 @@ final class LwsClient
     }
 
     /**
-     * Reads one page of a container listing (`Accept: application/lws+json`); also takes opaque page URLs. An
-     * `application/ld+json` or `application/json` answer, from servers of earlier drafts, is read the same way.
+     * Reads one page of a container listing (JSON-LD in the LWS profile); also takes opaque page URLs. An
+     * `application/lws+json` or `application/json` answer, from servers of earlier drafts, is read the same way.
      *
      * @param Headers|iterable<array-key, mixed> $headers
      * @throws ProtocolException when the response is not an LWS container representation
      */
     public function readContainer(string $url, Headers|iterable $headers = [], ?float $timeout = null): ContainerPage
     {
-        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => MediaType::LWS_JSON]), $headers, $timeout);
+        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => self::ACCEPT_LWS_JSONLD]), $headers, $timeout);
         $page = self::page($r);
         if (!$page->isContainer()) {
             throw new ProtocolException("{$r->url} is not a container (type [" . implode(', ', $page->types) . '])');
@@ -534,7 +540,7 @@ final class LwsClient
      */
     public function getSubscription(string $url, Headers|iterable $headers = [], ?float $timeout = null): Subscription
     {
-        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => MediaType::LWS_JSON]), $headers, $timeout);
+        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => self::ACCEPT_LWS_JSONLD]), $headers, $timeout);
         self::check($r);
         return Subscription::parse(JsonAccess::parse($r->body, 'The subscription'), $r->url, $r->url);
     }
@@ -644,7 +650,7 @@ final class LwsClient
      */
     public function readTypeIndex(string $url, Headers|iterable $headers = [], ?float $timeout = null): TypeIndexPage
     {
-        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => MediaType::LWS_JSON]), $headers, $timeout);
+        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => self::ACCEPT_LWS_JSONLD]), $headers, $timeout);
         self::check($r);
         self::requireLwsJson($r);
         return TypeIndexPage::parse(JsonAccess::parse($r->body, 'The type index'), self::metadata($r));
@@ -676,7 +682,7 @@ final class LwsClient
     public function searchTypes(string $serviceUrl, TypeQuery $query, Headers|iterable $headers = [], ?float $timeout = null): ContainerPage
     {
         $u = Url::requireHttp($serviceUrl, 'serviceUrl');
-        $h = new Headers(['Content-Type' => MediaType::LWS_QUERY_JSON, 'Accept' => MediaType::LWS_JSON]);
+        $h = new Headers(['Content-Type' => MediaType::LWS_QUERY_JSON, 'Accept' => self::ACCEPT_LWS_JSONLD]);
         return self::page($this->call('QUERY', $u, $query->encode(), $h, $headers, $timeout));
     }
 
@@ -698,7 +704,7 @@ final class LwsClient
                 return [$p->items, $p->next];
             },
             function (string $u) use ($headers, $timeout): array {
-                $p = self::page($this->call('GET', Url::requireHttp($u, 'url'), null, new Headers(['Accept' => MediaType::LWS_JSON]), $headers, $timeout));
+                $p = self::page($this->call('GET', Url::requireHttp($u, 'url'), null, new Headers(['Accept' => self::ACCEPT_LWS_JSONLD]), $headers, $timeout));
                 return [$p->items, $p->next];
             },
         );
@@ -830,7 +836,7 @@ final class LwsClient
 
     private static function jsonHeaders(): Headers
     {
-        return new Headers(['Content-Type' => MediaType::LWS_JSON, 'Accept' => MediaType::LWS_JSON]);
+        return new Headers(['Content-Type' => MediaType::LWS_JSONLD, 'Accept' => self::ACCEPT_LWS_JSONLD]);
     }
 
     private static function resource(Answer $r): ReadResult
@@ -852,8 +858,8 @@ final class LwsClient
     private static function requireLwsJson(Answer $r): void
     {
         $essence = HeaderLists::essence($r->headers->first('content-type'));
-        if ($essence !== null && $essence !== MediaType::LWS_JSON && $essence !== MediaType::LD_JSON && $essence !== MediaType::JSON) {
-            throw new ProtocolException("Unexpected media type $essence for an LWS JSON representation at {$r->url}");
+        if ($essence !== null && $essence !== MediaType::LD_JSON && $essence !== 'application/lws+json' && $essence !== MediaType::JSON) {
+            throw new ProtocolException("Unexpected media type $essence at {$r->url}, where JSON-LD in the LWS profile was expected");
         }
     }
 
@@ -898,7 +904,7 @@ final class LwsClient
     /** @param Headers|iterable<array-key, mixed> $headers */
     private function getJson(string $url, Headers|iterable $headers, ?float $timeout): mixed
     {
-        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => MediaType::LWS_JSON]), $headers, $timeout);
+        $r = $this->call('GET', Url::requireHttp($url, 'url'), null, new Headers(['Accept' => self::ACCEPT_LWS_JSONLD]), $headers, $timeout);
         self::check($r);
         return JsonAccess::parse($r->body, "The response of {$r->url}");
     }

@@ -25,7 +25,7 @@ use Ebremer\Lws\Model\StorageDescription;
 use Ebremer\Lws\Vocabulary;
 
 /**
- * The LWS authorization flow (OAuth 2.0 token exchange, RFC 8693):
+ * The LWS authorization flow of the LWS OAuth Profile (OAuth 2.0 token exchange, RFC 8693):
  *
  * 1. a request is answered `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the
  *    storage that holds the resource;
@@ -354,7 +354,7 @@ final class TokenExchangeAuthenticator implements Authenticator
             throw new AuthenticationException("Cannot read the storage description $storage: HTTP {$r->status}", null, null, $r->status);
         }
         $ct = $r->headers->first('content-type');
-        if ($ct !== null && !HeaderLists::isJson($ct) && HeaderLists::essence($ct) !== MediaType::LWS_CID) {
+        if ($ct !== null && !HeaderLists::isStorageDescription($ct)) {
             throw new AuthenticationException("The storage description $storage has the unexpected media type $ct", null, null, $r->status);
         }
         try {

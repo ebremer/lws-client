@@ -82,7 +82,7 @@ final class WebhookSigner
      * @return array<string, string> `content-type`, `content-digest`, `signature-input` and `signature`
      * @throws \InvalidArgumentException when the inbox URL is not absolute or the content type is not printable ASCII
      */
-    public function sign(string $url, string $body, string $contentType = MediaType::LWS_JSON, string $method = 'POST', ?int $created = null): array
+    public function sign(string $url, string $body, string $contentType = MediaType::LWS_JSONLD, string $method = 'POST', ?int $created = null): array
     {
         if (!Url::isHttp($url)) {
             throw new \InvalidArgumentException("The inbox URL must be an absolute http(s) URL: $url");

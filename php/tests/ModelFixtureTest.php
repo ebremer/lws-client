@@ -134,6 +134,10 @@ final class ModelFixtureTest extends TestCase
             self::assertSame($x['isDataResource'], $item->isDataResource());
             self::assertSame($x['format'], $item->format);
             self::assertSame($x['size'], $item->size);
+            self::assertSame($x['representations'], array_map(
+                static fn ($r): array => ['format' => $r->format, 'size' => $r->size],
+                $item->representations,
+            ));
             self::assertSame($x['types'], $item->types);
             if (array_key_exists('modified', $x)) {
                 self::assertSame($x['modified'], $item->modified?->format('Y-m-d\TH:i:s\Z'));

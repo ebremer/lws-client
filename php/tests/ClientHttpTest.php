@@ -30,6 +30,7 @@ use Ebremer\Lws\Json\Json;
 use Ebremer\Lws\Json\JsonPatch;
 use Ebremer\Lws\Json\JsonPointer;
 use Ebremer\Lws\LwsClient;
+use Ebremer\Lws\MediaType;
 use Ebremer\Lws\Model\ByteRange;
 use Ebremer\Lws\Model\Linkset;
 use Ebremer\Lws\Model\TypeQuery;
@@ -61,8 +62,8 @@ final class ClientHttpTest extends TestCase
                     $status = $r->method === 'HEAD' ? $headStatus : 200;
                     return FakeTransport::response($r, $status, $status === 200 ? ['Link' => '</>; rel="https://www.w3.org/ns/lws#storage"'] : []);
                 }
-                self::assertSame('application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8', $r->headers->first('accept'));
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+cid'], $sd['body']);
+                self::assertSame('application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7', $r->headers->first('accept'));
+                return FakeTransport::response($r, 200, $sd['headers'], $sd['body']);
             });
             $storage = $client->discoverStorage('https://storage.example/alice/notes/');
             self::assertSame($sd['expected']['storageRoot'], $storage->storageRoot());
@@ -82,6 +83,12 @@ final class ClientHttpTest extends TestCase
 
     public function testStorageDescriptionMediaTypeIsChecked(): void
     {
+        // application/cid, application/lws+cid of the earlier drafts, and JSON are read.
+        $sd = Fixtures::load('responses/storage-description.json');
+        foreach (['application/cid', 'application/lws+cid', 'application/ld+json', 'application/json'] as $type) {
+            $client = $this->client(static fn (HttpRequest $r): HttpResponse => FakeTransport::response($r, 200, ['Content-Type' => $type], $sd['body']));
+            self::assertSame($sd['expected']['storageRoot'], $client->getStorageDescription(self::S)->storageRoot(), $type);
+        }
         $client = $this->client(static fn (HttpRequest $r): HttpResponse => FakeTransport::response($r, 200, ['Content-Type' => 'text/turtle'], '<> a <x>.'));
         $this->expectException(ProtocolException::class);
         $client->getStorageDescription(self::S);
@@ -133,7 +140,7 @@ final class ClientHttpTest extends TestCase
             if ($page < 2) {
                 $links[] = '<?page=' . ($page + 1) . '>; rel="next"';
             }
-            return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json', 'Link' => $links],
+            return FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD, 'Link' => $links],
                 ['id' => '/c/', 'type' => 'Container', 'totalItems' => 12, 'items' => $items]);
         };
     }
@@ -145,7 +152,7 @@ final class ClientHttpTest extends TestCase
         self::assertSame(self::S . 'c/', $page->id);
         self::assertSame(12, $page->totalItems);
         self::assertSame(self::S . 'c/?page=1', $page->next);
-        self::assertSame('application/lws+json', $this->t->last()->headers->first('accept'));
+        self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', $this->t->last()->headers->first('accept'));
         $this->t->requests = [];
         $listing = $client->listContainer(self::S . 'c/');
         self::assertSame([], $this->t->requests, 'nothing is fetched before iterating');
@@ -159,6 +166,15 @@ final class ClientHttpTest extends TestCase
         self::assertCount(1, $this->t->requests, 'take() stops after the page it needs');
         // Iterating again starts from the first page.
         self::assertCount(12, iterator_to_array($listing, false));
+    }
+
+    public function testContainerOfTheEarlierDraftsIsRead(): void
+    {
+        $client = $this->client(static fn (HttpRequest $r): HttpResponse => FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json'],
+            ['type' => 'Container', 'items' => [['id' => 'a.txt', 'type' => 'DataResource', 'format' => 'text/plain', 'size' => 3]]]));
+        $item = $client->readContainer(self::S . 'c/')->items[0];
+        self::assertSame(['text/plain', 3], [$item->format, $item->size]);
+        self::assertSame([['text/plain', 3]], array_map(static fn ($x): array => [$x->format, $x->size], $item->representations));
     }
 
     public function testListingStopsAtARepeatedPage(): void
@@ -350,7 +366,7 @@ final class ClientHttpTest extends TestCase
         $client = $this->client(static function (HttpRequest $r) use ($sub): HttpResponse {
             return match ($r->method) {
                 'POST' => FakeTransport::response($r, 201, $sub['response']['headers'], $sub['response']['body']),
-                'GET' => FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json'], ['type' => 'WebhookSubscription', 'expires' => '2026-06-09T12:00:00Z']),
+                'GET' => FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD], ['type' => 'WebhookSubscription', 'expires' => '2026-06-09T12:00:00Z']),
                 default => FakeTransport::response($r, 204),
             };
         });
@@ -361,8 +377,10 @@ final class ClientHttpTest extends TestCase
         $s = $client->subscribe($service, $request);
         self::assertSame($sub['expected']['subscription'], $s->url);
         self::assertSame(Json::encode($sub['expectedRequestBody']), $this->t->last()->body);
-        self::assertSame(['application/lws+json', 'application/lws+json'], [$this->t->last()->headers->first('content-type'), $this->t->last()->headers->first('accept')]);
+        self::assertSame(['application/ld+json; profile="https://www.w3.org/ns/lws/v1"', 'application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9'],
+            [$this->t->last()->headers->first('content-type'), $this->t->last()->headers->first('accept')]);
         $got = $client->getSubscription($s->url);
+        self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', $this->t->last()->headers->first('accept'));
         self::assertSame($s->url, $got->url);
         self::assertSame('WebhookSubscription', $got->type);
         $client->unsubscribe($s->url);
@@ -381,14 +399,16 @@ final class ClientHttpTest extends TestCase
         $fx = Fixtures::load('responses/access.json');
         $client = $this->client(static fn (HttpRequest $r): HttpResponse => match ($r->method) {
             'POST' => FakeTransport::response($r, 201, ['Location' => 'r1']),
-            'GET' => FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json'], str_contains($r->url, 'grants') ? $fx['grant'] : $fx['request']),
+            'GET' => FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD], str_contains($r->url, 'grants') ? $fx['grant'] : $fx['request']),
             default => FakeTransport::response($r, 204),
         });
         $policy = new AccessPolicy(['read'], 'did:key:zDnae', AccessTarget::containers(self::S . 'c/'));
         $location = $client->requestAccess(self::S . 'access/requests/', AccessRequest::create(self::S, [$policy]));
         self::assertSame(self::S . 'access/requests/r1', $location);
+        self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1"', $this->t->last()->headers->first('content-type'));
         self::assertSame('{"@context":["https://www.w3.org/ns/lws/v1"],"type":["AccessRequest"],"storage":"https://storage.example/","access":[{"type":["AccessPolicy"],"action":["read"],"assignee":"did:key:zDnae","target":{"type":"Container","value":["https://storage.example/c/"]}}]}', $this->t->last()->body);
         self::assertEquals($fx['request'], $client->getAccessRequest($location)->raw);
+        self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', $this->t->last()->headers->first('accept'));
         self::assertSame(self::S . 'access/grants/r1', $client->grantAccess(self::S . 'access/grants/', AccessGrant::create(self::S, [$policy])));
         self::assertSame('AccessGrant', $client->getAccessGrant(self::S . 'access/grants/r1')->types[0]);
         $client->revokeAccessGrant(self::S . 'access/grants/r1');
@@ -403,26 +423,27 @@ final class ClientHttpTest extends TestCase
                 return FakeTransport::response($r, 204, ['Accept-Query' => '"application/lws-query+json", application/sparql-query', 'Allow' => 'QUERY, OPTIONS']);
             }
             if ($r->method === 'QUERY') {
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json', 'Link' => '</types/search/p/2>; rel="next"'],
+                return FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD, 'Link' => '</types/search/p/2>; rel="next"'],
                     ['type' => 'ContainerPage', 'items' => [['id' => '/a', 'type' => 'DataResource']]]);
             }
             if (str_contains($r->url, '/search/p/2')) {
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json'], ['type' => 'ContainerPage', 'items' => [['id' => '/b']]]);
+                return FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD], ['type' => 'ContainerPage', 'items' => [['id' => '/b']]]);
             }
             if (str_ends_with($r->url, '/types/index')) {
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json', 'Link' => '<index?p=2>; rel="next"'],
+                return FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD, 'Link' => '<index?p=2>; rel="next"'],
                     ['type' => 'TypeIndex', 'totalItems' => 3, 'items' => ['https://schema.org/Person', ['id' => 'https://schema.org/Event']]]);
             }
-            return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+json'], ['type' => 'TypeIndex', 'items' => ['https://schema.org/Place']]);
+            return FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD], ['type' => 'TypeIndex', 'items' => ['https://schema.org/Place']]);
         });
         $page = $client->readTypeIndex(self::S . 'types/index');
+        self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', $this->t->last()->headers->first('accept'));
         self::assertSame([3, ['https://schema.org/Person', 'https://schema.org/Event'], self::S . 'types/index?p=2'], [$page->totalItems, $page->types, $page->next]);
         self::assertSame(['https://schema.org/Person', 'https://schema.org/Event', 'https://schema.org/Place'], $client->listTypes(self::S . 'types/index')->toArray());
         $q = TypeQuery::create()->allOf('https://schema.org/Person');
         $first = $client->searchTypes(self::S . 'types/search', $q);
         self::assertSame(self::S . 'types/search', $first->id, 'the page URL stands in for a missing id');
         $r = $this->t->last();
-        self::assertSame(['QUERY', 'application/lws-query+json', 'application/lws+json', '{"type":["https://schema.org/Person"]}'],
+        self::assertSame(['QUERY', 'application/lws-query+json', 'application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', '{"type":["https://schema.org/Person"]}'],
             [$r->method, $r->headers->first('content-type'), $r->headers->first('accept'), $r->body]);
         $this->t->requests = [];
         self::assertSame([self::S . 'a', self::S . 'b'], array_map(static fn ($i) => $i->id, $client->searchAll(self::S . 'types/search', $q)->toArray()));

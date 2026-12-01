@@ -78,6 +78,16 @@ final class HeaderLists
         return $e !== null && ($e === 'application/json' || str_ends_with($e, '+json'));
     }
 
+    /**
+     * Whether a storage description may have this media type: `application/cid`, `application/lws+cid` of the drafts
+     * before 23 November 2026, or any JSON one.
+     */
+    public static function isStorageDescription(?string $contentType): bool
+    {
+        $e = self::essence($contentType);
+        return self::isJson($contentType) || $e === 'application/cid' || $e === 'application/lws+cid';
+    }
+
     /** The `charset` parameter, or null. */
     public static function charset(?string $contentType): ?string
     {

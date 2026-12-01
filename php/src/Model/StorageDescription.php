@@ -14,7 +14,7 @@ use Ebremer\Lws\ServiceType;
 use Ebremer\Lws\Vocabulary;
 
 /**
- * A storage description (`application/lws+cid`), a controlled identifier document of type `Storage`: its services,
+ * A storage description (`application/cid`), a controlled identifier document of type `Storage`: its services,
  * capabilities and verification methods (the keys that sign webhook deliveries).
  */
 final class StorageDescription implements \Stringable

@@ -90,7 +90,7 @@ final class AuthFlowTest extends TestCase
                 ['resource' => self::STORAGE . substr($r->url, strlen(self::PRM)), 'authorization_servers' => $this->authorizationServers ?? [$this->asUri]]);
         }
         if ($r->url === self::STORAGE && $r->method === 'GET' && !$r->headers->has('authorization')) {
-            return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+cid'], self::description(self::STORAGE, $this->root));
+            return FakeTransport::response($r, 200, ['Content-Type' => 'application/cid'], self::description(self::STORAGE, $this->root));
         }
         $expected = $this->valid[self::STORAGE] ?? null;
         if ($expected !== null && $r->headers->first('authorization') === "Bearer $expected") {
@@ -146,7 +146,7 @@ final class AuthFlowTest extends TestCase
             [$form['grant_type'], $form['resource'], $form['subject_token_type']]);
         $requests = $this->transport->requests;
         self::assertSame(['application/json', null], [$requests[1]->headers->first('accept'), $requests[1]->headers->first('authorization')]);
-        self::assertSame(['application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8', null],
+        self::assertSame(['application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7', null],
             [$requests[2]->headers->first('accept'), $requests[2]->headers->first('authorization')]);
         self::assertSame('application/x-www-form-urlencoded', $requests[4]->headers->first('content-type'));
         self::assertSame('Bearer tok-1', $requests[5]->headers->first('authorization'));
@@ -175,7 +175,7 @@ final class AuthFlowTest extends TestCase
         // A storage described at /s whose root is /data/: the token is for the storage, and is sent to both.
         $this->override = function (HttpRequest $r): ?HttpResponse {
             if ($r->url === self::STORAGE . 's' && !$r->headers->has('authorization')) {
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+cid'], self::description(self::STORAGE . 's', self::STORAGE . 'data/'));
+                return FakeTransport::response($r, 200, ['Content-Type' => 'application/cid'], self::description(self::STORAGE . 's', self::STORAGE . 'data/'));
             }
             if (str_starts_with($r->url, self::STORAGE . 'data/') || str_starts_with($r->url, self::STORAGE . 's/')) {
                 $auth = $r->headers->first('authorization');
@@ -270,7 +270,7 @@ final class AuthFlowTest extends TestCase
         $this->override = function (HttpRequest $r): ?HttpResponse {
             $auth = $r->headers->first('authorization');
             if ($r->url === self::STORAGE . 'storage_1' && $auth === null) {
-                return FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+cid'], self::description(self::STORAGE . 'storage_1', self::STORAGE . 'storage_1/'));
+                return FakeTransport::response($r, 200, ['Content-Type' => 'application/cid'], self::description(self::STORAGE . 'storage_1', self::STORAGE . 'storage_1/'));
             }
             if (!str_starts_with($r->url, self::STORAGE . 'services/')) {
                 return null;
@@ -389,7 +389,7 @@ final class AuthFlowTest extends TestCase
         foreach ($decoys as $decoy) {
             $this->override = static fn (HttpRequest $r): ?HttpResponse => match ($r->url) {
                 self::STORAGE . 'decoy' => $decoy($r),
-                self::STORAGE . 'vault/' => FakeTransport::response($r, 200, ['Content-Type' => 'application/lws+cid'], self::description(self::STORAGE . 'vault/', 'https://evil.example/vault/')),
+                self::STORAGE . 'vault/' => FakeTransport::response($r, 200, ['Content-Type' => 'application/cid'], self::description(self::STORAGE . 'vault/', 'https://evil.example/vault/')),
                 default => null,
             };
             try {

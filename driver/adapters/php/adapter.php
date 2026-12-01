@@ -41,6 +41,7 @@ use Ebremer\Lws\Model\CreateResult;
 use Ebremer\Lws\Model\Linkset;
 use Ebremer\Lws\Model\MoveResult;
 use Ebremer\Lws\Model\ReadResult;
+use Ebremer\Lws\Model\Representation;
 use Ebremer\Lws\Model\ResourceMetadata;
 use Ebremer\Lws\Model\Service;
 use Ebremer\Lws\Model\StorageDescription;
@@ -394,7 +395,9 @@ function metadata_result(ResourceMetadata $m): array
 /** @return array<string, mixed> */
 function item_result(ContainedResource $i): array
 {
-    return members(['id' => $i->id, 'types' => $i->types, 'format' => $i->format, 'size' => $i->size, 'modified' => $i->modifiedRaw]);
+    $representations = array_map(static fn (Representation $r): array => members(['format' => $r->format, 'size' => $r->size]), $i->representations);
+    return members(['id' => $i->id, 'types' => $i->types, 'format' => $i->format, 'size' => $i->size, 'modified' => $i->modifiedRaw,
+        'representations' => $representations === [] ? null : $representations]);
 }
 
 /** @return array<string, mixed> */

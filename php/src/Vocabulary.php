@@ -14,7 +14,7 @@ final class Vocabulary
 {
     public const LWS_NS = 'https://www.w3.org/ns/lws#';
     public const LWS_CONTEXT = 'https://www.w3.org/ns/lws/v1';
-    /** The LWS profile, the `profile` of RDF media types whose representations match `application/lws+json`. */
+    /** The LWS profile, the `profile` of JSON-LD and other RDF media types in which LWS documents are represented. */
     public const LWS_PROFILE = 'https://www.w3.org/ns/lws/v1';
     public const CID_CONTEXT = 'https://www.w3.org/ns/cid/v1';
     public const ACTIVITYSTREAMS_CONTEXT = 'https://www.w3.org/ns/activitystreams';

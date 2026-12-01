@@ -31,7 +31,7 @@ final class ProtectedResourceMetadata
      * Parses a metadata document.
      *
      * @throws ProtocolException when it is not an object, `resource` is not a string, or `authorization_servers` is
-     *     not a non-empty array of strings (RFC 9728 requires `resource`, lws10-core `authorization_servers`)
+     *     not a non-empty array of strings (RFC 9728 requires `resource`, the LWS OAuth Profile `authorization_servers`)
      */
     public static function parse(mixed $json): self
     {

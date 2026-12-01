@@ -1,11 +1,19 @@
 # LWS Client for PHP
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-11-09 (the Working Draft of 9 November 2026, `w3c/lws-protocol` db64f56):
-discovery, resources and containers, linkset metadata, moving resources between containers, OAuth 2.0 token exchange
-after RFC 9728 discovery with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`)
-authentication suites, webhook notifications with RFC 9421 signature verification (and signing, for servers), access
-requests and grants, and the type index / type search services.
+specifications, as they stood on 2026-11-30 (the drafts of 30 November 2026, `w3c/lws-protocol` 81768d3, with the
+core Working Draft of 23 November 2026): discovery, resources and containers, linkset metadata, moving resources
+between containers, OAuth 2.0 token exchange after RFC 9728 discovery as the LWS OAuth Profile describes it, with the
+OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
+notifications with RFC 9421 signature verification (and signing, for servers), access requests and grants, and the
+type index / type search services.
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
+(`MediaType::LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`), and a storage description is
+`application/cid` (`MediaType::CID`). The client sends request bodies in the profile and asks for it first; it still
+reads `application/lws+json` and `application/lws+cid` from servers of the drafts before 23 November 2026. A listed
+item's `representations` (`Representation`: `format`, `size`) come from its `representations` member, or from its own
+`format` and `size` in the earlier drafts; `$item->format` and `$item->size` are the first representation's.
 
 * PHP 8.2 or later, with the bundled extensions ext-curl, ext-openssl and ext-sodium; no Composer dependencies
 * Operation options are named arguments (`slug:`, `ifMatch:`, `recursive:`, `headers:`, `timeout:`); listings are
@@ -163,7 +171,7 @@ is sent.
 
 ## Authentication
 
-`TokenExchangeAuthenticator` runs the LWS flow. A `401` carries `WWW-Authenticate: Bearer resource_metadata="…"` and
+`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile. A `401` carries `WWW-Authenticate: Bearer resource_metadata="…"` and
 a `Link` to the storage that holds the resource. Before it asks for a token, the authenticator checks what the `401`
 said against the URL it requested: the metadata URL is on that origin, the protected resource metadata (RFC 9728)
 describes that very URL, and the storage's description (read without credentials, and cached until `clear()`) puts

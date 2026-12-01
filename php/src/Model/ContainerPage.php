@@ -13,7 +13,7 @@ use Ebremer\Lws\ResourceType;
 use Ebremer\Lws\Vocabulary;
 
 /**
- * One page of a container listing (`application/lws+json`), or of type search results. Pagination links come from
+ * One page of a container listing (JSON-LD in the LWS profile), or of type search results. Pagination links come from
  * the `Link` headers; every URL is absolute.
  */
 final class ContainerPage implements \Stringable
