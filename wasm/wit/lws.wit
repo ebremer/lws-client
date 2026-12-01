@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The lws-client as a WebAssembly component: a client of the W3C Linked Web Storage (LWS)
-// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-10-19.
+// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-11-30.
 // It is the Rust client of ../rust, built for wasm32-wasip2; its requests go out through the
 // host's wasi:http, and the host does TLS.
 //
@@ -94,12 +94,23 @@ interface types {
         document: option<json>,
     }
 
+    /// A representation of a listed data resource.
+    record representation {
+        /// Its media type.
+        format: string,
+        /// Its size in bytes.
+        size: option<u64>,
+    }
+
     /// A member of a container, or a search result.
     record item {
         id: string,
         types: list<string>,
-        /// Its media type.
+        /// The representations of a data resource, in the listing's order (a container has none).
+        representations: list<representation>,
+        /// The first representation's media type.
         format: option<string>,
+        /// The first representation's size.
         size: option<u64>,
         /// When it last changed, as the server wrote it.
         modified: option<string>,

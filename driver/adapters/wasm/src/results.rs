@@ -96,13 +96,27 @@ pub(crate) fn metadata(m: &Metadata) -> Value {
         .into()
 }
 
-/// Item (`ContainedResource`).
+/// Item (`ContainedResource`); `representations` when it has any.
 pub(crate) fn item(i: &Item) -> Value {
+    let representations: Vec<Value> = i
+        .representations
+        .iter()
+        .map(|r| {
+            Object::new()
+                .set("format", r.format.clone())
+                .opt("size", r.size)
+                .into()
+        })
+        .collect();
     Object::new()
         .set("id", i.id.as_str())
         .set("types", i.types.clone())
         .opt("format", i.format.clone())
         .opt("size", i.size)
+        .opt(
+            "representations",
+            (!representations.is_empty()).then_some(representations),
+        )
         .opt("modified", i.modified.clone())
         .into()
 }

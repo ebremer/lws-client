@@ -6,9 +6,12 @@ language that can host components: Rust, Python, Go and .NET through
 [Wasmtime](https://wasmtime.dev/), and JavaScript through [jco](https://github.com/bytecodealliance/jco).
 
 It is the same client as the Rust crate, with the same behaviour on the wire, and tracks the same
-specifications: the W3C LWS Working Draft of 9 November 2026 (`w3c/lws-protocol` commit `db64f56`),
-with authorization server discovery through protected resource metadata (RFC 9728) and moving
-resources between containers. The difference is the
+specifications: the W3C LWS drafts of 30 November 2026 (`w3c/lws-protocol` commit `81768d3`, with the
+core Working Draft of 23 November 2026), with authorization server discovery through protected resource
+metadata (RFC 9728, the LWS OAuth Profile), moving resources between containers, JSON-LD in the LWS
+profile (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, with `application/lws+json`
+still read), `application/cid` storage descriptions (`application/lws+cid` still read) and the
+`representations` of listed data resources. The difference is the
 transport: on `wasm32-wasip2` the crate sends its requests through the host's `wasi:http` instead of
 reqwest (see `rust/src/transport/`). The host does TLS, and decides which hosts the component may
 reach.
@@ -33,7 +36,7 @@ needs no files and no sockets.
 
 | Interface | What |
 |---|---|
-| `types` | the values: `metadata`, `read-result`, `page`, `item`, `storage-description` (with its `move-capability`), `linkset-document`, `moved`, `subscription`, `patch-operation`, `type-query`, and `error` with its `error-kind` |
+| `types` | the values: `metadata`, `read-result`, `page`, `item` (with its `representations`; `format` and `size` are the first one's), `storage-description` (with its `move-capability`), `linkset-document`, `moved`, `subscription`, `patch-operation`, `type-query`, and `error` with its `error-kind` |
 | `client` (export) | the `client` resource and the operations of the [API contract](../design/client-api.md), from `discover-storage` to `search-all` (`move` among them); the lazy listings are the `items` and `type-iris` resources |
 | `webhook` (export) | the `verifier` resource: verifies signed notification deliveries (RFC 9421, RFC 9530) |
 | `token-source` (import) | subject tokens from the host, for an `openid` or `saml` client created with `subject-token.host`: for a token exchange at `issuer`, for an access token to `storage` |

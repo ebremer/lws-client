@@ -14,8 +14,9 @@ use serde_json::{Map, Value};
 use crate::bindings::ebremer::lws::types::{
     Created, Error, ErrorKind, Header, HttpError, Item, Link as WitLink,
     LinksetDocument as WitLinkset, Metadata, MoveCapability, Moved, Page, PatchOp, PatchOperation,
-    QueryGroup, Service, StorageDescription as WitStorage, Subscription as WitSubscription,
-    TypeIndexPage as WitTypeIndexPage, TypeQuery, Updated, VerificationMethod,
+    QueryGroup, Representation, Service, StorageDescription as WitStorage,
+    Subscription as WitSubscription, TypeIndexPage as WitTypeIndexPage, TypeQuery, Updated,
+    VerificationMethod,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -285,6 +286,14 @@ pub(crate) fn item(i: &ContainedResource) -> Item {
     Item {
         id: url_text(&i.id),
         types: i.types.clone(),
+        representations: i
+            .representations
+            .iter()
+            .map(|r| Representation {
+                format: r.format.clone(),
+                size: r.size,
+            })
+            .collect(),
         format: i.format.clone(),
         size: i.size,
         modified: i.modified_raw.clone(),
