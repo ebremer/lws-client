@@ -11,8 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 
 /**
- * A storage description (`application/lws+cid`): a controlled identifier document listing the storage's
- * services, capabilities and keys.
+ * A storage description (`application/cid`; `application/lws+cid` in the drafts before 23 November 2026): a
+ * controlled identifier document listing the storage's services, capabilities and keys.
  *
  * @property id the storage identifier (absolute)
  * @property authentication references (strings) or embedded verification methods

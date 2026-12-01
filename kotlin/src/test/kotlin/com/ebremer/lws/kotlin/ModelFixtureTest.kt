@@ -121,6 +121,11 @@ class ModelFixtureTest {
             assertEquals(x.bool("isDataResource"), item.isDataResource)
             assertEquals(x.strOrNull("format"), item.format)
             assertEquals(x.longOrNull("size"), item.size)
+            assertEquals(
+                x.arr("representations").map { it.jsonObject.let { r -> r.str("format") to r.longOrNull("size") } },
+                item.representations.map { it.format to it.size },
+                "representations of ${item.id}",
+            )
             assertEquals(x.strings("types"), item.types)
             if ("modified" in x) assertEquals(x.strOrNull("modified"), item.modified?.truncatedTo(ChronoUnit.SECONDS)?.toString())
             x.strOrNull("modifiedRaw")?.let { assertEquals(it, item.modifiedRaw) }
@@ -129,6 +134,28 @@ class ModelFixtureTest {
         // A page body that is not a page.
         assertFailsWith<ProtocolException> { ContainerPage.parse(json("""{"items":"nope"}"""), metadata(f.str("url"), 200, JsonObject(emptyMap()))) }
         assertFailsWith<ProtocolException> { ContainerPage.parse(json("[]"), metadata(f.str("url"), 200, JsonObject(emptyMap()))) }
+    }
+
+    @Test
+    fun representationsOfAListedMember() {
+        val base = URI("https://s.example/")
+        val item = ContainedResource.parse(
+            json(
+                """{"id":"a","type":"DataResource","format":"text/old","representations":["text/plain",{"format":"text/plain","size":-1},""" +
+                    """{"format":"text/html","size":1.5},{"format":7},{"format":"text/csv","size":"12"},{"format":"text/xml","size":0}]}""",
+            ),
+            base,
+        )
+        assertEquals(
+            listOf<Pair<String, Long?>>("text/plain" to null, "text/html" to null, "text/csv" to null, "text/xml" to 0L),
+            item.representations.map { it.format to it.size },
+        )
+        assertEquals("text/plain", item.format)
+        assertNull(item.size)
+        // A representations member, even an empty one, is read instead of a format of the member's own.
+        val none = ContainedResource.parse(json("""{"id":"b","format":"text/old","size":3,"representations":[]}"""), base)
+        assertEquals(emptyList(), none.representations)
+        assertNull(none.format)
     }
 
     @Test

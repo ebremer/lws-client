@@ -104,7 +104,8 @@ public class LwsClient(
     }
 
     /**
-     * Retrieves and parses a storage description (`application/lws+cid`).
+     * Retrieves and parses a storage description (`application/cid`; `application/lws+cid` in the drafts before
+     * 23 November 2026). The description is read as JSON whatever its media type.
      *
      * @throws ProtocolException when the document is not a storage description
      */
@@ -112,10 +113,6 @@ public class LwsClient(
         val url = Urls.requireHttp(storageUrl, "storageUrl")
         val r = call("GET", url, null, Headers.of("Accept" to ACCEPT_DESCRIPTION), headers, timeout)
         check(r)
-        val ct = r.headers["content-type"]
-        if (ct != null && !HeaderLists.isJson(ct) && HeaderLists.essence(ct) != MediaType.LWS_CID) {
-            throw ProtocolException("The storage description has the unexpected media type $ct")
-        }
         return StorageDescription.parse(JsonAccess.parse(r.body, "The storage description"), r.url)
     }
 
@@ -155,12 +152,13 @@ public class LwsClient(
     }
 
     /**
-     * Reads one page of a container listing (`Accept: application/lws+json`); also takes opaque page URLs.
+     * Reads one page of a container listing (JSON-LD in the LWS profile, `application/lws+json` after it); also takes
+     * opaque page URLs.
      *
      * @throws ProtocolException when the response is not an LWS container representation
      */
     public suspend fun readContainer(url: URI, headers: Map<String, String> = emptyMap(), timeout: Duration? = null): ContainerPage {
-        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to MediaType.LWS_JSON), headers, timeout)
+        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to ACCEPT_LWS_JSONLD), headers, timeout)
         val page = page(r)
         if (!page.isContainer) throw ProtocolException("${r.url} is not a container (type [${page.types.joinToString(", ")}])")
         return page
@@ -468,7 +466,7 @@ public class LwsClient(
 
     /** Retrieves a subscription's current state. */
     public suspend fun getSubscription(url: URI, headers: Map<String, String> = emptyMap(), timeout: Duration? = null): Subscription {
-        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to MediaType.LWS_JSON), headers, timeout)
+        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to ACCEPT_LWS_JSONLD), headers, timeout)
         check(r)
         return Subscription.parse(JsonAccess.parse(r.body, "The subscription"), r.url, r.url)
     }
@@ -517,7 +515,7 @@ public class LwsClient(
 
     /** Reads a type index page (the service endpoint, or an opaque page URL). */
     public suspend fun readTypeIndex(url: URI, headers: Map<String, String> = emptyMap(), timeout: Duration? = null): TypeIndexPage {
-        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to MediaType.LWS_JSON), headers, timeout)
+        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to ACCEPT_LWS_JSONLD), headers, timeout)
         check(r)
         requireLwsJson(r)
         return TypeIndexPage.parse(JsonAccess.parse(r.body, "The type index"), metadata(r))
@@ -537,7 +535,7 @@ public class LwsClient(
      */
     public suspend fun searchTypes(serviceUrl: URI, query: TypeQuery, headers: Map<String, String> = emptyMap(), timeout: Duration? = null): ContainerPage {
         val u = Urls.requireHttp(serviceUrl, "serviceUrl")
-        val h = Headers.of("Content-Type" to MediaType.LWS_QUERY_JSON, "Accept" to MediaType.LWS_JSON)
+        val h = Headers.of("Content-Type" to MediaType.LWS_QUERY_JSON, "Accept" to ACCEPT_LWS_JSONLD)
         return page(call("QUERY", u, query.encode().toByteArray(Charsets.UTF_8), h, headers, timeout))
     }
 
@@ -550,7 +548,7 @@ public class LwsClient(
             serviceUrl,
             { searchTypes(serviceUrl, q, headers, timeout).let { it.items to it.next } },
             { u ->
-                page(call("GET", Urls.requireHttp(u, "url"), null, Headers.of("Accept" to MediaType.LWS_JSON), headers, timeout)).let { it.items to it.next }
+                page(call("GET", Urls.requireHttp(u, "url"), null, Headers.of("Accept" to ACCEPT_LWS_JSONLD), headers, timeout)).let { it.items to it.next }
             },
         )
     }
@@ -679,8 +677,8 @@ public class LwsClient(
 
     private fun requireLwsJson(r: Answer) {
         val essence = HeaderLists.essence(r.headers["content-type"])
-        if (essence != null && essence != MediaType.LWS_JSON && essence != MediaType.LD_JSON && essence != MediaType.JSON) {
-            throw ProtocolException("Unexpected media type $essence for an LWS JSON representation at ${r.url}")
+        if (essence != null && essence != MediaType.LD_JSON && essence != MediaType.LWS_JSON && essence != MediaType.JSON) {
+            throw ProtocolException("Unexpected media type $essence at ${r.url} (expected JSON-LD in the LWS profile, ${MediaType.LWS_JSONLD})")
         }
     }
 
@@ -705,7 +703,7 @@ public class LwsClient(
     }
 
     private suspend fun getJson(url: URI, headers: Map<String, String>, timeout: Duration?): JsonElement {
-        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to MediaType.LWS_JSON), headers, timeout)
+        val r = call("GET", Urls.requireHttp(url, "url"), null, Headers.of("Accept" to ACCEPT_LWS_JSONLD), headers, timeout)
         check(r)
         return JsonAccess.parse(r.body, "The response of ${r.url}")
     }
@@ -730,10 +728,18 @@ public class LwsClient(
         public const val VERSION: String = "0.1.0"
         public const val DEFAULT_USER_AGENT: String = "lws-client-kotlin/$VERSION"
 
-        internal const val ACCEPT_DESCRIPTION: String = "${MediaType.LWS_CID}, ${MediaType.LD_JSON};q=0.9, ${MediaType.JSON};q=0.8"
+        internal const val ACCEPT_DESCRIPTION: String =
+            "${MediaType.CID}, ${MediaType.LWS_CID};q=0.9, ${MediaType.LD_JSON};q=0.8, ${MediaType.JSON};q=0.7"
+
+        /**
+         * The `Accept` of every read of a JSON-LD document in the LWS profile (a container, a subscription, an access
+         * request or grant, an index page): the profile first, then `application/lws+json` for a server of the drafts
+         * before 23 November 2026.
+         */
+        internal const val ACCEPT_LWS_JSONLD: String = "${MediaType.LWS_JSONLD}, ${MediaType.LWS_JSON};q=0.9"
         private const val ACCEPT_LINKSET = "${MediaType.LINKSET_JSON}, ${MediaType.JSON};q=0.5"
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
         private val SAFE_METHODS = setOf("GET", "HEAD", "OPTIONS", "QUERY")
-        private val JSON_HEADERS = Headers.of("Content-Type" to MediaType.LWS_JSON, "Accept" to MediaType.LWS_JSON)
+        private val JSON_HEADERS = Headers.of("Content-Type" to MediaType.LWS_JSONLD, "Accept" to ACCEPT_LWS_JSONLD)
     }
 }

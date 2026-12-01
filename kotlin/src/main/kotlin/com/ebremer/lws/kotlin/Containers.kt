@@ -13,23 +13,66 @@ import java.net.URI
 import java.time.Instant
 
 /**
+ * One representation of a data resource, as a container listing describes it (lws10-core since 23 November 2026,
+ * #277): its media type and, when the server gives it, its size.
+ *
+ * @property format the media type
+ * @property size the size in bytes (null unless the server gave a non-negative integer)
+ * @property raw the representation object (for a member of the drafts before 23 November 2026, the member itself)
+ */
+public class Representation(
+    public val format: String,
+    public val size: Long? = null,
+    public val raw: JsonObject = JsonObject(emptyMap()),
+) {
+    override fun toString(): String = if (size == null) format else "$format ($size bytes)"
+
+    internal companion object {
+        /**
+         * The representations of a listed member, in order. A `representations` member that is a single object counts
+         * as a list of one, and an entry that is not an object or has no string `format` is skipped. A member without
+         * `representations` but with a string `format` of its own (the drafts before 23 November 2026) has one
+         * representation, of that format and its `size`. Otherwise (a container) none.
+         */
+        fun listed(item: JsonObject): List<Representation> = when (val r = item["representations"]) {
+            null, JsonNull -> JsonAccess.str(item, "format")?.let { listOf(Representation(it, size(item), item)) } ?: emptyList()
+            is JsonArray -> r.mapNotNull(::of)
+            else -> listOfNotNull(of(r))
+        }
+
+        private fun of(entry: JsonElement): Representation? {
+            val o = entry as? JsonObject ?: return null
+            val format = JsonAccess.str(o, "format") ?: return null
+            return Representation(format, size(o), o)
+        }
+
+        /** `size`, when it is a non-negative integer (a number with no fraction). */
+        private fun size(o: JsonObject): Long? = JsonAccess.long(o, "size")?.takeIf { it >= 0 }
+    }
+}
+
+/**
  * A member of a container listing (or a type search result).
  *
  * @property id the resource (absolute)
  * @property types the `type` values as received
- * @property format the media type (present for data resources)
- * @property size the size in bytes
+ * @property representations the representations of a data resource, in the listing's order (none for a container)
  * @property modifiedRaw the `modified` value as received
  * @property raw the item object
  */
 public class ContainedResource(
     public val id: URI,
     public val types: List<String> = emptyList(),
-    public val format: String? = null,
-    public val size: Long? = null,
+    public val representations: List<Representation> = emptyList(),
     public val modifiedRaw: String? = null,
     public val raw: JsonObject = JsonObject(emptyMap()),
 ) {
+    /** The media type of the first representation (lws10-core requires one for a data resource). */
+    public val format: String? get() = representations.firstOrNull()?.format
+
+    /** The size in bytes of the first representation. */
+    public val size: Long? get() = representations.firstOrNull()?.size
+
     /** When [modifiedRaw] is a date-time (an unparseable value is null here, not an error). */
     public val modified: Instant? = Dates.parseRfc3339(modifiedRaw)
 
@@ -52,13 +95,13 @@ public class ContainedResource(
             val idText = JsonAccess.str(o, "id") ?: throw ProtocolException("A contained resource description has no id")
             val id = Urls.resolve(idText, base?.toString())?.let(Urls::toUri)
                 ?: throw ProtocolException("Invalid contained resource id: $idText")
-            return ContainedResource(id, JsonAccess.types(o), JsonAccess.str(o, "format"), JsonAccess.long(o, "size"), JsonAccess.str(o, "modified"), o)
+            return ContainedResource(id, JsonAccess.types(o), Representation.listed(o), JsonAccess.str(o, "modified"), o)
         }
     }
 }
 
 /**
- * One page of a container listing (`application/lws+json`), or of type search results. Pagination links come from
+ * One page of a container listing (JSON-LD in the LWS profile), or of type search results. Pagination links come from
  * the `Link` headers; every URL is absolute.
  *
  * @property id the container (or the page URL when the body has no `id`)

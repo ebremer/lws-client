@@ -115,7 +115,8 @@ class AuthFlowTest {
             val servers = JsonArray(authorizationServers.map(::JsonPrimitive))
             return response(r, 200, "Content-Type" to "application/json", body = JsonObject(mapOf("resource" to JsonPrimitive(ORIGIN + u.removePrefix(prm)), "authorization_servers" to servers)))
         }
-        if (u == STORAGE || u == STORAGE_B) return response(r, 200, "Content-Type" to "application/lws+cid", body = description(u))
+        // The second storage is described in application/lws+cid, the media type of the drafts before 23 November 2026.
+        if (u == STORAGE || u == STORAGE_B) return response(r, 200, "Content-Type" to if (u == STORAGE) "application/cid" else "application/lws+cid", body = description(u))
         val expected = valid[storageOf(u)]
         if (expected != null && r.headers["authorization"] == "Bearer $expected") {
             return if (r.method == "POST") response(r, 201, "Location" to "/c/new", body = "secret") else response(r, 200, body = "secret")
@@ -311,7 +312,7 @@ class AuthFlowTest {
                     r, 401, "WWW-Authenticate" to "Bearer resource_metadata=\"${metadataUrl(STORAGE + "vault")}\"",
                     "Link" to "<${STORAGE}vault/>; rel=\"https://www.w3.org/ns/lws#storage\"",
                 )
-                STORAGE + "vault/" -> response(r, 200, "Content-Type" to "application/lws+cid", body = description(STORAGE + "vault/", "https://evil.example/vault/"))
+                STORAGE + "vault/" -> response(r, 200, "Content-Type" to "application/cid", body = description(STORAGE + "vault/", "https://evil.example/vault/"))
                 else -> null
             }
         }

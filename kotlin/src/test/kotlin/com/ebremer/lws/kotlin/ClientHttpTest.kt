@@ -55,8 +55,8 @@ class ClientHttpTest {
                     val status = if (r.method == "HEAD") headStatus else 200
                     if (status == 200) response(r, status, "Link" to "</>; rel=\"https://www.w3.org/ns/lws#storage\"") else response(r, status)
                 } else {
-                    assertEquals("application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8", r.headers["accept"])
-                    response(r, 200, "Content-Type" to "application/lws+cid", body = sd.obj("body"))
+                    assertEquals("application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7", r.headers["accept"])
+                    response(r, 200, "Content-Type" to "application/cid", body = sd.obj("body"))
                 }
             }
             val storage = client.discoverStorage(s("alice/notes/"))
@@ -79,7 +79,13 @@ class ClientHttpTest {
     }
 
     @Test
-    fun storageDescriptionMediaTypeIsChecked() = runTest {
+    fun storageDescriptionIsReadWhateverItsMediaType() = runTest {
+        val sd = Fixtures.load("responses/storage-description.json")
+        // application/lws+cid is the media type of the drafts before 23 November 2026.
+        for (type in listOf("application/cid", "application/lws+cid", "application/ld+json", "application/json", "text/plain")) {
+            val client = client { r -> response(r, 200, "Content-Type" to type, body = sd.obj("body")) }
+            assertEquals(sd.obj("expected").str("storageRoot"), client.getStorageDescription(s()).storageRoot().toString(), type)
+        }
         val client = client { r -> response(r, 200, "Content-Type" to "text/turtle", body = "<> a <x>.") }
         assertFailsWith<ProtocolException> { client.getStorageDescription(s()) }
     }
@@ -123,7 +129,7 @@ class ClientHttpTest {
             buildJsonObject {
                 put("id", "item$i")
                 put("type", "DataResource")
-                put("format", "text/plain")
+                put("representations", json("""[{"format":"text/plain","size":$i}]"""))
             }
         }
         val links = mutableListOf("Link" to "<https://www.w3.org/ns/lws#Container>; rel=\"type\"")
@@ -134,7 +140,7 @@ class ClientHttpTest {
             put("totalItems", 12)
             put("items", kotlinx.serialization.json.JsonArray(items))
         }
-        response(r, 200, "Content-Type" to "application/lws+json", *links.toTypedArray(), body = body)
+        response(r, 200, "Content-Type" to LWS_JSONLD, *links.toTypedArray(), body = body)
     }
 
     @Test
@@ -144,7 +150,8 @@ class ClientHttpTest {
         assertEquals(s("c/"), page.id)
         assertEquals(12L, page.totalItems)
         assertEquals(s("c/?page=1"), page.next)
-        assertEquals("application/lws+json", t.last.headers["accept"])
+        assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
+        assertEquals(listOf<Any?>("text/plain", 1L), page.items[1].let { listOf(it.format, it.size) })
         t.requests.clear()
         val listing = client.listContainer(s("c/"))
         assertEquals(0, t.requests.size, "nothing is fetched before collecting")
@@ -166,6 +173,18 @@ class ClientHttpTest {
             response(r, 200, "Content-Type" to "application/lws+json", "Link" to "</c/>; rel=\"next\"", body = json("""{"type":"Container","items":[{"id":"x"}]}"""))
         }
         assertEquals(1, client.listContainer(s("c/")).toList().size)
+    }
+
+    @Test
+    fun aContainerOfTheEarlierDraftsIsStillRead() = runTest {
+        val body = """{"id":"/c/","type":"Container","items":[{"id":"a.txt","type":"DataResource","format":"text/plain","size":5},{"id":"d/","type":"Container"}]}"""
+        for (type in listOf("application/lws+json", "application/json", "application/ld+json")) {
+            val client = client { r -> response(r, 200, "Content-Type" to type, body = json(body)) }
+            val page = client.readContainer(s("c/"))
+            val item = page.items[0]
+            assertEquals(listOf<Any?>("text/plain", 5L, 1), listOf(item.format, item.size, item.representations.size), type)
+            assertEquals(listOf<Any?>(null, null, 0), page.items[1].let { listOf(it.format, it.size, it.representations.size) }, type)
+        }
     }
 
     @Test
@@ -325,7 +344,7 @@ class ClientHttpTest {
         var client = client { r ->
             when (r.method) {
                 "POST" -> response(r, 201, *subHeaders, body = sub.obj("response").obj("body"))
-                "GET" -> response(r, 200, "Content-Type" to "application/lws+json", body = json("""{"type":"WebhookSubscription","expires":"2026-06-09T12:00:00Z"}"""))
+                "GET" -> response(r, 200, "Content-Type" to LWS_JSONLD, body = json("""{"type":"WebhookSubscription","expires":"2026-06-09T12:00:00Z"}"""))
                 else -> response(r, 204)
             }
         }
@@ -336,8 +355,9 @@ class ClientHttpTest {
         val created = client.subscribe(service, request)
         assertEquals(sub.obj("expected").str("subscription"), created.url.toString())
         assertEquals(JsonAccess.encode(sub.obj("expectedRequestBody")), t.last.text)
-        assertEquals(listOf("application/lws+json", "application/lws+json"), listOf(t.last.headers["content-type"], t.last.headers["accept"]))
+        assertEquals(listOf(LWS_JSONLD, ACCEPT_LWS_JSONLD), listOf(t.last.headers["content-type"], t.last.headers["accept"]))
         val got = client.getSubscription(created.url)
+        assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
         assertEquals(created.url, got.url)
         assertEquals("WebhookSubscription", got.type)
         client.unsubscribe(created.url)
@@ -356,19 +376,22 @@ class ClientHttpTest {
         val client = client { r ->
             when (r.method) {
                 "POST" -> response(r, 201, "Location" to "r1")
-                "GET" -> response(r, 200, "Content-Type" to "application/lws+json", body = if ("grants" in r.url.toString()) fx.obj("grant") else fx.obj("request"))
+                "GET" -> response(r, 200, "Content-Type" to LWS_JSONLD, body = if ("grants" in r.url.toString()) fx.obj("grant") else fx.obj("request"))
                 else -> response(r, 204)
             }
         }
         val policy = AccessPolicy(listOf("read"), "did:key:zDnae", AccessTarget.containers(S + "c/"))
         val location = client.requestAccess(s("access/requests/"), AccessRequest(s(), listOf(policy)))
         assertEquals(s("access/requests/r1"), location)
+        assertEquals(listOf(LWS_JSONLD, ACCEPT_LWS_JSONLD), listOf(t.last.headers["content-type"], t.last.headers["accept"]))
         assertEquals(
             """{"@context":["https://www.w3.org/ns/lws/v1"],"type":["AccessRequest"],"storage":"https://storage.example/","access":[{"type":["AccessPolicy"],"action":["read"],"assignee":"did:key:zDnae","target":{"type":"Container","value":["https://storage.example/c/"]}}]}""",
             t.last.text,
         )
         assertEquals(fx.obj("request"), client.getAccessRequest(location).raw)
+        assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
         assertEquals(s("access/grants/r1"), client.grantAccess(s("access/grants/"), AccessGrant(s(), listOf(policy))))
+        assertEquals(LWS_JSONLD, t.last.headers["content-type"])
         assertEquals("AccessGrant", client.getAccessGrant(s("access/grants/r1")).types[0])
         client.revokeAccessGrant(s("access/grants/r1"))
         client.cancelAccessRequest(location)
@@ -382,28 +405,30 @@ class ClientHttpTest {
             when {
                 r.method == "OPTIONS" -> response(r, 204, "Accept-Query" to "\"application/lws-query+json\", application/sparql-query", "Allow" to "QUERY, OPTIONS")
                 r.method == "QUERY" -> response(
-                    r, 200, "Content-Type" to "application/lws+json", "Link" to "</types/search/p/2>; rel=\"next\"",
+                    r, 200, "Content-Type" to LWS_JSONLD, "Link" to "</types/search/p/2>; rel=\"next\"",
                     body = json("""{"type":"ContainerPage","items":[{"id":"/a","type":"DataResource"}]}"""),
                 )
                 "/search/p/2" in u -> response(r, 200, "Content-Type" to "application/lws+json", body = json("""{"type":"ContainerPage","items":[{"id":"/b"}]}"""))
                 u.endsWith("/types/index") -> response(
-                    r, 200, "Content-Type" to "application/lws+json", "Link" to "<index?p=2>; rel=\"next\"",
+                    r, 200, "Content-Type" to LWS_JSONLD, "Link" to "<index?p=2>; rel=\"next\"",
                     body = json("""{"type":"TypeIndex","totalItems":3,"items":["https://schema.org/Person",{"id":"https://schema.org/Event"}]}"""),
                 )
                 else -> response(r, 200, "Content-Type" to "application/lws+json", body = json("""{"type":"TypeIndex","items":["https://schema.org/Place"]}"""))
             }
         }
         val page = client.readTypeIndex(s("types/index"))
+        assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
         assertEquals(listOf<Any?>(3L, listOf("https://schema.org/Person", "https://schema.org/Event"), s("types/index?p=2")), listOf(page.totalItems, page.types, page.next))
         assertEquals(listOf("https://schema.org/Person", "https://schema.org/Event", "https://schema.org/Place"), client.listTypes(s("types/index")).toList())
         val q = TypeQuery().allOf("https://schema.org/Person")
         val first = client.searchTypes(s("types/search"), q)
         assertEquals(s("types/search"), first.id, "the page URL stands in for a missing id")
         val r = t.last
-        assertEquals(listOf("QUERY", "application/lws-query+json", "application/lws+json", """{"type":["https://schema.org/Person"]}"""), listOf(r.method, r.headers["content-type"], r.headers["accept"], r.text))
+        assertEquals(listOf("QUERY", "application/lws-query+json", ACCEPT_LWS_JSONLD, """{"type":["https://schema.org/Person"]}"""), listOf(r.method, r.headers["content-type"], r.headers["accept"], r.text))
         t.requests.clear()
         assertEquals(listOf(s("a"), s("b")), client.searchAll(s("types/search"), q).toList().map { it.id })
         assertEquals(listOf("QUERY", "GET"), t.methods)
+        assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
         assertEquals(listOf("application/lws-query+json", "application/sparql-query"), client.acceptedQueryFormats(s("types/search")))
     }
 
@@ -499,5 +524,7 @@ class ClientHttpTest {
 
     private companion object {
         const val S = "https://storage.example/"
+        const val LWS_JSONLD = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\""
+        const val ACCEPT_LWS_JSONLD = "$LWS_JSONLD, application/lws+json;q=0.9"
     }
 }

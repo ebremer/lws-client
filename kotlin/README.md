@@ -1,11 +1,12 @@
 # LWS Client for Kotlin
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-11-09 (the Working Draft of 9 November 2026, `w3c/lws-protocol` commit
-`db64f56`): discovery, resources and containers, moves between containers, linkset metadata, authorization server
-discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID
-Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with
-RFC 9421 signature verification, access requests and grants, and the type index / type search services.
+specifications, as they stood on 2026-11-30 (the drafts of 30 November 2026, `w3c/lws-protocol` commit `81768d3`, with
+the core Working Draft of 23 November 2026): discovery, resources and containers, moves between containers, linkset
+metadata, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token
+exchange with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites,
+webhook notifications with RFC 9421 signature verification, access requests and grants, and the type index / type
+search services.
 
 * Kotlin 2.2 or later on JDK 17 or later; depends on kotlinx-coroutines and kotlinx-serialization-json only
 * Operations are `suspend` functions, cancelled with the coroutine that calls them; options are named arguments
@@ -101,7 +102,7 @@ signed notifications). Run them with `./gradlew -q quickstart --args=http://loca
 | Area | Functions of `LwsClient` |
 |---|---|
 | Discovery | `discoverStorage`, `getStorageDescription` |
-| Reading | `head`, `read` (`accept =`, `range = ByteRange.of(0, 1023)`, `ifNoneMatch =`, `ifModifiedSince =`, `prefer =`), `readContainer`, `listContainer` |
+| Reading | `head`, `read` (`accept =`, `range = ByteRange.of(0, 1023)`, `ifNoneMatch =`, `ifModifiedSince =`, `prefer =`), `readContainer`, `listContainer`; a `ContainedResource` lists its `representations` (`Representation`: `format`, `size`), and its `format` and `size` are the first one's |
 | Creating | `create`, `createText`, `createJson`, `createContainer` (`slug =`, `types =`, `links =`) |
 | Updating | `update`, `updateText`, `updateJson` (`ifMatch =`, `ifNoneMatch =`, `links =`, `setLinkset =`), `patch` (a `JsonPatch`, or bytes and a content type), `delete` (`ifMatch =`, `recursive =`) |
 | Linksets | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset` |
@@ -118,6 +119,13 @@ operation also takes `headers =` (extra request headers) and `timeout =` (a `kot
 is a `Resource` whose `notModified` is true, not an exception. Listings (`listContainer`, `listTypes`, `searchAll`,
 …) are cold `Flow`s: nothing is fetched until they are collected, each collection starts over, and operators such
 as `take(10)` fetch only the pages they need. Bodies are byte arrays, read whole.
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
+(`MediaType.LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`): the client sends it and asks
+for it first, then for `application/lws+json`, the media type of the drafts before 23 November 2026, which it still
+reads, as it does `application/json`. Storage descriptions are asked for as `application/cid` (`MediaType.CID`), then
+`application/lws+cid`, and read whatever their media type. A listed member of the earlier drafts, with a `format` and
+`size` of its own, reads as one representation.
 
 ### JSON
 
@@ -177,17 +185,18 @@ activities (`activity.isMove`, with `origin` and `target`).
 
 ## Authentication
 
-`TokenExchangeAuthenticator` runs the LWS flow. A `401` carries `WWW-Authenticate: Bearer resource_metadata="…"`
-and a `Link` to the storage that holds the resource; before it asks for a token, the authenticator checks that the
-protected resource metadata (RFC 9728) is on the requested origin, reads it and checks that it describes the URL
-requested, reads the storage description and checks that the storage root is on the requested origin too. Then it
-takes the first authorization server of the metadata that uses HTTPS (loopback hosts excepted) and that your
-`authorizationServerFilter` accepts, reads the server's metadata, exchanges a subject token for an access token for
-the storage, and sends the request once more. None of these requests follows a redirect, and a check that fails
-stops the flow before any credential is sent, without dropping a token that still works. Tokens are reused for
-every URL inside the storage and its root until 30 seconds before they expire, and are not sent ahead anywhere
-else, redirects included (the retry of a request whose own challenge passed the checks carries it). Concurrent
-requests that meet the same challenge share one exchange. Storage descriptions are cached until `clear()`.
+`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile (`lws10-oauth`). A `401` carries
+`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage that holds the resource; before it asks
+for a token, the authenticator checks that the protected resource metadata (RFC 9728) is on the requested origin,
+reads it and checks that it describes the URL requested, reads the storage description and checks that the storage
+root is on the requested origin too. Then it takes the first authorization server of the metadata that uses HTTPS
+(loopback hosts excepted) and that your `authorizationServerFilter` accepts, reads the server's metadata, exchanges
+a subject token for an access token for the storage, and sends the request once more. None of these requests follows
+a redirect, and a check that fails stops the flow before any credential is sent, without dropping a token that still
+works. Tokens are reused for every URL inside the storage and its root until 30 seconds before they expire, and are
+not sent ahead anywhere else, redirects included (the retry of a request whose own challenge passed the checks
+carries it). Concurrent requests that meet the same challenge share one exchange. Storage descriptions are cached
+until `clear()`.
 
 The `Bearer as_uri="…", realm="…"` challenge of the drafts before 19 October 2026 is still followed, for servers
 that have not moved to RFC 9728: the request must lie inside the realm, and the realm is the token's resource and

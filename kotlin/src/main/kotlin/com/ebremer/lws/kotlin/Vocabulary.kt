@@ -68,7 +68,25 @@ public object ResourceType {
 
 /** Media types. */
 public object MediaType {
+    /**
+     * JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`: containers,
+     * subscriptions, webhook deliveries, access requests and grants, index pages (lws10-core since 23 November 2026).
+     */
+    public const val LWS_JSONLD: String = "application/ld+json; profile=\"${Vocabulary.LWS_PROFILE}\""
+
+    /** A controlled identifier document (CID 1.0), the media type of a storage description. */
+    public const val CID: String = "application/cid"
+
+    /**
+     * The LWS JSON media type of the drafts before 23 November 2026, replaced by [LWS_JSONLD]. Deprecated: the client
+     * still reads it, and asks for it after [LWS_JSONLD].
+     */
     public const val LWS_JSON: String = "application/lws+json"
+
+    /**
+     * The storage description media type of the drafts before 23 November 2026, replaced by [CID]. Deprecated: the
+     * client still reads it, and asks for it after [CID].
+     */
     public const val LWS_CID: String = "application/lws+cid"
     public const val LINKSET_JSON: String = "application/linkset+json"
     public const val JSON_PATCH: String = "application/json-patch+json"

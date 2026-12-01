@@ -306,8 +306,14 @@ fun metadataResult(m: ResourceMetadata): JsonObject = members(
     "acceptPatch" to m.acceptPatch,
 )
 
-fun itemResult(i: ContainedResource): JsonObject =
-    members("id" to i.id, "types" to i.types, "format" to i.format, "size" to i.size, "modified" to i.modifiedRaw)
+fun itemResult(i: ContainedResource): JsonObject = members(
+    "id" to i.id,
+    "types" to i.types,
+    "format" to i.format,
+    "size" to i.size,
+    "representations" to i.representations.map { members("format" to it.format, "size" to it.size) }.takeIf { it.isNotEmpty() },
+    "modified" to i.modifiedRaw,
+)
 
 fun updateResult(u: UpdateResult): JsonObject = members("status" to u.status, "etag" to u.etag, "metadata" to metadataResult(u.metadata))
 

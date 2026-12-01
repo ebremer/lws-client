@@ -159,7 +159,7 @@ public class AccessPolicy(
 }
 
 /**
- * An access request or grant (`application/lws+json`, ODRL-based access profile).
+ * An access request or grant (JSON-LD in the LWS profile, ODRL-based access profile).
  *
  * @property storage the storage (absolute)
  * @property access at least one policy

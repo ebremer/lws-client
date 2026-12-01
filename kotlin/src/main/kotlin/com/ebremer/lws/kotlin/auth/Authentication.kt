@@ -304,7 +304,7 @@ public class ProtectedResourceMetadata(
          * Parses a metadata document.
          *
          * @throws ProtocolException without a string `resource`, or without `authorization_servers` as a non-empty
-         *     array of strings (lws10-core makes it required)
+         *     array of strings (the LWS OAuth Profile, lws10-oauth, makes it required)
          */
         public fun parse(json: JsonElement): ProtectedResourceMetadata {
             val o = JsonAccess.obj(json, "The protected resource metadata")
@@ -356,14 +356,15 @@ public class AccessToken(public val value: String, public val expiresAt: Instant
 }
 
 /**
- * The LWS authorization flow (lws10-core "Authorization Server Discovery" and "Discovery Validation by a Client"). On a
- * `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage, it checks that the metadata
- * is on the requested origin, reads it (RFC 9728) and checks that it describes the URL requested, reads the storage's
- * description and checks that the storage root is on the requested origin, takes the first authorization server that
- * uses HTTPS and that the filter accepts, reads its metadata, exchanges a subject token from [credentials] for an access
- * token for the storage (OAuth 2.0 token exchange, RFC 8693), and has the request sent again with it. A check that fails
- * stops the flow before anything more is fetched or any credential is sent. The `as_uri` and `realm` challenge of the
- * drafts before 19 October 2026 is still followed, once the realm contains the request.
+ * The LWS authorization flow (the LWS OAuth Profile, lws10-oauth: "Authorization Server Discovery" and "Discovery
+ * Validation by a Client"). On a `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the
+ * storage, it checks that the metadata is on the requested origin, reads it (RFC 9728) and checks that it describes the
+ * URL requested, reads the storage's description and checks that the storage root is on the requested origin, takes
+ * the first authorization server that uses HTTPS and that the filter accepts, reads its metadata, exchanges a subject
+ * token from [credentials] for an access token for the storage (OAuth 2.0 token exchange, RFC 8693), and has the
+ * request sent again with it. A check that fails stops the flow before anything more is fetched or any credential is
+ * sent. The `as_uri` and `realm` challenge of the drafts before 19 October 2026 is still followed, once the realm
+ * contains the request.
  *
  * Tokens are cached per (authorization server, storage), sent proactively to URLs inside the storage and its root (the
  * realm, for the earlier challenge), and refreshed [refreshMargin] before they expire. Outside those, a token goes
@@ -501,8 +502,8 @@ public class TokenExchangeAuthenticator(
     }
 
     /**
-     * The checks of a challenge with `resource_metadata` (RFC 9728), in the order of lws10-core "Discovery Validation
-     * by a Client", and the authorization server they lead to.
+     * The checks of a challenge with `resource_metadata` (RFC 9728), in the order of the LWS OAuth Profile's "Discovery
+     * Validation by a Client", and the authorization server they lead to.
      */
     private suspend fun discover(url: URI, resourceMetadata: String, headers: Headers): Grant {
         val requested = url.toString()
@@ -606,7 +607,8 @@ public class TokenExchangeAuthenticator(
     /** The root of a storage, from its description (cached per storage). */
     private suspend fun storageRoot(storage: String): String {
         val description = descriptions[storage] ?: run {
-            val (json, r) = document(storage, LwsClient.ACCEPT_DESCRIPTION, "storage description")
+            // Read as JSON whatever its media type (application/cid, application/lws+cid before 23 November 2026, …).
+            val (json, r) = document(storage, LwsClient.ACCEPT_DESCRIPTION, "storage description", anyMediaType = true)
             val parsed = try {
                 StorageDescription.parse(json, r.url)
             } catch (e: ProtocolException) {
@@ -639,15 +641,15 @@ public class TokenExchangeAuthenticator(
     }
 
     /**
-     * GETs a discovery or metadata document, without credentials; anything but a `200` with a JSON body (a storage
-     * description included) is an [AuthenticationException].
+     * GETs a discovery or metadata document, without credentials; anything but a `200` with a JSON body (of a JSON
+     * media type, unless [anyMediaType]) is an [AuthenticationException].
      */
-    private suspend fun document(url: String, accept: String, what: String): Pair<JsonElement, HttpResponse> {
+    private suspend fun document(url: String, accept: String, what: String, anyMediaType: Boolean = false): Pair<JsonElement, HttpResponse> {
         val target = Urls.toUri(url) ?: throw AuthenticationException("Invalid $what URL $url")
         val r = send(HttpRequest("GET", target, Headers.of("Accept" to accept)), what)
         if (r.status != 200) throw AuthenticationException("Cannot read the $what $url: HTTP ${r.status}", status = r.status)
         val type = r.headers["content-type"]
-        if (type != null && !HeaderLists.isJson(type) && HeaderLists.essence(type) != MediaType.LWS_CID) {
+        if (!anyMediaType && type != null && !HeaderLists.isJson(type)) {
             throw AuthenticationException("The $what $url is not JSON", status = r.status)
         }
         val json = try {
