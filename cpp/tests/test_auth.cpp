@@ -104,7 +104,7 @@ struct FakeLws {
             return json_response(200, {{"resource", origin() + r.url.substr(prm.size())}, {"authorization_servers", servers}},
                                  "application/json");
         }
-        if (r.url == storage) return json_response(200, storage_description(storage, storage), "application/lws+cid");
+        if (r.url == storage) return json_response(200, storage_description(storage, storage), "application/cid");
         if (r.url.starts_with(storage) ||
             std::any_of(outside.begin(), outside.end(), [&](const std::string& p) { return r.url.starts_with(p); })) {
             const auto auth = r.headers.get("authorization").value_or("");
@@ -156,7 +156,7 @@ TEST(TokenExchange, FullFlowThenProactiveReuse) {
     EXPECT_EQ(reqs[1].url, "https://storage.example/.well-known/oauth-protected-resource/a.txt");
     EXPECT_EQ(reqs[1].headers.get("accept"), "application/json");
     EXPECT_EQ(reqs[2].url, "https://storage.example/");
-    EXPECT_EQ(reqs[2].headers.get("accept"), "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8");
+    EXPECT_EQ(reqs[2].headers.get("accept"), "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7");
     EXPECT_EQ(reqs[3].url, "https://as.example/.well-known/lws-configuration");
     for (std::size_t i = 1; i <= 3; ++i) {
         EXPECT_EQ(reqs[i].method, "GET");
@@ -361,7 +361,7 @@ TEST(TokenExchange, DecoyChallengeKeepsCachedToken) {
                                                                 "oauth-protected-resource/decoy\", error=\"invalid_token\""},
                                            {"Link", "<https://storage.example/vault/>; rel=\"https://www.w3.org/ns/lws#storage\""}});
             if (r.url == "https://storage.example/vault/")
-                return json_response(200, storage_description(r.url, "https://evil.example/vault/"), "application/lws+cid");
+                return json_response(200, storage_description(r.url, "https://evil.example/vault/"), "application/cid");
             if (r.url == "https://storage.example/legacy-decoy")
                 return make_response(401, {{"WWW-Authenticate", "Bearer as_uri=\"https://as.example\", "
                                                                 "realm=\"https://storage.example/vault/\", error=\"invalid_token\""}});
@@ -613,7 +613,7 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
 
 TEST(TokenExchange, DiscoveryFixtures) {
     const auto f = fixture("discovery.json");
-    ASSERT_EQ(f["cases"].size(), 17u);
+    ASSERT_EQ(f["cases"].size(), 18u);
     // Two https origins, and two loopback origins served by one listener (plain http allowed on loopback).
     for (const auto& [a, b] : {std::pair{std::string("https://storage-a.example"), std::string("https://storage-b.example")},
                                std::pair{std::string("http://127.0.0.1:8787"), std::string("http://localhost:8787")}})

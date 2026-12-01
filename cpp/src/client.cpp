@@ -18,6 +18,15 @@ struct Client::Impl {
 
 namespace {
 
+/// The LWS JSON-LD Accept (design/client-api.md §5.2): JSON-LD in the LWS profile, then the
+/// application/lws+json of the drafts before 23 November 2026.
+constexpr std::string_view kLwsJsonLdAccept =
+    "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\", application/lws+json;q=0.9";
+
+/// The storage description Accept (design/client-api.md §5.1): CID 1.0's media type first.
+constexpr std::string_view kStorageDescriptionAccept =
+    "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7";
+
 // Request headers given per call override same-named headers set earlier.
 void merge_headers(HttpHeaders& target, const HttpHeaders& extra) {
     for (const auto& [name, value] : extra) target.remove(name);
@@ -144,7 +153,7 @@ StorageDescription Client::discover_storage(std::string_view resource_url, const
 
 StorageDescription Client::get_storage_description(std::string_view storage_url, const RequestOptions& options) const {
     auto req = make_request("GET", storage_url);
-    req.headers.set("Accept", "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8");
+    req.headers.set("Accept", std::string(kStorageDescriptionAccept));
     merge_headers(req.headers, options.headers);
     auto resp = execute_checked(req);
     return StorageDescription::from_json(parse_json(resp, "storage description"), resp.url);
@@ -177,7 +186,7 @@ Resource Client::read(std::string_view url, const ReadOptions& options) const {
 
 ContainerPage Client::read_container(std::string_view url, const RequestOptions& options) const {
     auto req = make_request("GET", url);
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     merge_headers(req.headers, options.headers);
     return ContainerPage::from_response(execute_checked(req), /*require_container=*/true);
 }
@@ -305,8 +314,8 @@ MoveResult Client::move(std::string_view resource_url, std::string_view destinat
 Subscription Client::subscribe(std::string_view service_url, const WebhookSubscriptionRequest& request,
                                const RequestOptions& options) const {
     auto req = make_request("POST", service_url);
-    req.headers.set("Content-Type", std::string(media::lws_json));
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Content-Type", std::string(media::lws_jsonld));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     req.body = request.to_json().dump();
     merge_headers(req.headers, options.headers);
     auto resp = execute_checked(req);
@@ -334,7 +343,7 @@ ContainerRange Client::list_subscriptions(std::string_view service_url, const Re
 
 Subscription Client::get_subscription(std::string_view subscription_url, const RequestOptions& options) const {
     auto req = make_request("GET", subscription_url);
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     merge_headers(req.headers, options.headers);
     auto resp = execute_checked(req);
     return Subscription::from_json(parse_json(resp, "subscription"), resp.url, std::string(subscription_url));
@@ -351,8 +360,8 @@ template <typename Doc>
 std::string post_access(const Client& client, std::string_view service_url, const Doc& doc,
                         const RequestOptions& options) {
     auto req = make_request("POST", service_url);
-    req.headers.set("Content-Type", std::string(media::lws_json));
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Content-Type", std::string(media::lws_jsonld));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     req.body = doc.to_json().dump();
     merge_headers(req.headers, options.headers);
     auto resp = client.execute_checked(req);
@@ -362,7 +371,7 @@ std::string post_access(const Client& client, std::string_view service_url, cons
 template <typename Doc>
 Doc get_access(const Client& client, std::string_view url, const RequestOptions& options) {
     auto req = make_request("GET", url);
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     merge_headers(req.headers, options.headers);
     auto resp = client.execute_checked(req);
     return Doc::from_json(parse_json(resp, "access document"));
@@ -400,7 +409,7 @@ void Client::revoke_access_grant(std::string_view url, const RequestOptions& opt
 
 TypeIndexPage Client::read_type_index(std::string_view url, const RequestOptions& options) const {
     auto req = make_request("GET", url);
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     merge_headers(req.headers, options.headers);
     return TypeIndexPage::from_response(execute_checked(req));
 }
@@ -416,7 +425,7 @@ SearchPage Client::search_types(std::string_view service_url, const TypeQuery& q
                                 const RequestOptions& options) const {
     auto req = make_request("QUERY", service_url);
     req.headers.set("Content-Type", std::string(media::lws_query_json));
-    req.headers.set("Accept", std::string(media::lws_json));
+    req.headers.set("Accept", std::string(kLwsJsonLdAccept));
     req.body = query.dump();
     merge_headers(req.headers, options.headers);
     return ContainerPage::from_response(execute_checked(req), /*require_container=*/false);
@@ -431,7 +440,7 @@ ContainerRange Client::search_all(std::string_view service_url, const TypeQuery&
                 p = client.search_types(start, query, options);
             } else {
                 auto req = make_request("GET", *page);
-                req.headers.set("Accept", std::string(media::lws_json));
+                req.headers.set("Accept", std::string(kLwsJsonLdAccept));
                 merge_headers(req.headers, options.headers);
                 p = ContainerPage::from_response(client.execute_checked(req), /*require_container=*/false);
             }

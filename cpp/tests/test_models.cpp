@@ -16,6 +16,10 @@ std::optional<std::string> opt(const nlohmann::json& j) {
     if (j.is_null()) return std::nullopt;
     return j.get<std::string>();
 }
+std::optional<std::int64_t> opt_int(const nlohmann::json& j) {
+    if (j.is_null()) return std::nullopt;
+    return j.get<std::int64_t>();
+}
 }  // namespace
 
 TEST(StorageDescriptionModel, ParsesDiscoveryExample) {
@@ -111,6 +115,13 @@ TEST(ContainerPageModel, ParsesPaginatedContainer) {
             EXPECT_FALSE(item.size);
         else
             EXPECT_EQ(item.size, x["size"].get<std::int64_t>());
+        ASSERT_EQ(item.representations.size(), x["representations"].size());
+        for (std::size_t j = 0; j < item.representations.size(); ++j) {
+            const auto& rep = item.representations[j];
+            const auto& y = x["representations"][j];
+            EXPECT_EQ(rep.format, y["format"].get<std::string>());
+            EXPECT_EQ(rep.size, opt_int(y["size"]));
+        }
         if (x.contains("modified")) {
             if (x["modified"].is_null()) {
                 EXPECT_FALSE(item.modified);
@@ -129,8 +140,42 @@ TEST(ContainerPageModel, ParsesPaginatedContainer) {
     }
 }
 
+TEST(ContainerPageModel, ReadsRepresentations) {
+    // Sizes are non-negative integers or absent; entries without a string format, or not objects, are skipped.
+    const auto item = ContainedResource::from_json(nlohmann::json::parse(R"({"id":"a","type":"DataResource",
+        "format":"text/x-ignored","representations":[1,"text/plain",{"format":"text/plain","size":-1},
+        {"format":"text/html","size":2.5},{"format":7},{"format":"text/csv","size":"3"},{"format":"application/pdf","size":0}]})"),
+                                                   "https://s.example/c/");
+    ASSERT_EQ(item.representations.size(), 4u);
+    EXPECT_EQ(item.format, "text/plain");
+    EXPECT_FALSE(item.size);
+    EXPECT_FALSE(item.representations[1].size);
+    EXPECT_EQ(item.representations[2].format, "text/csv");
+    EXPECT_FALSE(item.representations[2].size);
+    EXPECT_EQ(item.representations[3].size, 0);
+    // Representations that are all skipped leave none, and no format or size either.
+    const auto none = ContainedResource::from_json(nlohmann::json::parse(R"({"id":"b","representations":[{"size":1}]})"),
+                                                   "https://s.example/c/");
+    EXPECT_TRUE(none.representations.empty());
+    EXPECT_FALSE(none.format);
+    EXPECT_FALSE(none.size);
+}
+
+TEST(ContainerPageModel, ReadsTheMediaTypesOfTheEarlierDrafts) {
+    // application/lws+json, the container media type of the drafts before 23 November 2026, is still read.
+    auto r = test::make_response(200, {{"Content-Type", "application/lws+json"}},
+                                 R"({"id":"/x/","type":"Container","items":[{"id":"a","format":"text/plain","size":3}]})");
+    r.url = "https://s.example/x/";
+    const auto page = ContainerPage::from_response(r);
+    ASSERT_EQ(page.items.size(), 1u);
+    EXPECT_EQ(page.items[0].format, "text/plain");
+    EXPECT_EQ(page.items[0].size, 3);
+    ASSERT_EQ(page.items[0].representations.size(), 1u);
+    EXPECT_EQ(page.items[0].representations[0].format, "text/plain");
+}
+
 TEST(ContainerPageModel, RejectsNonContainers) {
-    auto r = test::make_response(200, {{"Content-Type", "application/lws+json"},
+    auto r = test::make_response(200, {{"Content-Type", std::string(media::lws_jsonld)},
                                        {"Link", "<https://www.w3.org/ns/lws#DataResource>; rel=\"type\""}},
                                  R"({"id":"/x","type":"Container","items":[]})");
     r.url = "https://s.example/x";

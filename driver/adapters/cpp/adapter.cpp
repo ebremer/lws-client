@@ -309,6 +309,16 @@ ojson item_result(const lws::ContainedResource& i) {
     r["types"] = i.types;
     put(r, "format", i.format);
     put(r, "size", i.size);
+    if (!i.representations.empty()) {
+        ojson representations = ojson::array();
+        for (const auto& rep : i.representations) {
+            ojson o = ojson::object();
+            o["format"] = rep.format;
+            put(o, "size", rep.size);
+            representations.push_back(std::move(o));
+        }
+        r["representations"] = std::move(representations);
+    }
     put(r, "modified", i.modified_raw);
     return r;
 }

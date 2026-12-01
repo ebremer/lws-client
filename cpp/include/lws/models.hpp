@@ -63,12 +63,24 @@ struct Resource : ResourceMetadata {
     nlohmann::json json() const;
 };
 
+/// One representation of a listed data resource (lws10-core since 23 November 2026, #277).
+struct Representation {
+    std::string format{};               ///< media type
+    std::optional<std::int64_t> size{};  ///< bytes; nullopt unless a non-negative integer
+    nlohmann::json raw{};
+};
+
 /// One member listed in a container representation.
 struct ContainedResource {
     std::string id{};  ///< absolute
     std::vector<std::string> types{};
-    std::optional<std::string> format{};
-    std::optional<std::int64_t> size{};
+    /// The item's `representations` in order (a single object counts as a list of one; an entry
+    /// that is not an object or has no string `format` is skipped). An item of the drafts before
+    /// 23 November 2026, with a `format` of its own and no `representations`, has one, of that
+    /// `format` and `size`. A container has none.
+    std::vector<Representation> representations{};
+    std::optional<std::string> format{};  ///< the first representation's
+    std::optional<std::int64_t> size{};   ///< the first representation's
     std::optional<std::string> modified_raw{};  ///< as received
     std::optional<TimePoint> modified{};        ///< parsed; nullopt if absent or unparseable
     nlohmann::json raw{};
@@ -98,7 +110,8 @@ struct ContainerPage {
 
     /// Parses a container representation. With `require_container`, throws ProtocolError if the
     /// rel=type links or the body `type` show the resource is not a Container, and rejects
-    /// content types other than application/lws+json, application/ld+json, application/json.
+    /// content types other than application/ld+json (JSON-LD in the LWS profile),
+    /// application/lws+json and application/json (parameters ignored).
     static ContainerPage from_response(const HttpResponse& response, bool require_container = true);
 };
 

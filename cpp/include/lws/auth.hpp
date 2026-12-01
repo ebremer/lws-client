@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
-// Authentication and authorization (lws10-core §Authentication, §Authorization; the OpenID
-// Connect and SAML 2.0 authentication suites). Self-signed credentials are in lws/crypto.hpp.
+// Authentication and authorization (the LWS OAuth Profile, lws10-oauth, §Authentication,
+// §Authorization; the OpenID Connect and SAML 2.0 authentication suites). Self-signed credentials
+// are in lws/crypto.hpp.
 #pragma once
 
 #include <chrono>

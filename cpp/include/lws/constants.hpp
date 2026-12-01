@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
 // Shared constants of the W3C Linked Web Storage protocol (lws10-core and companion specs,
-// as of 2026-10-19). See design/client-api.md §2.
+// as of 2026-11-30). See design/client-api.md §2.
 #pragma once
 
 #include <string_view>
@@ -13,8 +13,8 @@ namespace lws {
 namespace ns {
 inline constexpr std::string_view lws = "https://www.w3.org/ns/lws#";
 inline constexpr std::string_view lws_context = "https://www.w3.org/ns/lws/v1";
-/// The "LWS profile": the media type parameter profile="…" of an RDF representation isomorphic to the
-/// application/lws+json one.
+/// The "LWS profile": the media type parameter profile="…" of JSON-LD in the LWS profile
+/// (media::lws_jsonld), and of an RDF representation isomorphic to it.
 inline constexpr std::string_view lws_profile = "https://www.w3.org/ns/lws/v1";
 inline constexpr std::string_view cid_context = "https://www.w3.org/ns/cid/v1";
 inline constexpr std::string_view activitystreams_context = "https://www.w3.org/ns/activitystreams";
@@ -43,7 +43,14 @@ inline constexpr std::string_view storage = "https://www.w3.org/ns/lws#Storage";
 
 /// Media types.
 namespace media {
+/// JSON-LD in the LWS profile (lws10-core since 23 November 2026, #307): containers, subscriptions,
+/// webhook deliveries, access requests and grants, index pages.
+inline constexpr std::string_view lws_jsonld = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"";
+/// A controlled identifier document (CID 1.0): the storage description (#306).
+inline constexpr std::string_view cid = "application/cid";
+/// Deprecated: the media type of lws_jsonld's documents in the drafts before 23 November 2026, still read.
 inline constexpr std::string_view lws_json = "application/lws+json";
+/// Deprecated: the storage description's media type in the drafts before 23 November 2026, still read.
 inline constexpr std::string_view lws_cid = "application/lws+cid";
 inline constexpr std::string_view linkset_json = "application/linkset+json";
 inline constexpr std::string_view json_patch = "application/json-patch+json";

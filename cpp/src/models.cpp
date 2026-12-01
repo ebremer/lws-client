@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 
 #include "lws/constants.hpp"
 #include "lws/encoding.hpp"
@@ -130,14 +131,49 @@ bool ContainedResource::is_container() const noexcept { return any_type(types, l
 bool ContainedResource::is_data_resource() const noexcept { return any_type(types, lws::types::data_resource); }
 bool ContainedResource::has_type(std::string_view type) const noexcept { return any_type(types, type); }
 
+namespace {
+
+// A size is a non-negative JSON integer; anything else is no size.
+std::optional<std::int64_t> size_member(const nlohmann::json& json) {
+    if (!json.is_object()) return std::nullopt;
+    const auto it = json.find("size");
+    if (it == json.end()) return std::nullopt;
+    if (it->is_number_unsigned()) {
+        const auto n = it->get<std::uint64_t>();
+        if (n <= std::uint64_t(std::numeric_limits<std::int64_t>::max())) return std::int64_t(n);
+    } else if (it->is_number_integer()) {
+        if (const auto n = it->get<std::int64_t>(); n >= 0) return n;
+    }
+    return std::nullopt;
+}
+
+std::optional<Representation> representation_of(const nlohmann::json& json) {
+    auto format = string_member(json, "format");
+    if (!format) return std::nullopt;
+    return Representation{std::move(*format), size_member(json), json};
+}
+
+}  // namespace
+
 ContainedResource ContainedResource::from_json(const nlohmann::json& json, std::string_view base) {
     ContainedResource r;
     r.raw = json;
     if (auto id = string_member(json, "id")) r.id = resolve_url(base, *id);
     if (json.is_object() && json.contains("type")) r.types = json_types(json["type"]);
-    r.format = string_member(json, "format");
-    if (json.is_object()) {
-        if (auto it = json.find("size"); it != json.end() && it->is_number_integer()) r.size = it->get<std::int64_t>();
+    if (const auto it = json.is_object() ? json.find("representations") : json.end(); it != json.end()) {
+        if (it->is_array()) {
+            for (const auto& entry : *it)
+                if (auto rep = representation_of(entry)) r.representations.push_back(std::move(*rep));
+        } else if (auto rep = representation_of(*it)) {
+            r.representations.push_back(std::move(*rep));
+        }
+    } else if (auto rep = representation_of(json)) {
+        // A member of the drafts before 23 November 2026, with a format and size of its own (raw: the item).
+        r.representations.push_back(std::move(*rep));
+    }
+    if (!r.representations.empty()) {
+        r.format = r.representations.front().format;
+        r.size = r.representations.front().size;
     }
     r.modified_raw = string_member(json, "modified");
     if (r.modified_raw) r.modified = parse_rfc3339(*r.modified_raw);

@@ -118,7 +118,7 @@ ProtectedResourceMetadata ProtectedResourceMetadata::from_json(const nlohmann::j
     if (resource == json.end() || !resource->is_string())
         throw AuthenticationError("protected resource metadata has no resource");
     m.resource = resource->get<std::string>();
-    // lws10-core makes authorization_servers REQUIRED, with at least one issuer.
+    // The LWS OAuth Profile (lws10-oauth) makes authorization_servers REQUIRED, with at least one issuer.
     auto servers = json.find("authorization_servers");
     if (servers == json.end() || !servers->is_array() || servers->empty())
         throw AuthenticationError("protected resource metadata names no authorization_servers");
@@ -254,7 +254,8 @@ StorageDescription TokenExchangeAuthenticator::storage_description(const std::st
         if (auto it = descriptions_.find(storage_url); it != descriptions_.end()) return it->second;
     }
     const HttpResponse resp = discovery_get(transport, storage_url,
-                                            "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8",
+                                            "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, "
+                                            "application/json;q=0.7",
                                             "storage description");
     if (!resp.ok())
         throw AuthenticationError("storage description request failed with HTTP " + std::to_string(resp.status) +

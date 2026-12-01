@@ -1,9 +1,10 @@
 # lws-client for C++
 
 A C++20 client for the [W3C Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol,
-tracking the LWS Working Group specifications as of **2026-11-09** (the core protocol Working Draft
-of 9 November 2026, `w3c/lws-protocol` db64f56; OpenID Connect / SAML 2.0 / self-signed CID
-authentication suites, webhook notifications, type index and type search). It is one of six sibling clients in
+tracking the LWS Working Group specifications as of **2026-11-30** (the drafts of 30 November 2026,
+`w3c/lws-protocol` 81768d3: the core protocol Working Draft of 23 November 2026, the LWS OAuth Profile;
+OpenID Connect / SAML 2.0 / self-signed CID authentication suites, webhook notifications, type index and
+type search). It is one of six sibling clients in
 [ebremer/lws-client](https://github.com/ebremer/lws-client) that share one API contract
 ([`design/client-api.md`](../design/client-api.md)) and one conformance suite.
 
@@ -117,8 +118,8 @@ client.remove(folder.location, {.recursive = true});     // Depth: infinity
 
 On the first `401`, `TokenExchangeAuthenticator` reads the protected resource metadata (RFC 9728)
 that the challenge's `resource_metadata` names, and the description of the storage the `401` links
-to. Before it asks for a token it makes the three checks of lws10-core "Discovery Validation by a
-Client": the metadata is on the requested origin, it describes the very URL requested, and the
+to. Before it asks for a token it makes the three checks of the LWS OAuth Profile's "Discovery
+Validation by a Client": the metadata is on the requested origin, it describes the very URL requested, and the
 storage's root is on the requested origin too. A challenge that fails one is not acted on (an
 `AuthenticationError`), and a token the client already holds is kept. The authenticator then takes
 the first authorization server the metadata names that uses https (loopback hosts excepted) and
@@ -211,7 +212,7 @@ for (const auto& hit : client.search_all(storage.type_search_service()->service_
 |---|---|
 | Client | `Client(ClientOptions)`; `ClientOptions{transport, authenticator, user_agent, default_headers, timeout, max_redirects}` |
 | Discovery | `discover_storage(url)`, `get_storage_description(url)` → `StorageDescription{id, types, services, capabilities, verification_methods, authentication}` with `storage_root()`, `service(type)`, `notification_service()`, `access_request_service()`, `access_grant_service()`, `type_index_service()`, `type_search_service()`, `capability(type)`, `move_capability()` → `MoveCapability{applies_to, preserves_identifier}` with `moves_data_resources()`, `moves_containers()`, `verification_method(id)` |
-| Read | `head(url)` → `ResourceMetadata`; `read(url, ReadOptions{accept, range, if_none_match, if_modified_since, prefer})` → `Resource` (`body`, `text()`, `json()`, `not_modified`, `content_range`); `read_container(url)` → `ContainerPage`; `list_container(url)` → `ContainerRange` |
+| Read | `head(url)` → `ResourceMetadata`; `read(url, ReadOptions{accept, range, if_none_match, if_modified_since, prefer})` → `Resource` (`body`, `text()`, `json()`, `not_modified`, `content_range`); `read_container(url)` → `ContainerPage` (JSON-LD in the LWS profile, `media::lws_jsonld`; the `application/lws+json` of the earlier drafts is still read) of `ContainedResource{id, types, representations, format, size, modified}`, `representations` a list of `Representation{format, size}` and `format`/`size` the first one's; `list_container(url)` → `ContainerRange` |
 | Write | `create(container, body, content_type, CreateOptions{slug, links, types})`, `create_json`, `create_container` → `CreateResult{location, metadata}`; `update(url, body, type, UpdateOptions{if_match, if_none_match, links, set_linkset})`, `patch(url, JsonPatch)`, `patch(url, body, type)` → `UpdateResult`; `remove(url, DeleteOptions{if_match, recursive})` |
 | Linksets | `linkset_url`, `read_linkset` → `LinksetDocument{url, etag, linkset, allow, accept_patch}`, `update_linkset`, `patch_linkset`; `Linkset` with `links()`, `targets()`, `add()`, `remove()` |
 | Moves | `move(url, destination, MoveOptions{if_match})` → `MoveResult{status, location, linkset, identifier_preserved, etag, metadata, document}`; `move_patch()`, `MoveResult::from_response()` |
@@ -228,11 +229,11 @@ Naming follows C++ conventions (`snake_case`); `delete` is a keyword, so the del
 
 ## Tests and interop
 
-`ctest` runs 88 tests: every parser and model against the shared fixtures in
+`ctest` runs 90 tests: every parser and model against the shared fixtures in
 [`../conformance/fixtures`](../conformance) (including all 13 RFC 9421 webhook vectors, the
 did:key/JWT vectors and the moves of `move.json`), every client operation against an in-process mock
 transport, the full 401 → protected resource metadata → storage description → authorization server
-metadata → token exchange → retry flow with all 17 cases of `discovery.json` (for two https origins
+metadata → token exchange → retry flow with all 18 cases of `discovery.json` (for two https origins
 and for two loopback origins), and the end-to-end interop scenario, which runs when
 `LWS_TEST_SERVER` points at the [mock server](../testing/mock-server) (start it with
 `--legacy-challenge` to run it through the `as_uri`/`realm` challenge of the earlier drafts):

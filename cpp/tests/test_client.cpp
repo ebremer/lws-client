@@ -34,8 +34,8 @@ TEST(ClientDiscovery, DiscoverStorageViaHead) {
         if (r.method == "HEAD" && r.url == kBase + "/root/")
             return make_response(200, resource_links("/root/.meta", "/", types::container));
         if (r.method == "GET" && r.url == kBase + "/") {
-            EXPECT_EQ(r.headers.get("accept"), "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8");
-            return json_response(200, description, "application/lws+cid");
+            EXPECT_EQ(r.headers.get("accept"), "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7");
+            return json_response(200, description, "application/cid");
         }
         return make_response(404);
     });
@@ -53,6 +53,7 @@ TEST(ClientDiscovery, FallsBackToGetAndUsesLinkOn401) {
             return make_response(401, {{"Link", "<https://storage.example/>; rel=\"https://www.w3.org/ns/lws#storage\""},
                                        {"WWW-Authenticate", "Bearer realm=\"x\""}});
         }
+        // application/lws+cid, the media type of the drafts before 23 November 2026, is still read.
         if (r.url == kBase + "/") return json_response(200, description, "application/lws+cid");
         return make_response(404);
     });
@@ -119,7 +120,7 @@ TEST(ClientContainers, ListsAcrossThreePages) {
                                {"type", "Container"},
                                {"totalItems", 5},
                                {"items", nlohmann::json::array()}};
-        HttpHeaders h{{"Content-Type", "application/lws+json"},
+        HttpHeaders h{{"Content-Type", std::string(media::lws_jsonld)},
                       {"Link", "<https://www.w3.org/ns/lws#Container>; rel=\"type\""},
                       {"Link", "</c/?page=1>; rel=\"first\""}};
         const int counts[] = {2, 0, 2, 1};  // page 2 is empty: must be skipped transparently
@@ -127,10 +128,10 @@ TEST(ClientContainers, ListsAcrossThreePages) {
             body["items"].push_back({{"id", "item-" + std::to_string(n) + "-" + std::to_string(i)}, {"type", "DataResource"},
                                      {"format", "text/plain"}});
         if (n < 4) h.add("Link", "</c/?page=" + std::to_string(n + 1) + ">; rel=\"next\"");
-        return json_response(200, body, "application/lws+json", h);
+        return json_response(200, body, std::string(media::lws_jsonld), h);
     };
     auto [client, transport] = mock_client([&](const HttpRequest& r) {
-        EXPECT_EQ(r.headers.get("accept"), "application/lws+json");
+        EXPECT_EQ(r.headers.get("accept"), "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\", application/lws+json;q=0.9");
         if (r.url == kBase + "/c/" || r.url == kBase + "/c/?page=1") return page(1);
         if (r.url == kBase + "/c/?page=2") return page(2);
         if (r.url == kBase + "/c/?page=3") return page(3);
@@ -349,7 +350,8 @@ TEST(ClientNotifications, SubscribeListGetUnsubscribe) {
     auto [client, transport] = mock_client([&](const HttpRequest& r) {
         if (r.method == "POST") {
             EXPECT_EQ(nlohmann::json::parse(r.body), f["expectedRequestBody"]);
-            EXPECT_EQ(r.headers.get("content-type"), "application/lws+json");
+            EXPECT_EQ(r.headers.get("content-type"), "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"");
+            EXPECT_EQ(r.headers.get("accept"), "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\", application/lws+json;q=0.9");
             return lws::test::response_from_fixture(f["response"]);
         }
         if (r.method == "GET" && r.url.ends_with("/api"))
@@ -393,6 +395,7 @@ TEST(ClientAccess, RequestsAndGrants) {
     const auto url = client.request_access("https://access.example/request/", request);
     EXPECT_EQ(url, "https://access.example/request/r1");
     EXPECT_EQ(nlohmann::json::parse(transport->requests().back().body), f["request"]);
+    EXPECT_EQ(transport->requests().back().headers.get("content-type"), "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"");
     EXPECT_EQ(client.get_access_request(url).storage, "https://storage.example/");
     EXPECT_EQ(client.list_access_requests("https://access.example/request/").to_vector().at(0).id, url);
     client.cancel_access_request(url);
@@ -413,7 +416,7 @@ TEST(ClientTypeIndex, ListSearchAndOptions) {
             return json_response(200, {{"type", "TypeIndex"}, {"items", {{{"id", "https://schema.org/Place"}}}}});
         if (r.method == "QUERY") {
             EXPECT_EQ(r.headers.get("content-type"), "application/lws-query+json");
-            EXPECT_EQ(r.headers.get("accept"), "application/lws+json");
+            EXPECT_EQ(r.headers.get("accept"), "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\", application/lws+json;q=0.9");
             EXPECT_EQ(nlohmann::json::parse(r.body), nlohmann::json::parse(R"({"type":["https://schema.org/Person"]})"));
             return lws::test::response_from_fixture(f["search"]);
         }

@@ -57,7 +57,7 @@ inline HttpResponse make_response(int status, HttpHeaders headers = {}, std::str
     return r;
 }
 
-inline HttpResponse json_response(int status, const nlohmann::json& body, std::string content_type = "application/lws+json",
+inline HttpResponse json_response(int status, const nlohmann::json& body, std::string content_type = std::string(media::lws_jsonld),
                                   HttpHeaders headers = {}) {
     headers.set("Content-Type", std::move(content_type));
     return make_response(status, std::move(headers), body.dump());
