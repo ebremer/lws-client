@@ -14,6 +14,14 @@ use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const CONTAINER: &str = "<https://www.w3.org/ns/lws#Container>; rel=\"type\"";
+/// JSON-LD in the LWS profile.
+const LWS_JSONLD: &str = r#"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#;
+/// The LWS JSON-LD `Accept`.
+const LWS_JSONLD_ACCEPT: &str =
+    r#"application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9"#;
+/// The `Accept` of a storage description.
+const CID_ACCEPT: &str =
+    "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7";
 const DATA: &str = "<https://www.w3.org/ns/lws#DataResource>; rel=\"type\"";
 
 fn url(server: &MockServer, p: &str) -> Url {
@@ -67,7 +75,7 @@ async fn discover_storage_follows_storage_link() {
         .and(path("/"))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_raw(storage_json(&base).to_string(), "application/lws+cid"),
+                .set_body_raw(storage_json(&base).to_string(), "application/cid"),
         )
         .mount(&server)
         .await;
@@ -83,11 +91,7 @@ async fn discover_storage_follows_storage_link() {
             .supports_subscription_type("WebhookSubscription")
     );
     let reqs = requests(&server).await;
-    assert!(
-        header_str(&reqs[1], "accept")
-            .unwrap()
-            .starts_with("application/lws+cid")
-    );
+    assert_eq!(header_str(&reqs[1], "accept"), Some(CID_ACCEPT));
     assert!(
         header_str(&reqs[0], "user-agent")
             .unwrap()
@@ -238,7 +242,7 @@ fn page(server: &MockServer, n: usize, total: usize) -> ResponseTemplate {
     let mut t = ResponseTemplate::new(200)
         .append_header("link", CONTAINER)
         .append_header("link", format!("<{}/c/?page=1>; rel=\"first\"", server.uri()))
-        .set_body_raw(json!({"@context": "https://www.w3.org/ns/lws/v1", "id": "/c/", "type": "Container", "totalItems": total * 2, "items": ids}).to_string(), "application/lws+json");
+        .set_body_raw(json!({"@context": "https://www.w3.org/ns/lws/v1", "id": "/c/", "type": "Container", "totalItems": total * 2, "items": ids}).to_string(), LWS_JSONLD);
     if n < total {
         t = t.append_header("link", format!("</c/?page={}>; rel=\"next\"", n + 1));
     }
@@ -278,8 +282,60 @@ async fn container_pagination_across_three_pages() {
     let reqs = requests(&server).await;
     assert!(
         reqs.iter()
-            .all(|r| header_str(r, "accept") == Some("application/lws+json"))
+            .all(|r| header_str(r, "accept") == Some(LWS_JSONLD_ACCEPT))
     );
+}
+
+/// A server of the drafts before 23 November 2026: an `application/lws+json` container whose
+/// members have a `format` and `size` of their own, each read as one representation; and an
+/// `application/lws+cid` storage description.
+#[tokio::test]
+async fn media_types_of_the_earlier_drafts_are_still_read() {
+    let server = MockServer::start().await;
+    let base = server.uri();
+    Mock::given(method("GET"))
+        .and(path("/old/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header("link", CONTAINER)
+                .set_body_raw(
+                    json!({"id": "/old/", "type": "Container", "items": [
+                        {"id": "a.txt", "type": "DataResource", "format": "text/plain", "size": 5},
+                        {"id": "b/", "type": "Container"},
+                    ]})
+                    .to_string(),
+                    "application/lws+json",
+                ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(storage_json(&base).to_string(), "application/lws+cid"),
+        )
+        .mount(&server)
+        .await;
+    let client = Client::new();
+    let page = client.read_container(url(&server, "/old/")).await.unwrap();
+    let a = &page.items[0];
+    assert_eq!(a.id, url(&server, "/old/a.txt"));
+    assert_eq!((a.format.as_deref(), a.size), (Some("text/plain"), Some(5)));
+    assert_eq!(
+        a.representations
+            .iter()
+            .map(|r| (r.format.as_str(), r.size))
+            .collect::<Vec<_>>(),
+        [("text/plain", Some(5))]
+    );
+    assert!(page.items[1].representations.is_empty());
+    assert_eq!(page.items[1].format, None);
+    let sd = client
+        .get_storage_description(url(&server, "/"))
+        .await
+        .unwrap();
+    assert_eq!(sd.storage_root().unwrap(), &url(&server, "/root/"));
 }
 
 #[tokio::test]
@@ -805,7 +861,7 @@ async fn mount_discovery(server: &MockServer, root: &str, authorization_servers:
                 "service": [{"type": "StorageRoot", "serviceEndpoint": format!("{base}{root}")}],
             })
             .to_string(),
-            "application/lws+cid",
+            "application/cid",
         ))
         .mount(server)
         .await;
@@ -967,11 +1023,7 @@ async fn token_exchange_flow_with_self_signed_did_key() {
     assert_eq!(header_str(metadata[0], "accept"), Some("application/json"));
     let descriptions: Vec<&Request> = reqs.iter().filter(|r| r.url.path() == "/storage").collect();
     assert_eq!(descriptions.len(), 1);
-    assert!(
-        header_str(descriptions[0], "accept")
-            .unwrap()
-            .starts_with("application/lws+cid")
-    );
+    assert_eq!(header_str(descriptions[0], "accept"), Some(CID_ACCEPT));
 
     // A URL outside the token's scope gets no token up front; its 401 passes the checks, and
     // the retry carries the cached token, with no new exchange.
@@ -1610,7 +1662,7 @@ async fn subscriptions() {
         .respond_with(
             ResponseTemplate::new(201)
                 .insert_header("location", "/notifications/s1")
-                .set_body_raw(json!({"type": "WebhookSubscription", "subscription": "/notifications/s1", "expires": "2026-06-09T12:00:00Z"}).to_string(), "application/lws+json"),
+                .set_body_raw(json!({"type": "WebhookSubscription", "subscription": "/notifications/s1", "expires": "2026-06-09T12:00:00Z"}).to_string(), LWS_JSONLD),
         )
         .mount(&server)
         .await;
@@ -1630,7 +1682,7 @@ async fn subscriptions() {
         .and(path("/notifications/"))
         .respond_with(ResponseTemplate::new(200).append_header("link", CONTAINER).set_body_raw(
             json!({"type": "Container", "items": [{"id": "s1", "type": ["DataResource", "WebhookSubscription"]}]}).to_string(),
-            "application/lws+json",
+            LWS_JSONLD,
         ))
         .mount(&server)
         .await;
@@ -1657,13 +1709,15 @@ async fn subscriptions() {
     assert_eq!(listed[0].id, sub.subscription);
     client.unsubscribe(&sub.subscription).await.unwrap();
     let reqs = requests(&server).await;
-    assert_eq!(
-        header_str(&reqs[0], "content-type"),
-        Some("application/lws+json")
-    );
+    assert_eq!(header_str(&reqs[0], "content-type"), Some(LWS_JSONLD));
     assert_eq!(
         serde_json::from_slice::<Value>(&reqs[0].body).unwrap(),
         req.to_json()
+    );
+    assert!(
+        reqs.iter()
+            .filter(|r| r.method.as_str() != "DELETE")
+            .all(|r| header_str(r, "accept") == Some(LWS_JSONLD_ACCEPT))
     );
 }
 
@@ -1727,6 +1781,14 @@ async fn access_requests_and_grants() {
         serde_json::from_slice::<Value>(&reqs[0].body).unwrap(),
         request.to_json()
     );
+    for r in reqs.iter().filter(|r| r.method.as_str() == "POST") {
+        assert_eq!(header_str(r, "content-type"), Some(LWS_JSONLD));
+    }
+    assert!(
+        reqs.iter()
+            .filter(|r| r.method.as_str() != "DELETE")
+            .all(|r| header_str(r, "accept") == Some(LWS_JSONLD_ACCEPT))
+    );
 }
 
 #[tokio::test]
@@ -1736,7 +1798,7 @@ async fn type_index_and_search_with_query_method() {
     Mock::given(method("GET"))
         .and(path("/types/index"))
         .and(query_param("page", "2"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(json!({"type": "TypeIndex", "totalItems": 3, "items": [{"id": "https://schema.org/Event"}]}).to_string(), "application/lws+json"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(json!({"type": "TypeIndex", "totalItems": 3, "items": [{"id": "https://schema.org/Event"}]}).to_string(), LWS_JSONLD))
         .with_priority(1)
         .mount(&server)
         .await;
@@ -1745,7 +1807,7 @@ async fn type_index_and_search_with_query_method() {
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("link", "</types/index?page=2>; rel=\"next\"")
-                .set_body_raw(json!({"type": "TypeIndex", "totalItems": 3, "items": [{"id": "https://schema.org/Person"}, {"id": "https://schema.org/Note"}]}).to_string(), "application/lws+json"),
+                .set_body_raw(json!({"type": "TypeIndex", "totalItems": 3, "items": [{"id": "https://schema.org/Person"}, {"id": "https://schema.org/Note"}]}).to_string(), LWS_JSONLD),
         )
         .mount(&server)
         .await;
@@ -1754,14 +1816,14 @@ async fn type_index_and_search_with_query_method() {
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("link", format!("<{base}/types/search?cursor=b>; rel=\"next\"").as_str())
-                .set_body_raw(json!({"type": "ContainerPage", "totalItems": 2, "items": [{"id": "/data/p1", "type": ["DataResource", "https://schema.org/Person"]}]}).to_string(), "application/lws+json"),
+                .set_body_raw(json!({"type": "ContainerPage", "totalItems": 2, "items": [{"id": "/data/p1", "type": ["DataResource", "https://schema.org/Person"]}]}).to_string(), LWS_JSONLD),
         )
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/types/search"))
         .and(query_param("cursor", "b"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(json!({"type": "ContainerPage", "totalItems": 2, "items": [{"id": "/data/p2", "type": "DataResource"}]}).to_string(), "application/lws+json"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(json!({"type": "ContainerPage", "totalItems": 2, "items": [{"id": "/data/p2", "type": "DataResource"}]}).to_string(), LWS_JSONLD))
         .mount(&server)
         .await;
     Mock::given(method("OPTIONS"))
@@ -1828,7 +1890,12 @@ async fn type_index_and_search_with_query_method() {
         header_str(query, "content-type"),
         Some("application/lws-query+json")
     );
-    assert_eq!(header_str(query, "accept"), Some("application/lws+json"));
+    assert_eq!(header_str(query, "accept"), Some(LWS_JSONLD_ACCEPT));
+    assert!(
+        reqs.iter()
+            .filter(|r| r.method.as_str() == "GET")
+            .all(|r| header_str(r, "accept") == Some(LWS_JSONLD_ACCEPT))
+    );
     assert_eq!(
         serde_json::from_slice::<Value>(&query.body).unwrap(),
         json!({"type": ["https://schema.org/Person"]})
@@ -1842,7 +1909,7 @@ fn sign_delivery(key: &SigningKey, keyid: &str, inbox: &Url, body: &[u8]) -> Hea
     use sha2::Digest as _;
     let b64 = base64::engine::general_purpose::STANDARD;
     let mut headers = HeaderMap::new();
-    headers.insert("content-type", "application/lws+json".parse().unwrap());
+    headers.insert("content-type", LWS_JSONLD.parse().unwrap());
     headers.insert(
         "content-digest",
         format!("sha-256=:{}:", b64.encode(sha2::Sha256::digest(body)))
@@ -2084,10 +2151,10 @@ async fn redirect_method_semantics_and_limits() {
         .await;
     Mock::given(method("QUERY"))
         .and(path("/q2"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(
-            r#"{"type":"ContainerPage","items":[]}"#,
-            "application/lws+json",
-        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"type":"ContainerPage","items":[]}"#, LWS_JSONLD),
+        )
         .mount(&a)
         .await;
     Mock::given(method("POST"))

@@ -40,11 +40,16 @@ use crate::transport::{self, HttpClient, Response};
 /// Consume it with [`futures_util::TryStreamExt`] (`try_next`, `try_collect`, …).
 pub type LwsStream<T> = Pin<Box<dyn Stream<Item = Result<T>> + Send + 'static>>;
 
-const ACCEPT_JSON_LD: &str =
-    "application/lws+json, application/ld+json;q=0.9, application/json;q=0.8";
-/// The `Accept` of a storage description request (the token exchange's too).
+/// The LWS JSON-LD `Accept`: JSON-LD in the LWS profile ([`media_type::LWS_JSONLD`]) first, then
+/// `application/lws+json`, the media type of the drafts before 23 November 2026. Sent on every read
+/// of a JSON-LD document in the LWS profile (containers, subscriptions, access documents, index
+/// pages).
+const ACCEPT_LWS_JSONLD: &str =
+    r#"application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9"#;
+/// The `Accept` of a storage description request (the token exchange's too): `application/cid`
+/// first, then `application/lws+cid`, the media type of the drafts before 23 November 2026.
 pub(crate) const ACCEPT_CID: &str =
-    "application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8";
+    "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7";
 const QUERY: &str = "QUERY";
 /// Maximum number of redirects followed for one request.
 const MAX_REDIRECTS: usize = 5;
@@ -906,12 +911,11 @@ impl Client {
         }
     }
 
-    /// Reads one page of a container listing (`Accept: application/lws+json`, the container
-    /// media type every server honours; an `application/ld+json` or `application/json` answer is
-    /// read as one too).
+    /// Reads one page of a container listing (JSON-LD in the LWS profile, the container media
+    /// type every server honours, asked for first; an `application/lws+json` or
+    /// `application/json` answer is read as one too).
     pub async fn read_container(&self, url: impl IntoUrl) -> Result<ContainerPage> {
-        let req =
-            Prepared::new(Method::GET, url.into_url()?).header(ACCEPT, media_type::LWS_JSON)?;
+        let req = Prepared::new(Method::GET, url.into_url()?).header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         let resp = self.execute(req).await?;
         let metadata = metadata_of(&resp);
         let body = resp.bytes().await?;
@@ -1107,14 +1111,14 @@ impl Client {
 
     async fn post_json(&self, url: Url, body: &Value) -> Result<(ResourceMetadata, Value)> {
         let mut req = Prepared::new(Method::POST, url)
-            .header(CONTENT_TYPE, media_type::LWS_JSON)?
-            .header(ACCEPT, ACCEPT_JSON_LD)?;
+            .header(CONTENT_TYPE, media_type::LWS_JSONLD)?
+            .header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         req.body = Some(serde_json::to_vec(body)?.into());
         json_body(self.execute(req).await?).await
     }
 
     async fn get_json(&self, url: Url) -> Result<(ResourceMetadata, Value)> {
-        let req = Prepared::new(Method::GET, url).header(ACCEPT, ACCEPT_JSON_LD)?;
+        let req = Prepared::new(Method::GET, url).header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         json_body(self.execute(req).await?).await
     }
 
@@ -1238,8 +1242,7 @@ impl Client {
 
     /// Reads one Type Index page (the service endpoint or an opaque page URL).
     pub async fn read_type_index(&self, url: impl IntoUrl) -> Result<TypeIndexPage> {
-        let req =
-            Prepared::new(Method::GET, url.into_url()?).header(ACCEPT, media_type::LWS_JSON)?;
+        let req = Prepared::new(Method::GET, url.into_url()?).header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         let resp = self.execute(req).await?;
         let metadata = metadata_of(&resp);
         let body = resp.bytes().await?;
@@ -1262,7 +1265,7 @@ impl Client {
         let method = Method::from_bytes(QUERY.as_bytes()).expect("valid method");
         let mut req = Prepared::new(method, url)
             .header(CONTENT_TYPE, media_type::LWS_QUERY_JSON)?
-            .header(ACCEPT, media_type::LWS_JSON)?;
+            .header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         req.body = Some(body.into());
         let resp = self.execute(req).await?;
         let metadata = metadata_of(&resp);
@@ -1282,8 +1285,8 @@ impl Client {
 
     /// Reads a subsequent search result page (an opaque `next` URL) with `GET`.
     pub async fn read_search_page(&self, page_url: impl IntoUrl) -> Result<SearchPage> {
-        let req = Prepared::new(Method::GET, page_url.into_url()?)
-            .header(ACCEPT, media_type::LWS_JSON)?;
+        let req =
+            Prepared::new(Method::GET, page_url.into_url()?).header(ACCEPT, ACCEPT_LWS_JSONLD)?;
         let resp = self.execute(req).await?;
         let metadata = metadata_of(&resp);
         let bytes = resp.bytes().await?;

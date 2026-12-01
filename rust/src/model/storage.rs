@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Storage description resources (`application/lws+cid`).
+//! Storage description resources (`application/cid`; `application/lws+cid` in the drafts before
+//! 23 November 2026).
 
 use serde_json::{Map, Value};
 use url::Url;

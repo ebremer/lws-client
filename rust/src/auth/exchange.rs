@@ -86,7 +86,8 @@ pub struct ProtectedResourceMetadata {
 
 impl ProtectedResourceMetadata {
     /// Parses a metadata document: `resource` must be a string (RFC 9728) and
-    /// `authorization_servers` a non-empty array of strings (lws10-core makes it REQUIRED),
+    /// `authorization_servers` a non-empty array of strings (the LWS OAuth Profile,
+    /// `lws10-oauth`, makes it REQUIRED),
     /// otherwise [`Error::Authentication`].
     pub fn from_json(raw: Value) -> Result<Self> {
         let Some(document) = raw.as_object() else {
@@ -263,7 +264,7 @@ pub fn realm_contains(realm: &Url, url: &Url) -> bool {
 
 /// `true` when two URLs have the same scheme and authority: scheme and host compared
 /// case-insensitively, ports after the scheme's default is applied (the origin checks of
-/// lws10-core "Discovery Validation by a Client").
+/// the LWS OAuth Profile's "Discovery Validation by a Client").
 ///
 /// ```
 /// use lws_client::auth::same_origin;
@@ -353,8 +354,8 @@ struct Inner {
 
 /// The LWS authorization flow: on a `401` with `WWW-Authenticate: Bearer resource_metadata=…`,
 /// fetch the protected resource metadata (RFC 9728) it names and the description of the storage
-/// the `401` links to, check both against the URL requested (lws10-core "Discovery Validation by
-/// a Client"), fetch the authorization server metadata, exchange a subject token from the
+/// the `401` links to, check both against the URL requested (the LWS OAuth Profile, `lws10-oauth`,
+/// "Discovery Validation by a Client"), fetch the authorization server metadata, exchange a subject token from the
 /// [`CredentialProvider`] for an access token to the storage (RFC 8693), cache it per
 /// (issuer, storage) and retry. The `Bearer as_uri=…, realm=…` challenge of the drafts before
 /// 19 October 2026 is still followed, after its realm check.

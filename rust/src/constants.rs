@@ -9,8 +9,9 @@
 pub const LWS_NS: &str = "https://www.w3.org/ns/lws#";
 /// The LWS JSON-LD context.
 pub const LWS_CONTEXT: &str = "https://www.w3.org/ns/lws/v1";
-/// The LWS profile: the `profile` parameter of an RDF media type whose representation is RDF
-/// isomorphic to the `application/lws+json` one (`text/turtle;profile="…"`).
+/// The LWS profile: the `profile` parameter of JSON-LD in the LWS profile
+/// ([`media_type::LWS_JSONLD`]), and of an RDF media type whose representation is RDF isomorphic to
+/// the JSON-LD one (`text/turtle;profile="…"`).
 pub const LWS_PROFILE: &str = "https://www.w3.org/ns/lws/v1";
 /// The W3C Controlled Identifiers JSON-LD context.
 pub const CID_CONTEXT: &str = "https://www.w3.org/ns/cid/v1";
@@ -56,9 +57,18 @@ pub mod types {
 
 /// Media types.
 pub mod media_type {
-    /// LWS container representations, access documents, subscriptions.
+    /// JSON-LD in the LWS profile: container representations, subscriptions, notifications,
+    /// access requests and grants, index pages.
+    pub const LWS_JSONLD: &str = r#"application/ld+json; profile="https://www.w3.org/ns/lws/v1""#;
+    /// A controlled identifier document (CID 1.0): the storage description.
+    pub const CID: &str = "application/cid";
+    /// The media type of [`LWS_JSONLD`]'s documents in the drafts before 23 November 2026.
+    /// Deprecated: the client still reads it, and asks for it after [`LWS_JSONLD`].
+    #[deprecated(note = "the drafts before 23 November 2026; use LWS_JSONLD")]
     pub const LWS_JSON: &str = "application/lws+json";
-    /// Storage description documents.
+    /// The media type of the storage description in the drafts before 23 November 2026.
+    /// Deprecated: the client still reads it, and asks for it after [`CID`].
+    #[deprecated(note = "the drafts before 23 November 2026; use CID")]
     pub const LWS_CID: &str = "application/lws+cid";
     /// RFC 9264 linksets.
     pub const LINKSET_JSON: &str = "application/linkset+json";

@@ -497,6 +497,18 @@ fn container_page() {
         assert_eq!(i.is_data_resource(), x["isDataResource"].as_bool().unwrap());
         assert_eq!(i.format.as_deref(), x["format"].as_str());
         assert_eq!(i.size, x["size"].as_u64());
+        let representations: Vec<(&str, Option<u64>)> = i
+            .representations
+            .iter()
+            .map(|r| (r.format.as_str(), r.size))
+            .collect();
+        let expected: Vec<(&str, Option<u64>)> = x["representations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["format"].as_str().unwrap(), r["size"].as_u64()))
+            .collect();
+        assert_eq!(representations, expected, "{}", x["id"]);
         assert_eq!(i.types, strs(&x["types"]));
         match x.get("modified").and_then(Value::as_str) {
             Some(m) => assert_eq!(lws_client::datetime::format_rfc3339(i.modified.unwrap()), m),

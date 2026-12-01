@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Container representations (`application/lws+json`) and pagination.
+//! Container representations (JSON-LD in the LWS profile) and pagination.
 
 use std::time::SystemTime;
 
@@ -37,6 +37,39 @@ impl Pagination {
     }
 }
 
+/// A representation of a listed data resource: one member of its `representations`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Representation {
+    /// Media type.
+    pub format: String,
+    /// Size in bytes; `None` unless the listing gives a non-negative integer.
+    pub size: Option<u64>,
+    /// The raw JSON object (for an item of the drafts before 23 November 2026, the item's).
+    pub raw: Value,
+}
+
+impl Representation {
+    /// A representation from a JSON object with a string `format`; `None` for anything else.
+    fn from_json(value: &Value) -> Option<Self> {
+        Some(Self {
+            format: value.get("format")?.as_str()?.to_owned(),
+            size: value.get("size").and_then(Value::as_u64),
+            raw: value.clone(),
+        })
+    }
+
+    /// The representations an item describes: its `representations` (a single object counts as
+    /// a list of one; an entry that is not an object or has no string `format` is skipped), or,
+    /// without them, the `format` and `size` of its own (the drafts before 23 November 2026).
+    fn list_of(item: &Value) -> Vec<Self> {
+        match item.get("representations") {
+            None | Some(Value::Null) => Self::from_json(item).into_iter().collect(),
+            Some(Value::Array(entries)) => entries.iter().filter_map(Self::from_json).collect(),
+            Some(entry) => Self::from_json(entry).into_iter().collect(),
+        }
+    }
+}
+
 /// A member of a container listing (or a Type Search result item).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContainedResource {
@@ -44,9 +77,11 @@ pub struct ContainedResource {
     pub id: Url,
     /// Raw type values (`"DataResource"`, `"Container"`, custom type IRIs).
     pub types: Vec<String>,
-    /// Media type (required for data resources).
+    /// The representations of a data resource, in the listing's order (a container has none).
+    pub representations: Vec<Representation>,
+    /// Media type: the first representation's.
     pub format: Option<String>,
-    /// Size in bytes.
+    /// Size in bytes: the first representation's.
     pub size: Option<u64>,
     /// Last modification time, when parseable.
     pub modified: Option<SystemTime>,
@@ -69,14 +104,14 @@ impl ContainedResource {
             .get("modified")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        let representations = Representation::list_of(value);
+        let first = representations.first();
         Ok(Self {
             id,
             types: string_list(value.get("type")),
-            format: value
-                .get("format")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            size: value.get("size").and_then(Value::as_u64),
+            format: first.map(|r| r.format.clone()),
+            size: first.and_then(|r| r.size),
+            representations,
             modified: modified_raw.as_deref().and_then(parse_rfc3339),
             modified_raw,
             raw: value.clone(),
@@ -134,13 +169,14 @@ pub struct ContainerPage {
 }
 
 impl ContainerPage {
-    /// Parses a container representation. Fails with [`Error::Protocol`] when the response is
-    /// not an LWS container representation.
+    /// Parses a container representation: JSON-LD in the LWS profile, or `application/lws+json`
+    /// (the drafts before 23 November 2026) or `application/json` read as one. Fails with
+    /// [`Error::Protocol`] when the response is not an LWS container representation.
     pub fn parse(metadata: ResourceMetadata, body: &[u8]) -> Result<Self> {
         if let Some(mt) = metadata.media_type() {
             if !matches!(
                 mt.as_str(),
-                "application/lws+json" | "application/ld+json" | "application/json"
+                "application/ld+json" | "application/lws+json" | "application/json"
             ) {
                 return Err(Error::Protocol(format!(
                     "unexpected container media type {mt}"

@@ -3,8 +3,8 @@
 An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 specifications — authentication suites (OpenID Connect, SAML 2.0, self-signed controlled
 identifiers / `did:key`), webhook notifications, access requests/grants, and the Search and Type
-Index services — tracking the Working Group drafts as of **2026-11-09** (the Working Draft of
-9 November 2026, `w3c/lws-protocol` commit `db64f56`).
+Index services — tracking the Working Group drafts as of **2026-11-30** (the drafts of 30 November
+2026, `w3c/lws-protocol` commit `81768d3`, with the core Working Draft of 23 November 2026).
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).
@@ -117,7 +117,19 @@ while let Some(chunk) = s.chunk().await? { /* … */ }
 
 let page = client.read_container(&container).await?;          // ContainerPage { items, total_items, next, … }
 let all: Vec<_> = client.list_container(&container).try_collect().await?; // follows rel="next"
+for item in &all {
+    item.representations;   // Vec<Representation { format, size, raw }>; a container has none
+    item.format; item.size; // the first representation's
+}
 ```
+
+`read_container` asks for JSON-LD in the LWS profile
+(`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, `media_type::LWS_JSONLD`), then for
+`application/lws+json`, the container media type of the drafts before 23 November 2026, which it still
+reads, as it does `application/json`. A member of those drafts, with a `format` and `size` of its own,
+reads as one representation. Storage descriptions are asked for as `application/cid`
+(`media_type::CID`), then `application/lws+cid`; subscriptions and access requests and grants are sent
+as JSON-LD in the LWS profile.
 
 ### Writing
 
@@ -182,7 +194,7 @@ storage that does not allow moves refuses the patch with a `4xx` too.
 
 `TokenExchangeAuthenticator` implements the LWS flow. On `401` with
 `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage, it makes the three
-checks of lws10-core "Discovery Validation by a Client" before it asks for a token: the protected
+checks of the LWS OAuth Profile (`lws10-oauth`) "Discovery Validation by a Client" before it asks for a token: the protected
 resource metadata (RFC 9728) is on the origin of the URL requested, its `resource` is that URL, and the
 `StorageRoot` of the storage's description is on that origin too. Then it takes the first authorization
 server of the metadata that passes the transport check and your filter, fetches its

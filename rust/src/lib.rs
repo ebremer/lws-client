@@ -3,7 +3,7 @@
 //!
 //! An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 //! specifications (authentication suites, webhook notifications, Search and Type Index
-//! services), as of the Working Group drafts of 2026-10-19.
+//! services), as of the Working Group drafts of 2026-11-30.
 //!
 //! | Area | Entry points |
 //! |---|---|
@@ -119,7 +119,8 @@ pub use headers::Link;
 pub use index::{SearchPage, TypeIndexPage, TypeQuery};
 pub use model::{
     ContainedResource, ContainerPage, CreateResult, Linkset, LinksetDocument, MoveCapability,
-    MoveResult, Resource, ResourceMetadata, Service, StorageDescription, UpdateResult,
+    MoveResult, Representation, Resource, ResourceMetadata, Service, StorageDescription,
+    UpdateResult,
 };
 pub use notification::{
     Activity, Notification, Subscription, WebhookSubscriptionRequest, parse_notification,
