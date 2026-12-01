@@ -30,7 +30,7 @@ type TypeIndexPage struct {
 func (c *Client) ReadTypeIndex(ctx context.Context, url string, opts ...CallOption) (*TypeIndexPage, error) {
 	o := applyCallOptions(opts)
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
 	resp, body, err := c.execute(ctx, http.MethodGet, url, nil, "", o)
 	if err != nil {
@@ -207,7 +207,7 @@ func (c *Client) SearchTypes(ctx context.Context, serviceURL string, q *TypeQuer
 	}
 	o := applyCallOptions(opts)
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
 	resp, body, err := c.execute(ctx, "QUERY", serviceURL, bytes.NewReader(data), MediaLWSQueryJSON, o)
 	if err != nil {

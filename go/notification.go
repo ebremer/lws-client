@@ -107,7 +107,8 @@ type WebhookSubscriptionRequest struct {
 	Expires time.Time
 }
 
-// MarshalJSON encodes the application/lws+json subscription request.
+// MarshalJSON encodes the subscription request, a JSON-LD document in the LWS
+// profile.
 func (r WebhookSubscriptionRequest) MarshalJSON() ([]byte, error) {
 	doc := map[string]any{
 		"@context": []string{LWSContext},
@@ -164,9 +165,9 @@ func parseSubscription(data []byte, base, location string) (*Subscription, error
 func (c *Client) Subscribe(ctx context.Context, serviceURL string, req WebhookSubscriptionRequest, opts ...CallOption) (*Subscription, error) {
 	o := applyCallOptions(opts)
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
-	resp, body, err := c.executeJSON(ctx, http.MethodPost, serviceURL, req, MediaLWSJSON, o)
+	resp, body, err := c.executeJSON(ctx, http.MethodPost, serviceURL, req, MediaLWSJSONLD, o)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +197,7 @@ func (c *Client) ListSubscriptions(ctx context.Context, serviceURL string, opts 
 func (c *Client) GetSubscription(ctx context.Context, url string, opts ...CallOption) (*Subscription, error) {
 	o := applyCallOptions(opts)
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
 	resp, body, err := c.execute(ctx, http.MethodGet, url, nil, "", o)
 	if err != nil {

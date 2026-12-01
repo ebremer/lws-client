@@ -13,7 +13,8 @@ import (
 
 // StorageDescription describes a storage: its services, capabilities and
 // verification methods. It is a specialisation of a W3C Controlled
-// Identifier document (media type application/lws+cid).
+// Identifier document (media type application/cid; application/lws+cid in the
+// drafts before 23 November 2026).
 type StorageDescription struct {
 	// ID is the canonical URI of the storage.
 	ID                  string
@@ -363,8 +364,9 @@ func (sd *StorageDescription) idMatches(candidate, want string) bool {
 }
 
 // storageDescriptionAccept is the Accept header of a storage description
-// request.
-const storageDescriptionAccept = MediaLWSCID + ", " + MediaLDJSON + ";q=0.9, " + MediaJSON + ";q=0.8"
+// request: application/cid first, then application/lws+cid, the media type
+// of the drafts before 23 November 2026.
+const storageDescriptionAccept = MediaCID + ", " + MediaLWSCID + ";q=0.9, " + MediaLDJSON + ";q=0.8, " + MediaJSON + ";q=0.7"
 
 // GetStorageDescription retrieves and parses the storage description at
 // storageURL.

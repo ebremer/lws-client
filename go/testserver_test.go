@@ -120,7 +120,7 @@ func (s *memServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case p == "/vault/" && r.Method == http.MethodGet:
 		// The decoy's storage: its root is on another origin.
-		writeJSON(w, 200, MediaLWSCID, map[string]any{
+		writeJSON(w, 200, MediaCID, map[string]any{
 			"id": s.srv.URL + "/vault/", "type": "Storage",
 			"service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": "https://vault.example/"}},
 		})
@@ -241,7 +241,7 @@ func (s *memServer) token(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *memServer) description(w http.ResponseWriter) {
-	writeJSON(w, 200, MediaLWSCID, map[string]any{
+	writeJSON(w, 200, MediaCID, map[string]any{
 		"@context": []string{CIDContext, LWSContext},
 		"id":       s.srv.URL + "/",
 		"type":     "Storage",
@@ -484,7 +484,7 @@ func (s *memServer) describe(p string) map[string]any {
 	if len(res.types) > 0 {
 		t = append([]string{"DataResource"}, res.types...)
 	}
-	return map[string]any{"id": esc(p), "type": t, "format": res.ctype, "size": len(res.body), "modified": res.modified.UTC().Format(time.RFC3339)}
+	return map[string]any{"id": esc(p), "type": t, "representations": []map[string]any{{"format": res.ctype, "size": len(res.body)}}, "modified": res.modified.UTC().Format(time.RFC3339)}
 }
 
 // page writes a paginated container-shaped listing of ids.
@@ -520,9 +520,9 @@ func (s *memServer) page(w http.ResponseWriter, r *http.Request, id, typ string,
 		}
 	}
 	accept := r.Header.Get("Accept")
-	ct := MediaLWSJSON
-	if accept == MediaJSON || accept == MediaLDJSON {
-		ct = accept
+	ct := MediaLWSJSONLD
+	if accept == MediaJSON || accept == MediaLWSJSON {
+		ct = accept // a client that prefers one of these
 	}
 	doc := map[string]any{"@context": LWSContext, "type": typ, "totalItems": len(ids), "items": items}
 	if id != "" {
@@ -534,7 +534,7 @@ func (s *memServer) page(w http.ResponseWriter, r *http.Request, id, typ string,
 
 func (s *memServer) listing(w http.ResponseWriter, r *http.Request, p string, res *memResource) {
 	if r.Method == http.MethodHead {
-		w.Header().Set("Content-Type", MediaLWSJSON)
+		w.Header().Set("Content-Type", MediaLWSJSONLD)
 		return
 	}
 	s.page(w, r, p, "Container", res.children, s.describe, func(n int) string { return fmt.Sprintf("%s?page=%d", p, n) })
@@ -702,7 +702,7 @@ func (s *memServer) notifications(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			var req map[string]any
 			body, _ := io.ReadAll(r.Body)
-			if json.Unmarshal(body, &req) != nil || req["type"] != SubscriptionWebhook || req["inbox"] == nil || r.Header.Get("Content-Type") != MediaLWSJSON {
+			if json.Unmarshal(body, &req) != nil || req["type"] != SubscriptionWebhook || req["inbox"] == nil || r.Header.Get("Content-Type") != MediaLWSJSONLD {
 				problem(w, 400, "bad subscription")
 				return
 			}
@@ -716,10 +716,10 @@ func (s *memServer) notifications(w http.ResponseWriter, r *http.Request) {
 			s.subs[id] = b
 			s.subOrder = append(s.subOrder, id)
 			w.Header().Set("Location", id)
-			writeJSON(w, 200, MediaLWSJSON, resp)
+			writeJSON(w, 200, MediaLWSJSONLD, resp)
 		case http.MethodGet:
 			s.page(w, r, p, "Container", s.subOrder, func(id string) map[string]any {
-				return map[string]any{"id": id, "type": []string{"DataResource", SubscriptionWebhook}, "format": MediaLWSJSON}
+				return map[string]any{"id": id, "type": []string{"DataResource", SubscriptionWebhook}, "representations": map[string]any{"format": MediaLWSJSONLD}}
 			}, func(n int) string { return fmt.Sprintf("%s?page=%d", p, n) })
 		default:
 			problem(w, 405, "Method Not Allowed")
@@ -733,7 +733,7 @@ func (s *memServer) notifications(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		w.Header().Set("Content-Type", MediaLWSJSON)
+		w.Header().Set("Content-Type", MediaLWSJSONLD)
 		_, _ = w.Write(doc)
 	case http.MethodDelete:
 		delete(s.subs, p)
@@ -765,6 +765,10 @@ func (s *memServer) accessEndpoint(w http.ResponseWriter, r *http.Request) {
 				Storage string          `json:"storage"`
 				Access  json.RawMessage `json:"access"`
 			}
+			if r.Header.Get("Content-Type") != MediaLWSJSONLD {
+				problem(w, 415, "Unsupported Media Type")
+				return
+			}
 			if json.Unmarshal(body, &doc) != nil || !doc.Type.Has(want) || doc.Storage == "" || len(doc.Access) == 0 {
 				problem(w, 400, "bad access document")
 				return
@@ -783,7 +787,7 @@ func (s *memServer) accessEndpoint(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			s.page(w, r, p, "Container", ids, func(id string) map[string]any {
-				return map[string]any{"id": id, "type": "DataResource", "format": MediaLWSJSON}
+				return map[string]any{"id": id, "type": "DataResource", "representations": []map[string]any{{"format": MediaLWSJSONLD}}}
 			}, func(n int) string { return fmt.Sprintf("%s?page=%d", p, n) })
 		}
 		return
@@ -795,7 +799,7 @@ func (s *memServer) accessEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		w.Header().Set("Content-Type", MediaLWSJSON)
+		w.Header().Set("Content-Type", MediaLWSJSONLD)
 		_, _ = w.Write(doc)
 	case http.MethodDelete:
 		delete(docs, p)

@@ -22,7 +22,7 @@ import (
 // covering the required components).
 func signDelivery(t *testing.T, req *http.Request, body []byte, key crypto.Signer, keyid, alg string, created time.Time) {
 	t.Helper()
-	req.Header.Set("Content-Type", MediaLWSJSON)
+	req.Header.Set("Content-Type", MediaLWSJSONLD)
 	req.Header.Set("Content-Digest", ContentDigest(body))
 	params := &SFInnerList{Params: SFParams{{"created", created.Unix()}, {"keyid", keyid}, {"alg", alg}}}
 	for _, c := range RequiredSignatureComponents {

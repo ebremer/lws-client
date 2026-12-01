@@ -201,7 +201,7 @@ func (r *AccessRequest) Validate() error {
 	return accessDocument{r.Types, r.Storage, r.Inbox, r.Access, nil}.validate(TypeAccessRequest)
 }
 
-// MarshalJSON encodes the application/lws+json document.
+// MarshalJSON encodes the JSON-LD document in the LWS profile.
 func (r AccessRequest) MarshalJSON() ([]byte, error) {
 	return accessDocument{r.Types, r.Storage, r.Inbox, r.Access, nil}.marshal(TypeAccessRequest)
 }
@@ -238,7 +238,7 @@ func (g *AccessGrant) Validate() error {
 	return accessDocument{g.Types, g.Storage, g.Inbox, g.Access, nil}.validate(TypeAccessGrant)
 }
 
-// MarshalJSON encodes the application/lws+json document.
+// MarshalJSON encodes the JSON-LD document in the LWS profile.
 func (g AccessGrant) MarshalJSON() ([]byte, error) {
 	return accessDocument{g.Types, g.Storage, g.Inbox, g.Access, nil}.marshal(TypeAccessGrant)
 }
@@ -258,7 +258,11 @@ func (c *Client) postAccess(ctx context.Context, serviceURL string, doc json.Mar
 	if err != nil {
 		return "", err
 	}
-	resp, _, err := c.executeJSON(ctx, http.MethodPost, serviceURL, json.RawMessage(data), MediaLWSJSON, applyCallOptions(opts))
+	o := applyCallOptions(opts)
+	if o.accept == "" {
+		o.accept = lwsJSONLDAccept
+	}
+	resp, _, err := c.executeJSON(ctx, http.MethodPost, serviceURL, json.RawMessage(data), MediaLWSJSONLD, o)
 	if err != nil {
 		return "", err
 	}
@@ -272,7 +276,7 @@ func (c *Client) postAccess(ctx context.Context, serviceURL string, doc json.Mar
 func (c *Client) getAccess(ctx context.Context, url string, v json.Unmarshaler, opts []CallOption) error {
 	o := applyCallOptions(opts)
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
 	_, body, err := c.execute(ctx, http.MethodGet, url, nil, "", o)
 	if err != nil {

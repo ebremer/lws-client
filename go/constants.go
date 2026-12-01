@@ -15,8 +15,9 @@ const (
 	CIDContext             = "https://www.w3.org/ns/cid/v1"
 	ActivityStreamsContext = "https://www.w3.org/ns/activitystreams"
 	// LWSProfile is the LWS profile: the media type parameter
-	// profile="https://www.w3.org/ns/lws/v1" of an RDF representation that is
-	// isomorphic to the application/lws+json one.
+	// profile="https://www.w3.org/ns/lws/v1" of JSON-LD in the LWS profile
+	// ([MediaLWSJSONLD]), and of an RDF representation that is isomorphic to
+	// the JSON-LD one.
 	LWSProfile = "https://www.w3.org/ns/lws/v1"
 )
 
@@ -44,7 +45,24 @@ const (
 
 // Media types.
 const (
-	MediaLWSJSON      = "application/lws+json"
+	// MediaLWSJSONLD is JSON-LD in the LWS profile: container
+	// representations, subscriptions, notifications, access requests and
+	// grants, index pages.
+	MediaLWSJSONLD = `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`
+	// MediaCID is a controlled identifier document (CID 1.0): the storage
+	// description.
+	MediaCID = "application/cid"
+	// MediaLWSJSON is the media type of MediaLWSJSONLD's documents in the
+	// drafts before 23 November 2026. The client still reads it, and asks
+	// for it after MediaLWSJSONLD.
+	//
+	// Deprecated: use [MediaLWSJSONLD].
+	MediaLWSJSON = "application/lws+json"
+	// MediaLWSCID is the media type of the storage description in the
+	// drafts before 23 November 2026. The client still reads it, and asks
+	// for it after MediaCID.
+	//
+	// Deprecated: use [MediaCID].
 	MediaLWSCID       = "application/lws+cid"
 	MediaLinksetJSON  = "application/linkset+json"
 	MediaJSONPatch    = "application/json-patch+json"
@@ -54,6 +72,12 @@ const (
 	MediaProblemJSON  = "application/problem+json"
 	MediaForm         = "application/x-www-form-urlencoded"
 )
+
+// lwsJSONLDAccept is the LWS JSON-LD Accept: JSON-LD in the LWS profile
+// first, then application/lws+json, the media type of the drafts before 23
+// November 2026. It is sent on every read of a JSON-LD document in the LWS
+// profile (containers, subscriptions, access documents, index pages).
+const lwsJSONLDAccept = MediaLWSJSONLD + ", " + MediaLWSJSON + ";q=0.9"
 
 // Storage description service types and subscription types.
 const (

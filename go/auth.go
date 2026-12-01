@@ -112,7 +112,8 @@ func RealmContains(realm, target string) bool {
 // authority: scheme and host compared case-insensitively, the port after the
 // scheme's default is applied. Before it asks for a token, a client checks
 // this of the protected resource metadata URL and of the storage root against
-// the URL that drew the 401 (lws10-core "Discovery Validation by a Client").
+// the URL that drew the 401 (the LWS OAuth Profile's "Discovery Validation by
+// a Client").
 func SameOrigin(a, b string) bool {
 	oa, _, _, ok := splitURL(a)
 	ob, _, _, ok2 := splitURL(b)
@@ -204,7 +205,8 @@ type ProtectedResourceMetadata struct {
 // ParseProtectedResourceMetadata parses protected resource metadata. It fails
 // with an *AuthenticationError unless the document is a JSON object with a
 // string "resource" (RFC 9728) and a non-empty array of strings
-// "authorization_servers" (which lws10-core makes required).
+// "authorization_servers" (which the LWS OAuth Profile, lws10-oauth, makes
+// required).
 func ParseProtectedResourceMetadata(data []byte) (*ProtectedResourceMetadata, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(data, &doc); err != nil || doc == nil {
@@ -303,14 +305,14 @@ type TokenExchangeOptions struct {
 }
 
 // TokenExchangeAuthenticator implements the LWS authorization flow
-// (lws10-core "Authorization"). On a 401 whose Bearer challenge names
-// protected resource metadata (RFC 9728) it checks what the 401 told it
-// against the URL that drew it, as lws10-core requires before any token
-// request: the metadata is on the requested origin and describes that URL,
-// and the root of the storage the 401 links to is on that origin too. It then
-// fetches the metadata of the first acceptable authorization server, exchanges
-// a subject token from its CredentialProvider for an access token for the
-// storage (OAuth 2.0 Token Exchange) and retries. The challenge of the drafts
+// (the LWS OAuth Profile, lws10-oauth, "Authorization"). On a 401 whose Bearer
+// challenge names protected resource metadata (RFC 9728) it checks what the
+// 401 told it against the URL that drew it, as the profile requires before
+// any token request: the metadata is on the requested origin and describes
+// that URL, and the root of the storage the 401 links to is on that origin
+// too. It then fetches the metadata of the first acceptable authorization
+// server, exchanges a subject token from its CredentialProvider for an access
+// token for the storage (OAuth 2.0 Token Exchange) and retries. The challenge of the drafts
 // before 19 October 2026 (as_uri and realm, without resource_metadata) is
 // still followed, after its realm check.
 //
@@ -500,7 +502,7 @@ func bearerChallenge(challenges []Challenge, params ...string) (Challenge, bool)
 }
 
 // discover runs the checks of a 401 that names protected resource metadata
-// (lws10-core "Discovery Validation by a Client"), in order: the metadata is
+// (the LWS OAuth Profile's "Discovery Validation by a Client"), in order: the metadata is
 // on the requested origin, the 401 links to a storage, the metadata describes
 // the URL requested, and the storage's root is on the requested origin. The
 // issuer is the first of the metadata's authorization servers that passes

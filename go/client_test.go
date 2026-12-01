@@ -242,9 +242,16 @@ func TestPagination(t *testing.T) {
 	if got := s.count(http.MethodGet, "/root/") - before; got != 1 {
 		t.Errorf("early break fetched %d pages", got)
 	}
-	// Media type equivalence: application/json is accepted.
+	// Media type equivalence: application/json is accepted, and so is
+	// application/lws+json, the media type of the drafts before 23 November
+	// 2026.
 	if _, err := c.ReadContainer(ctx, s.URL("/root/"), Accept(MediaJSON)); err != nil {
 		t.Errorf("json listing: %v", err)
+	}
+	if page, err := c.ReadContainer(ctx, s.URL("/root/"), Accept("application/lws+json")); err != nil {
+		t.Errorf("lws+json listing: %v", err)
+	} else if page.Metadata.ContentType != "application/lws+json" || len(page.Items) == 0 {
+		t.Errorf("lws+json listing: %s, %d items", page.Metadata.ContentType, len(page.Items))
 	}
 	// A data resource is not a container.
 	if _, err := c.ReadContainer(ctx, s.URL("/root/item-00")); err == nil {
@@ -467,7 +474,7 @@ func challengeServer(t *testing.T, challenge func(base string) string, servers f
 			}
 			writeJSON(w, 200, MediaJSON, map[string]any{"resource": base + "/r", "authorization_servers": as})
 		case r.URL.Path == "/":
-			writeJSON(w, 200, MediaLWSCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": base + "/"}}})
+			writeJSON(w, 200, MediaCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": base + "/"}}})
 		case r.URL.Path == "/token":
 			writeJSON(w, 200, MediaJSON, map[string]any{"access_token": "t", "token_type": "Bearer"})
 		case r.Header.Get("Authorization") == "Bearer t":
@@ -607,7 +614,7 @@ func TestAuthorizationServerRedirectNotFollowed(t *testing.T) {
 				case r.URL.Path == WellKnownOAuthProtectedResource+"/r":
 					writeJSON(w, 200, MediaJSON, map[string]any{"resource": srv.URL + "/r", "authorization_servers": []string{srv.URL}})
 				case r.URL.Path == "/":
-					writeJSON(w, 200, MediaLWSCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": srv.URL + "/"}}})
+					writeJSON(w, 200, MediaCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": srv.URL + "/"}}})
 				case r.URL.Path == "/.well-known/lws-configuration":
 					writeJSON(w, 200, MediaJSON, map[string]any{"issuer": srv.URL, "token_endpoint": srv.URL + "/token"})
 				default:
@@ -645,7 +652,7 @@ func TestRetryOutsideScope(t *testing.T) {
 		case WellKnownOAuthProtectedResource + "/services/inbox":
 			writeJSON(w, 200, MediaJSON, map[string]any{"resource": srv.URL + "/services/inbox", "authorization_servers": []string{srv.URL}})
 		case "/storage_1":
-			writeJSON(w, 200, MediaLWSCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": srv.URL + "/storage_1/"}}})
+			writeJSON(w, 200, MediaCID, map[string]any{"type": "Storage", "service": []map[string]any{{"type": ServiceStorageRoot, "serviceEndpoint": srv.URL + "/storage_1/"}}})
 		case "/.well-known/lws-configuration":
 			writeJSON(w, 200, MediaJSON, map[string]any{"issuer": srv.URL, "token_endpoint": srv.URL + "/token"})
 		case "/token":
@@ -839,9 +846,10 @@ func TestProtocolErrors(t *testing.T) {
 			w.Header().Set("Link", `</sd>; rel="https://www.w3.org/ns/lws#storage"`)
 			w.WriteHeader(200)
 		case "/sd":
-			writeJSON(w, 200, MediaLWSCID, map[string]any{"id": "/sd", "type": "Storage", "service": map[string]any{"type": "StorageRoot", "serviceEndpoint": "/root/"}})
+			// The media type of the drafts before 23 November 2026, still read.
+			writeJSON(w, 200, "application/lws+cid", map[string]any{"id": "/sd", "type": "Storage", "service": map[string]any{"type": "StorageRoot", "serviceEndpoint": "/root/"}})
 		case "/sub":
-			writeJSON(w, 201, MediaLWSJSON, map[string]any{"type": "Other"})
+			writeJSON(w, 201, MediaLWSJSONLD, map[string]any{"type": "Other"})
 		}
 	}))
 	defer srv.Close()

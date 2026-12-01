@@ -3,6 +3,7 @@
 package lws
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"iter"
@@ -40,15 +41,31 @@ type ContainedResource struct {
 	// ID is the absolute URI of the member.
 	ID    string
 	Types TypeList
-	// Format is the media type (always present for data resources).
+	// Representations are the representations of a data resource, in the
+	// listing's order (a container has none).
+	Representations []Representation
+	// Format is the first representation's media type (empty when there is
+	// none).
 	Format string
-	// Size in bytes, or -1 when absent.
+	// Size is the first representation's size in bytes, or -1 when absent.
 	Size int64
 	// Modified is the parsed modification time; zero when absent or
 	// unparseable (see ModifiedRaw).
 	Modified    time.Time
 	ModifiedRaw string
 	Raw         json.RawMessage
+}
+
+// Representation is a representation of a listed data resource: one member
+// of its "representations".
+type Representation struct {
+	// Format is the media type.
+	Format string
+	// Size in bytes, or -1 unless the listing gives a non-negative integer.
+	Size int64
+	// Raw is the JSON object (for an item of the drafts before 23 November
+	// 2026, the item).
+	Raw json.RawMessage
 }
 
 // IsContainer reports whether the member is a container.
@@ -123,31 +140,23 @@ func (p *ContainerPage) setPagination(links []Link) {
 
 func parseContainedResource(raw json.RawMessage, baseURL string) (ContainedResource, error) {
 	var item struct {
-		ID       string          `json:"id"`
-		Type     TypeList        `json:"type"`
-		Format   string          `json:"format"`
-		Size     json.RawMessage `json:"size"`
-		Modified json.RawMessage `json:"modified"`
+		ID              string          `json:"id"`
+		Type            TypeList        `json:"type"`
+		Representations json.RawMessage `json:"representations"`
+		Modified        json.RawMessage `json:"modified"`
 	}
 	if err := json.Unmarshal(raw, &item); err != nil {
 		return ContainedResource{}, &ProtocolError{Message: "malformed container item", Err: err}
 	}
 	r := ContainedResource{
-		ID:     resolveURL(baseURL, item.ID),
-		Types:  item.Type,
-		Format: item.Format,
-		Size:   -1,
-		Raw:    append(json.RawMessage(nil), raw...),
+		ID:              resolveURL(baseURL, item.ID),
+		Types:           item.Type,
+		Representations: parseRepresentations(raw, item.Representations),
+		Size:            -1,
+		Raw:             append(json.RawMessage(nil), raw...),
 	}
-	if len(item.Size) > 0 {
-		var n json.Number
-		if json.Unmarshal(item.Size, &n) == nil {
-			if v, err := n.Int64(); err == nil {
-				r.Size = v
-			} else if f, err := strconv.ParseFloat(string(n), 64); err == nil {
-				r.Size = int64(f)
-			}
-		}
+	if len(r.Representations) > 0 {
+		r.Format, r.Size = r.Representations[0].Format, r.Representations[0].Size
 	}
 	if len(item.Modified) > 0 {
 		var s string
@@ -157,6 +166,51 @@ func parseContainedResource(raw json.RawMessage, baseURL string) (ContainedResou
 		}
 	}
 	return r, nil
+}
+
+// parseRepresentations reads the representations an item describes: its
+// "representations" (a single object counts as a list of one; an entry that
+// is not an object or has no string "format" is skipped), or, without them,
+// the "format" and "size" of its own (the drafts before 23 November 2026).
+func parseRepresentations(item, representations json.RawMessage) []Representation {
+	var entries []json.RawMessage
+	switch trimmed := bytes.TrimSpace(representations); {
+	case len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")):
+		entries = []json.RawMessage{item}
+	case trimmed[0] == '[':
+		if json.Unmarshal(trimmed, &entries) != nil {
+			return nil
+		}
+	default:
+		entries = []json.RawMessage{trimmed}
+	}
+	var out []Representation
+	for _, e := range entries {
+		if r, ok := parseRepresentation(e); ok {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// parseRepresentation reads a JSON object with a string "format"; ok is
+// false for anything else. Size is set only for a non-negative integer.
+func parseRepresentation(raw json.RawMessage) (Representation, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return Representation{}, false
+	}
+	var format string
+	if f := bytes.TrimSpace(obj["format"]); len(f) == 0 || f[0] != '"' || json.Unmarshal(f, &format) != nil {
+		return Representation{}, false
+	}
+	r := Representation{Format: format, Size: -1, Raw: append(json.RawMessage(nil), raw...)}
+	if size, ok := obj["size"]; ok {
+		if n, err := strconv.ParseInt(string(bytes.TrimSpace(size)), 10, 64); err == nil && n >= 0 {
+			r.Size = n
+		}
+	}
+	return r, true
 }
 
 // parseDateTime parses an ISO 8601 / RFC 3339 date-time; it returns the zero
@@ -174,14 +228,15 @@ func parseDateTime(s string) time.Time {
 // or any page URI previously returned in First/Next/Prev/Last). It fails with
 // a *ProtocolError if the response is not a container representation.
 //
-// Honoured options: Accept (default application/lws+json), IfNoneMatch, Header.
+// Honoured options: Accept (default JSON-LD in the LWS profile, then
+// application/lws+json), IfNoneMatch, Header.
 func (c *Client) ReadContainer(ctx context.Context, url string, opts ...CallOption) (*ContainerPage, error) {
 	return c.readPage(ctx, url, true, applyCallOptions(opts))
 }
 
 func (c *Client) readPage(ctx context.Context, url string, requireContainer bool, o *callOptions) (*ContainerPage, error) {
 	if o.accept == "" {
-		o.accept = MediaLWSJSON
+		o.accept = lwsJSONLDAccept
 	}
 	resp, body, err := c.execute(ctx, http.MethodGet, url, nil, "", o)
 	if err != nil {

@@ -22,6 +22,9 @@ import (
 )
 
 // fixture loads a shared conformance fixture into v.
+// testLWSJSONLDAccept is the LWS JSON-LD Accept of the contract (section 5.2).
+const testLWSJSONLDAccept = `application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9`
+
 func fixture(t *testing.T, name string, v any) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "conformance", "fixtures", filepath.FromSlash(name)))
@@ -666,7 +669,7 @@ func TestFixtureStorageDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accept := ft.requests[0].Header.Get("Accept"); !strings.HasPrefix(accept, MediaLWSCID) {
+	if accept := ft.requests[0].Header.Get("Accept"); accept != "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7" {
 		t.Errorf("Accept = %q", accept)
 	}
 	root, err := sd.StorageRoot()
@@ -772,10 +775,14 @@ func TestFixtureContainerPage(t *testing.T) {
 			IsContainer, IsDataResource bool
 			Format                      *string
 			Size                        *int64
-			Modified                    *string
-			ModifiedRaw                 string
-			Types                       []string
-			HasType                     string
+			Representations             []struct {
+				Format string
+				Size   *int64
+			}
+			Modified    *string
+			ModifiedRaw string
+			Types       []string
+			HasType     string
 		}
 	}
 	_ = json.Unmarshal(f.Expected, &want)
@@ -784,7 +791,7 @@ func TestFixtureContainerPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ft.requests[0].Header.Get("Accept") != MediaLWSJSON {
+	if ft.requests[0].Header.Get("Accept") != testLWSJSONLDAccept {
 		t.Errorf("Accept = %q", ft.requests[0].Header.Get("Accept"))
 	}
 	if page.ID != want.ID || page.IsContainer() != want.IsContainer || page.TotalItems != want.TotalItems ||
@@ -807,6 +814,16 @@ func TestFixtureContainerPage(t *testing.T) {
 		}
 		if (w.Size == nil && g.Size != -1) || (w.Size != nil && g.Size != *w.Size) {
 			t.Errorf("item %d size %d", i, g.Size)
+		}
+		if len(g.Representations) != len(w.Representations) {
+			t.Errorf("item %d representations %+v, want %+v", i, g.Representations, w.Representations)
+		} else {
+			for j, wr := range w.Representations {
+				gr := g.Representations[j]
+				if gr.Format != wr.Format || (wr.Size == nil && gr.Size != -1) || (wr.Size != nil && gr.Size != *wr.Size) {
+					t.Errorf("item %d representation %d = %+v, want %+v", i, j, gr, wr)
+				}
+			}
 		}
 		if w.Modified != nil {
 			if g.Modified.UTC().Format(time.RFC3339) != *w.Modified {
@@ -1010,7 +1027,7 @@ func TestFixtureTypeIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := ft.requests[len(ft.requests)-1]
-	if req.Method != "QUERY" || req.Header.Get("Content-Type") != MediaLWSQueryJSON || req.Header.Get("Accept") != MediaLWSJSON {
+	if req.Method != "QUERY" || req.Header.Get("Content-Type") != MediaLWSQueryJSON || req.Header.Get("Accept") != testLWSJSONLDAccept {
 		t.Errorf("search request %s %v", req.Method, req.Header)
 	}
 	if string(ft.bodies[len(ft.bodies)-1]) != `{"type":["https://schema.org/Person"]}` {
@@ -1447,7 +1464,8 @@ func TestFixtureSubscription(t *testing.T) {
 	if !jsonEqual(t, ft.bodies[0], f.ExpectedRequestBody) {
 		t.Errorf("request body = %s", ft.bodies[0])
 	}
-	if ft.requests[0].Method != http.MethodPost || ft.requests[0].Header.Get("Content-Type") != MediaLWSJSON {
+	if ft.requests[0].Method != http.MethodPost || ft.requests[0].Header.Get("Content-Type") != `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` ||
+		ft.requests[0].Header.Get("Accept") != testLWSJSONLDAccept {
 		t.Errorf("request %s %v", ft.requests[0].Method, ft.requests[0].Header)
 	}
 	if sub.Type != f.Expected.Type || sub.URL != f.Expected.Subscription || sub.ExpiresRaw != f.Expected.Expires || !sub.Expires.Equal(exp) {

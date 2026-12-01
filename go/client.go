@@ -385,14 +385,15 @@ func responseURL(resp *http.Response) string {
 	return ""
 }
 
-// isContainerMediaType reports whether ct is application/lws+json,
-// application/ld+json or application/json (parameters ignored).
+// isContainerMediaType reports whether ct is application/ld+json (JSON-LD in
+// the LWS profile), application/lws+json (the drafts before 23 November 2026)
+// or application/json, parameters ignored.
 func isContainerMediaType(ct string) bool {
 	mt, _, err := mime.ParseMediaType(ct)
 	if err != nil {
 		return false
 	}
-	return mt == MediaLWSJSON || mt == MediaLDJSON || mt == MediaJSON
+	return mt == MediaLDJSON || mt == MediaLWSJSON || mt == MediaJSON
 }
 
 // encodeSlug percent-encodes characters outside printable ASCII, and "%",

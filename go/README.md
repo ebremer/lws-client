@@ -3,14 +3,15 @@
 A Go client for the W3C **Linked Web Storage (LWS)** protocol — the LWS 1.0 core protocol plus the
 OpenID Connect, SAML 2.0 and self-signed (Controlled Identifier / `did:key`) authentication suites,
 Webhook notifications, access requests/grants and the Type Index / Type Search services — targeting
-the W3C LWS Working Group specifications as of 2026-11-09 (the Working Draft of 9 November 2026,
-`w3c/lws-protocol` commit `db64f56`).
+the W3C LWS Working Group specifications as of 2026-11-30 (the drafts of 30 November 2026,
+`w3c/lws-protocol` commit `81768d3`, with the core Working Draft of 23 November 2026).
 
 * Zero dependencies — only the Go standard library (`net/http`, `encoding/json`, `crypto/*`, `iter`).
 * `context.Context` on every network call, lazy pagination with `iter.Seq2`, `errors.Is` /
   `errors.As`-friendly errors.
 * Transparent OAuth 2.0 token exchange, found through protected resource metadata (RFC 9728) and
-  the discovery checks of lws10-core, with per-storage token caching and single-flight refresh.
+  the discovery checks of the LWS OAuth Profile (`lws10-oauth`), with per-storage token caching and
+  single-flight refresh.
 * RFC 9421 / RFC 9530 webhook signature verification with an `http.Handler` helper.
 * MIT licensed.
 
@@ -99,13 +100,20 @@ Each method documents the options it honours.
 | Area | Methods |
 |---|---|
 | Discovery | `DiscoverStorage(ctx, resourceURL)`, `GetStorageDescription(ctx, storageURL)` → `*StorageDescription` (`StorageRoot()`, `Service(type)`, `NotificationService()`, `AccessRequestService()`, `AccessGrantService()`, `TypeIndexService()`, `TypeSearchService()`, `Capability(type)`, `MoveCapability()` → `MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources()`, `MovesContainers()`), `VerificationMethod(id)`) |
-| Read | `Head`, `Read` (→ `*Resource`, `NotModified` on 304), `ReadStream`, `ReadContainer` (→ `*ContainerPage`), `ListContainer` / `ListContainerPages` (`iter.Seq2`) |
+| Read | `Head`, `Read` (→ `*Resource`, `NotModified` on 304), `ReadStream`, `ReadContainer` (→ `*ContainerPage`), `ListContainer` / `ListContainerPages` (`iter.Seq2`); a `ContainedResource` lists its `Representations` (`Format`, `Size`), and its `Format` and `Size` are the first one's |
 | Write | `Create`, `CreateJSON`, `CreateContainer` (→ `*CreateResult`), `Update` (PUT), `Patch` (`JSONPatch`), `PatchRaw`, `Delete` |
 | Metadata | `LinksetURL`, `ReadLinkset`, `ReadLinksetAt` (→ `*LinksetDocument`), `UpdateLinkset`, `PatchLinkset`; `Linkset` model with `Links`, `Targets`, `TargetsFor`, `Add`, `Remove` |
 | Move | `Move(ctx, resourceURL, destinationURL)` (→ `*MoveResult`: `Location`, `Linkset`, `IdentifierPreserved`, `ETag`): reads the linkset and patches its `up` link, conditionally on its ETag; `MovePatch` builds that patch |
 | Notifications | `Subscribe`, `SubscribeWebhook`, `ListSubscriptions`, `GetSubscription`, `Unsubscribe`; `ParseNotification` (activities with `IsCreate()`, `IsUpdate()`, `IsDelete()`, `IsMove()`); `WebhookVerifier` (`Verify`, `VerifyRequest`, `Handler`) |
 | Access | `RequestAccess`, `ListAccessRequests`, `GetAccessRequest`, `CancelAccessRequest`, `GrantAccess`, `ListAccessGrants`, `GetAccessGrant`, `RevokeAccessGrant`; builders `NewAccessRequest`, `NewAccessGrant`, `NewAccessPolicy(...).WithTarget(...).WithConstraints(...)`, constraint helpers `PurposeConstraint`, `ClientConstraint`, `FormatAnyOf`, `TypeAnyOf`, `NotBefore`, `NotAfter`, … |
 | Type index/search | `ReadTypeIndex`, `ListTypes`, `SearchTypes` (HTTP `QUERY`), `SearchPage`, `SearchAll`, `AcceptedQueryFormats`; `NewTypeQuery().AnyOf(...).AllOf(...).RelationAnyOf(rel, ...)` |
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
+(`MediaLWSJSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`): the client sends
+it and asks for it first, then for `application/lws+json`, the media type of the drafts before
+23 November 2026, which it still reads, as it does `application/json`. Storage descriptions are asked
+for as `application/cid` (`MediaCID`), then `application/lws+cid`. A listed member of the earlier
+drafts, with a `format` and `size` of its own, reads as one representation.
 
 ### Authentication
 
@@ -127,8 +135,8 @@ Implement the two-method `Authenticator` interface for anything else (cookies, D
 
 A storage answers `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` with rel
 `https://www.w3.org/ns/lws#storage`. Before it asks for a token, the `TokenExchangeAuthenticator`
-checks what the `401` told it against the URL that drew it (lws10-core "Discovery Validation by a
-Client"): the metadata URL has the requested URL's scheme and authority (`SameOrigin`); the protected
+checks what the `401` told it against the URL that drew it (the LWS OAuth Profile's "Discovery
+Validation by a Client"): the metadata URL has the requested URL's scheme and authority (`SameOrigin`); the protected
 resource metadata (`FetchProtectedResourceMetadata`, `ProtectedResourceMetadata`) names exactly that
 URL (`SameResource`); and the root of the storage the `Link` names, read from its description (cached
 until `ClearTokens`), is on the same origin. The first of the metadata's `authorization_servers` that

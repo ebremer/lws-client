@@ -77,18 +77,31 @@ func metadataResult(m *lws.ResourceMetadata) metadataJSON {
 }
 
 type itemJSON struct {
-	ID       string   `json:"id"`
-	Types    []string `json:"types"`
-	Format   string   `json:"format,omitempty"`
-	Size     *int64   `json:"size,omitempty"`
-	Modified string   `json:"modified,omitempty"`
+	ID              string               `json:"id"`
+	Types           []string             `json:"types"`
+	Format          string               `json:"format,omitempty"`
+	Size            *int64               `json:"size,omitempty"`
+	Representations []representationJSON `json:"representations,omitempty"`
+	Modified        string               `json:"modified,omitempty"`
+}
+
+type representationJSON struct {
+	Format string `json:"format"`
+	Size   *int64 `json:"size,omitempty"`
+}
+
+// size is a size of the library's, -1 when absent, as an optional member.
+func size(n int64) *int64 {
+	if n < 0 {
+		return nil
+	}
+	return &n
 }
 
 func itemResult(i lws.ContainedResource) itemJSON {
-	r := itemJSON{ID: i.ID, Types: list([]string(i.Types)), Format: i.Format, Modified: i.ModifiedRaw}
-	if i.Size >= 0 {
-		n := i.Size
-		r.Size = &n
+	r := itemJSON{ID: i.ID, Types: list([]string(i.Types)), Format: i.Format, Size: size(i.Size), Modified: i.ModifiedRaw}
+	for _, rep := range i.Representations {
+		r.Representations = append(r.Representations, representationJSON{Format: rep.Format, Size: size(rep.Size)})
 	}
 	return r
 }
