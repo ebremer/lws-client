@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // LwsClient: the entry point of the library.
 import type { AuthContext, Authenticator, AuthRequest } from "./auth/authenticator.js";
-import { LWS_CONTEXT, LwsType, MediaType, Prefer, Rel, SUBSCRIPTION_WEBHOOK, VERSION } from "./constants.js";
+import { LWS_CONTEXT, LWS_JSONLD_ACCEPT, LwsType, MediaType, Prefer, Rel, SUBSCRIPTION_WEBHOOK, VERSION } from "./constants.js";
 import {
   errorFromResponse,
   HttpError,
@@ -158,7 +158,8 @@ function rangeHeader(range: RangeSpec): string {
 const endpointOf = (service: ServiceRef): string =>
   service instanceof Service ? service.serviceEndpoint : typeof service === "string" ? new URL(service).href : service.href;
 
-const CONTAINER_MEDIA_TYPES = new Set([MediaType.LWS_JSON, MediaType.LD_JSON, MediaType.JSON]);
+/** Content types read as JSON-LD in the LWS profile: `application/lws+json` and `application/json` from servers of earlier drafts. */
+const CONTAINER_MEDIA_TYPES: ReadonlySet<string> = new Set([MediaType.LD_JSON, "application/lws+json", MediaType.JSON]);
 
 /**
  * A client for W3C Linked Web Storage servers.
@@ -359,12 +360,12 @@ export class LwsClient {
   }
 
   async #readPage(u: string, opts: RequestOptions | undefined): Promise<ContainerPage> {
-    const headers = new Headers({ accept: MediaType.LWS_JSON });
+    const headers = new Headers({ accept: LWS_JSONLD_ACCEPT });
     const res = await this.#ok({ method: "GET", url: u, headers }, opts);
     const mediaType = mediaTypeEssence(res.headers.get("content-type"));
-    if (!mediaType || !CONTAINER_MEDIA_TYPES.has(mediaType as never)) {
+    if (!mediaType || !CONTAINER_MEDIA_TYPES.has(mediaType)) {
       await res.body?.cancel().catch(() => undefined);
-      throw new ProtocolError(`expected an application/lws+json listing from ${u}, got ${mediaType ?? "no content type"}`);
+      throw new ProtocolError(`expected a listing in JSON-LD in the LWS profile from ${u}, got ${mediaType ?? "no content type"}`);
     }
     return new ContainerPage(await this.#json(res, u), ResourceMetadata.fromResponse(res, u));
   }
@@ -588,7 +589,7 @@ export class LwsClient {
       inbox: typeof request.inbox === "string" ? request.inbox : request.inbox.href,
     };
     if (request.expires !== undefined) body["expires"] = formatDateTime(request.expires);
-    const headers = new Headers({ "content-type": MediaType.LWS_JSON, accept: MediaType.LWS_JSON });
+    const headers = new Headers({ "content-type": MediaType.LWS_JSONLD, accept: LWS_JSONLD_ACCEPT });
     const res = await this.#ok({ method: "POST", url, headers, body: JSON.stringify(body) }, opts);
     const base = res.url || url;
     const text = await res.text();
@@ -616,7 +617,7 @@ export class LwsClient {
   /** Read a subscription. */
   async getSubscription(url: UrlLike, opts?: RequestOptions): Promise<Subscription> {
     const u = new URL(url).href;
-    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: MediaType.LWS_JSON }) }, opts);
+    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: LWS_JSONLD_ACCEPT }) }, opts);
     const json = await this.#json(res, u);
     if (!isObject(json)) throw new ProtocolError("subscription is not a JSON object");
     const id = typeof json["subscription"] === "string" ? resolveUrl(json["subscription"], u) : u;
@@ -634,14 +635,14 @@ export class LwsClient {
 
   async #postAccess(service: ServiceRef, doc: AccessRequest | AccessGrant, opts?: RequestOptions): Promise<string> {
     const url = endpointOf(service);
-    const headers = new Headers({ "content-type": MediaType.LWS_JSON, accept: MediaType.LWS_JSON });
+    const headers = new Headers({ "content-type": MediaType.LWS_JSONLD, accept: LWS_JSONLD_ACCEPT });
     const res = await this.#ok({ method: "POST", url, headers, body: JSON.stringify(doc.toJSON()) }, opts);
     return (await this.#created(res, url)).location;
   }
 
   async #getJson(url: UrlLike, opts?: RequestOptions): Promise<unknown> {
     const u = new URL(url).href;
-    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: MediaType.LWS_JSON }) }, opts);
+    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: LWS_JSONLD_ACCEPT }) }, opts);
     return this.#json(res, u);
   }
 
@@ -685,7 +686,7 @@ export class LwsClient {
   /** Read one page of a Type Index (the service endpoint or a page URL). */
   async readTypeIndex(url: ServiceRef, opts?: RequestOptions): Promise<TypeIndexPage> {
     const u = endpointOf(url);
-    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: MediaType.LWS_JSON }) }, opts);
+    const res = await this.#ok({ method: "GET", url: u, headers: new Headers({ accept: LWS_JSONLD_ACCEPT }) }, opts);
     return new TypeIndexPage(await this.#json(res, u), ResourceMetadata.fromResponse(res, u));
   }
 
@@ -697,7 +698,7 @@ export class LwsClient {
   /** Run a type search (HTTP `QUERY` with an `application/lws-query+json` filter); returns the first page. */
   async searchTypes(service: ServiceRef, query: TypeQuery | object, opts?: RequestOptions): Promise<SearchPage> {
     const u = endpointOf(service);
-    const headers = new Headers({ "content-type": MediaType.LWS_QUERY_JSON, accept: MediaType.LWS_JSON });
+    const headers = new Headers({ "content-type": MediaType.LWS_QUERY_JSON, accept: LWS_JSONLD_ACCEPT });
     const body = JSON.stringify(query instanceof TypeQuery ? query.toJSON() : query);
     const res = await this.#ok({ method: "QUERY", url: u, headers, body }, opts);
     return new ContainerPage(await this.#json(res, u), ResourceMetadata.fromResponse(res, u));

@@ -4,13 +4,22 @@ A client for the **W3C Linked Web Storage (LWS)** protocol for browsers, Node.js
 Written in strict TypeScript, shipped as ESM with type declarations, and with **zero runtime
 dependencies** — it uses the platform's `fetch`, WebCrypto, `URL` and streams.
 
-It implements the LWS 1.0 specification family as of the Working Draft of 9 November 2026
-(`w3c/lws-protocol` db64f56): the core protocol (storage discovery, containers, CRUD, linkset
-metadata, JSON Patch, moving resources between containers), OAuth 2.0 token-exchange
-authorization discovered through protected resource metadata (RFC 9728) with the OpenID Connect,
-SAML 2.0 and self-signed (controlled identifier / did:key) authentication suites, webhook
-notifications with RFC 9421 signature verification, access requests/grants, and the Type Index /
-Type Search services (HTTP `QUERY`).
+It implements the LWS 1.0 specification family as of the drafts of 30 November 2026
+(`w3c/lws-protocol` 81768d3, the core Working Draft of 23 November 2026): the core protocol (storage
+discovery, containers, CRUD, linkset metadata, JSON Patch, moving resources between containers),
+OAuth 2.0 token-exchange authorization discovered through protected resource metadata (RFC 9728)
+as the LWS OAuth Profile describes it, with the OpenID Connect, SAML 2.0 and self-signed
+(controlled identifier / did:key) authentication suites, webhook notifications with RFC 9421
+signature verification, access requests/grants, and the Type Index / Type Search services (HTTP
+`QUERY`).
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS
+profile (`MediaType.LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`), and
+a storage description is `application/cid` (`MediaType.CID`). The client asks for those first and
+still reads `application/lws+json` and `application/lws+cid` from servers of the drafts before
+23 November 2026. A listed item's `representations` (each a `format` and an optional `size`) come
+from its `representations` member, or from its own `format` and `size` in the earlier drafts;
+`item.format` and `item.size` are the first representation's.
 
 MIT licensed — see [`../LICENSE`](../LICENSE).
 
@@ -94,7 +103,7 @@ destination that is not a container, or a container moved into itself.
 ## Authentication
 
 On a `401` with `WWW-Authenticate: Bearer resource_metadata="…"`, the
-`TokenExchangeAuthenticator` follows the discovery of the Working Draft of 19 October 2026: it
+`TokenExchangeAuthenticator` follows the discovery of the LWS OAuth Profile: it
 checks that the protected resource metadata (RFC 9728) is on the origin of the URL requested (the
 last hop's, after redirects),
 reads it and checks that it describes that very URL, reads the description of the storage the

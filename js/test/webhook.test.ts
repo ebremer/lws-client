@@ -99,7 +99,7 @@ describe("Webhook vectors — conformance/fixtures/webhook", () => {
     const client = new LwsClient({
       fetch: async (input) => {
         assert.equal(String(input), "https://storage.example/");
-        return new Response(JSON.stringify(description), { headers: { "content-type": "application/lws+cid" } });
+        return new Response(JSON.stringify(description), { headers: { "content-type": "application/cid" } });
       },
     });
     const verifier = new WebhookVerifier({

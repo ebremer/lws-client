@@ -49,7 +49,7 @@ export class ProtectedResourceMetadata {
 
   /**
    * Parse and validate a document: `resource` must be a string (RFC 9728) and
-   * `authorization_servers` a non-empty array of strings (lws10-core makes it
+   * `authorization_servers` a non-empty array of strings (the LWS OAuth Profile makes it
    * REQUIRED). Throws {@link AuthenticationError} otherwise.
    */
   static parse(json: unknown): ProtectedResourceMetadata {

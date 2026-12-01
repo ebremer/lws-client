@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 /**
  * Shared constants of the W3C Linked Web Storage protocol family
- * (lws10-core, auth suites, webhook notifications, type index/search).
+ * (lws10-core, the LWS OAuth Profile, auth suites, webhook notifications, type index/search).
  *
  * @module
  */
@@ -43,7 +43,19 @@ export const LwsType = {
 
 /** Media types used by LWS. */
 export const MediaType = {
+  /** JSON-LD in the LWS profile: containers, subscriptions, access documents, index pages, request bodies. */
+  LWS_JSONLD: 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"',
+  /** A controlled identifier document (CID 1.0): the storage description. */
+  CID: "application/cid",
+  /**
+   * The container media type of the drafts before 23 November 2026, still read.
+   * @deprecated Use {@link MediaType.LWS_JSONLD}.
+   */
   LWS_JSON: "application/lws+json",
+  /**
+   * The storage description media type of the drafts before 23 November 2026, still read.
+   * @deprecated Use {@link MediaType.CID}.
+   */
   LWS_CID: "application/lws+cid",
   LINKSET_JSON: "application/linkset+json",
   JSON_PATCH: "application/json-patch+json",
@@ -53,6 +65,13 @@ export const MediaType = {
   PROBLEM_JSON: "application/problem+json",
   FORM: "application/x-www-form-urlencoded",
 } as const;
+
+/**
+ * The `Accept` of a read of a JSON-LD document in the LWS profile (a container page, a subscription,
+ * an access request or grant, an index page): the profile first, `application/lws+json` of the
+ * earlier drafts after it.
+ */
+export const LWS_JSONLD_ACCEPT = `${MediaType.LWS_JSONLD}, application/lws+json;q=0.9`;
 
 /** Service types found in a storage description's `service` array. */
 export const ServiceType = {

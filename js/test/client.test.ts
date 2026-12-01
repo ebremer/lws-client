@@ -36,6 +36,7 @@ import {
   HttpError,
   LwsType,
   MediaType,
+  LWS_JSONLD_ACCEPT,
   StorageDescription,
   AccessRequest,
   Constraints,
@@ -65,12 +66,12 @@ describe("discovery", () => {
     const sd = fixture("responses/storage-description.json");
     const server = new FakeServer()
       .on("HEAD", "/alice/notes/", () => new Response(null, { headers: linkHeaders(`<${S}/>; rel="https://www.w3.org/ns/lws#storage"`) }))
-      .get("/", () => json(sd.body, { contentType: "application/lws+cid" }));
+      .get("/", () => json(sd.body, { contentType: sd.headers["content-type"] }));
     const client = new LwsClient({ fetch: server.fetch });
     const desc = await client.discoverStorage(`${S}/alice/notes/`);
     assert.equal(desc.storageRoot(), "https://storage.example/root/");
     const get = server.requests.find((r) => r.method === "GET")!;
-    assert.match(get.headers.get("accept")!, /^application\/lws\+cid/);
+    assert.equal(get.headers.get("accept"), "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7");
     assert.match(get.headers.get("user-agent")!, /^lws-client-js\//);
   });
 
@@ -80,10 +81,17 @@ describe("discovery", () => {
       .on("HEAD", "/a", () => new Response(null, { status: 405, headers: { allow: "GET" } }))
       .get("/a", () => new Response("x", { headers: linkHeaders(`</>; rel="https://www.w3.org/ns/lws#storage"`) }))
       .on("HEAD", "/b", () => new Response(null, { status: 401, headers: linkHeaders(`</>; rel="https://www.w3.org/ns/lws#storage"`) }))
-      .get("/", () => json(sd.body, { contentType: "application/lws+cid" }));
+      .get("/", () => json(sd.body, { contentType: "application/cid" }));
     const client = new LwsClient({ fetch: server.fetch });
     assert.equal((await client.discoverStorage(`${S}/a`)).id, `${S}/`);
     assert.equal((await client.discoverStorage(`${S}/b`)).id, `${S}/`);
+  });
+
+  test("a storage description of the earlier drafts (application/lws+cid) is still read", async () => {
+    const sd = fixture("responses/storage-description.json");
+    const server = new FakeServer().get("/", () => json(sd.body, { contentType: "application/lws+cid" }));
+    const desc = await new LwsClient({ fetch: server.fetch }).getStorageDescription(`${S}/`);
+    assert.equal(desc.storageRoot(), "https://storage.example/root/");
   });
 
   test("missing storage link is a ProtocolError", async () => {
@@ -250,7 +258,7 @@ describe("containers and pagination", () => {
     const headers = linkHeaders(`<https://www.w3.org/ns/lws#Container>; rel="type"`, `</c/?page=1>; rel="first"`);
     if (n < total) headers.append("link", `</c/?page=${n + 1}>; rel="next"`);
     if (n > 1) headers.append("link", `</c/?page=${n - 1}>; rel="prev"`);
-    headers.set("content-type", "application/lws+json");
+    headers.set("content-type", MediaType.LWS_JSONLD);
     return new Response(JSON.stringify({ "@context": "https://www.w3.org/ns/lws/v1", id: "/c/", type: "Container", totalItems: total * 2, items }), { headers });
   };
 
@@ -263,7 +271,21 @@ describe("containers and pagination", () => {
     const ids: string[] = [];
     for await (const item of client.listContainer(`${S}/c/`)) ids.push(item.id);
     assert.deepEqual(ids, [1, 2, 3].flatMap((n) => [0, 1].map((i) => `${S}/c/item-${n}-${i}.txt`)));
-    assert.equal(server.requests.at(-1)!.headers.get("accept"), MediaType.LWS_JSON);
+    assert.equal(server.requests.at(-1)!.headers.get("accept"), 'application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9');
+  });
+
+  test("a container of the earlier drafts (application/lws+json) is still read", async () => {
+    const server = new FakeServer().get("/old/", () =>
+      json(
+        { id: "/old/", type: "Container", items: [{ type: "DataResource", id: "/old/a.txt", format: "text/plain", size: 3 }] },
+        { contentType: "application/lws+json" },
+      ),
+    );
+    const page = await new LwsClient({ fetch: server.fetch }).readContainer(`${S}/old/`);
+    const [item] = page.items;
+    assert.equal(item!.format, "text/plain");
+    assert.equal(item!.size, 3);
+    assert.deepEqual(item!.representations.map((r) => [r.format, r.size]), [["text/plain", 3]]);
   });
 
   test("a non-container or a wrong media type is a ProtocolError", async () => {
@@ -393,7 +415,7 @@ describe("authorization (token exchange)", () => {
         json({ resource: S + new URL(req.url).pathname.slice(PRM.length), authorization_servers: opts.authorizationServers ?? [AS] }),
       )
       .get("/", () =>
-        json({ id: `${S}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${S}/r/` }] }, { contentType: "application/lws+cid" }),
+        json({ id: `${S}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${S}/r/` }] }, { contentType: "application/cid" }),
       )
       .get("/.well-known/lws-configuration", () =>
         json({
@@ -436,7 +458,7 @@ describe("authorization (token exchange)", () => {
       ],
     );
     for (const q of server.requests.slice(1, 5)) assert.equal(q.headers.get("authorization"), null, `${q.url} carries no credentials`);
-    assert.match(server.requests[2]!.headers.get("accept")!, /^application\/lws\+cid/);
+    assert.match(server.requests[2]!.headers.get("accept")!, /^application\/cid, application\/lws\+cid;q=0.9/);
     const form = new URLSearchParams(tokenRequests(server)[0]!.body);
     assert.equal(form.get("subject_token_type"), "urn:ietf:params:oauth:token-type:jwt");
     assert.equal(form.get("resource"), `${S}/`, "the token is for the storage the 401 links to");
@@ -573,7 +595,7 @@ describe("authorization (token exchange)", () => {
         res.writeHead(status, headers).end(body === undefined ? undefined : JSON.stringify(body));
       };
       if (req.url === `${PRM}/new`) send(200, { "content-type": "application/json" }, { resource: `${base}/new`, authorization_servers: [base] });
-      else if (req.url === "/") send(200, { "content-type": "application/lws+cid" }, { id: `${base}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${base}/` }] });
+      else if (req.url === "/") send(200, { "content-type": "application/cid" }, { id: `${base}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${base}/` }] });
       else if (req.url === "/.well-known/lws-configuration") send(200, { "content-type": "application/json" }, { issuer: base, token_endpoint: `${base}/token` });
       else if (req.url === "/token") send(200, { "content-type": "application/json" }, { access_token: (token = "t-1"), token_type: "Bearer" });
       else if (req.url === "/old") send(301, { location: "/new" });
@@ -625,7 +647,7 @@ describe("authorization (token exchange)", () => {
         } else if (req.url === `${PRM}/data/a`) {
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: `${base}/data/a`, authorization_servers: [base] }));
         } else if (req.url === "/") {
-          res.writeHead(200, { "content-type": "application/lws+cid" }).end(JSON.stringify({ id: `${base}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${base}/` }] }));
+          res.writeHead(200, { "content-type": "application/cid" }).end(JSON.stringify({ id: `${base}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${base}/` }] }));
         } else if (req.url === "/.well-known/lws-configuration") {
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ issuer: base, token_endpoint: `${base}/token` }));
         } else {
@@ -792,13 +814,15 @@ describe("notifications, access and type services", () => {
     const sd = new StorageDescription(fixture("webhook/storage-description.json"));
     const sub = await client.subscribe(`${S}/notifications/`, { ...fx.input, expires: new Date(fx.input.expires) });
     assert.deepEqual(JSON.parse(server.requests[0]!.body), fx.expectedRequestBody);
-    assert.equal(server.requests[0]!.headers.get("content-type"), MediaType.LWS_JSON);
+    assert.equal(server.requests[0]!.headers.get("content-type"), 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"');
+    assert.equal(server.requests[0]!.headers.get("accept"), LWS_JSONLD_ACCEPT);
     assert.equal(sub.subscription, fx.expected.subscription);
     assert.equal(sub.type, fx.expected.type);
     assert.equal(sub.expires?.toISOString(), "2026-06-09T12:00:00.000Z");
     assert.ok(sd.notificationService()!.supportsWebhooks());
     const got = await client.getSubscription(`${S}/notifications/sub-1`);
     assert.equal(got.subscription, `${S}/notifications/sub-1`);
+    assert.equal(server.requests.at(-1)!.headers.get("accept"), LWS_JSONLD_ACCEPT);
     await client.unsubscribe(got.subscription);
   });
 
@@ -815,7 +839,7 @@ describe("notifications, access and type services", () => {
     const fx = fixture("responses/access.json");
     const server = new FakeServer()
       .on("POST", "/access/requests/", () => new Response(null, { status: 201, headers: { location: "/access/requests/1" } }))
-      .get("/access/requests/1", () => json(fx.request, { contentType: "application/lws+json" }));
+      .get("/access/requests/1", () => json(fx.request, { contentType: MediaType.LWS_JSONLD }));
     const client = new LwsClient({ fetch: server.fetch });
     const url = await client.requestAccess(`${S}/access/requests/`, {
       storage: "https://storage.example/",
@@ -825,14 +849,16 @@ describe("notifications, access and type services", () => {
     const sent = JSON.parse(server.requests[0]!.body);
     assert.deepEqual(sent.type, ["AccessRequest"]);
     assert.deepEqual(sent["@context"], ["https://www.w3.org/ns/lws/v1"]);
+    assert.equal(server.requests[0]!.headers.get("content-type"), 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"');
     const req = await client.getAccessRequest(url);
+    assert.equal(server.requests.at(-1)!.headers.get("accept"), LWS_JSONLD_ACCEPT);
     assert.ok(req instanceof AccessRequest);
     assert.equal(req.inbox, "https://id.example/agent/inbox/");
   });
 
   test("type search uses QUERY and follows next pages with GET; type index pagination", async () => {
     const page = (ids: string[], next?: string): Response => {
-      const h = new Headers({ "content-type": "application/lws+json" });
+      const h = new Headers({ "content-type": MediaType.LWS_JSONLD });
       if (next) h.append("link", `<${next}>; rel="next"`);
       return new Response(JSON.stringify({ type: "ContainerPage", totalItems: 3, items: ids.map((id) => ({ id, type: "DataResource" })) }), { headers: h });
     };
@@ -841,11 +867,11 @@ describe("notifications, access and type services", () => {
       .get("/types/search?cursor=abc", () => page([`${S}/d/3`]))
       .on("OPTIONS", "/types/search", () => new Response(null, { status: 204, headers: { allow: "OPTIONS, QUERY", "accept-query": 'application/lws-query+json, "application/sparql-query"' } }))
       .get("/types/index", () => {
-        const h = new Headers({ "content-type": "application/lws+json" });
+        const h = new Headers({ "content-type": MediaType.LWS_JSONLD });
         h.append("link", `</types/index?page=2>; rel="next"`);
         return new Response(JSON.stringify({ type: "TypeIndex", totalItems: 2, items: [{ id: "https://schema.org/Person" }] }), { headers: h });
       })
-      .get("/types/index?page=2", () => json({ type: "TypeIndex", totalItems: 2, items: [{ id: "https://schema.org/Event" }] }, { contentType: "application/lws+json" }));
+      .get("/types/index?page=2", () => json({ type: "TypeIndex", totalItems: 2, items: [{ id: "https://schema.org/Event" }] }, { contentType: MediaType.LWS_JSONLD }));
     const client = new LwsClient({ fetch: server.fetch });
     const ids: string[] = [];
     for await (const r of client.searchAll(`${S}/types/search`, TypeQuery.allOf("https://schema.org/Person"))) ids.push(r.id);
@@ -853,6 +879,8 @@ describe("notifications, access and type services", () => {
     const q = server.requests[0]!;
     assert.equal(q.method, "QUERY");
     assert.equal(q.headers.get("content-type"), MediaType.LWS_QUERY_JSON);
+    assert.equal(q.headers.get("accept"), LWS_JSONLD_ACCEPT);
+    assert.equal(server.requests[1]!.headers.get("accept"), LWS_JSONLD_ACCEPT);
     assert.deepEqual(JSON.parse(q.body), { type: ["https://schema.org/Person"] });
     assert.deepEqual(await client.acceptedQueryFormats(`${S}/types/search`), ["application/lws-query+json", "application/sparql-query"]);
     const types: string[] = [];
@@ -873,7 +901,7 @@ describe("over real HTTP (node:http)", () => {
         return;
       }
       if (req.url === "/") {
-        res.setHeader("content-type", "application/lws+cid");
+        res.setHeader("content-type", "application/cid");
         res.end(JSON.stringify({ id: `${base}/`, type: "Storage", service: [{ type: "StorageRoot", serviceEndpoint: `${base}/` }] }));
         return;
       }
@@ -897,7 +925,7 @@ describe("over real HTTP (node:http)", () => {
       }
       if (req.url === "/slow") return; // never answers
       if (req.method === "QUERY") {
-        res.setHeader("content-type", "application/lws+json");
+        res.setHeader("content-type", MediaType.LWS_JSONLD);
         res.end(JSON.stringify({ type: "ContainerPage", totalItems: 1, items: [{ id: "/x", type: "DataResource", echo: JSON.parse(body) }] }));
         return;
       }

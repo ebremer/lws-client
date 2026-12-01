@@ -5,8 +5,8 @@ import { ProtocolError } from "../errors.js";
 import { resolveUrl } from "../util/http.js";
 import { hasType, isObject, toStringList } from "../util/types.js";
 
-/** The `Accept` of a storage description request. */
-export const STORAGE_DESCRIPTION_ACCEPT = `${MediaType.LWS_CID}, ${MediaType.LD_JSON};q=0.9, ${MediaType.JSON};q=0.8`;
+/** The `Accept` of a storage description request: `application/cid` first, `application/lws+cid` of the earlier drafts after it. */
+export const STORAGE_DESCRIPTION_ACCEPT = `${MediaType.CID}, application/lws+cid;q=0.9, ${MediaType.LD_JSON};q=0.8, ${MediaType.JSON};q=0.7`;
 
 /** A service entry of a storage description. */
 export class Service {
@@ -128,7 +128,7 @@ function toVerificationMethod(raw: Record<string, unknown>): VerificationMethod 
 const asObjects = (value: unknown): Record<string, unknown>[] =>
   (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter(isObject);
 
-/** A parsed storage description resource (`application/lws+cid`). */
+/** A parsed storage description resource (`application/cid`; `application/lws+cid` before 23 November 2026). */
 export class StorageDescription {
   /** Canonical storage URI. */
   readonly id: string;

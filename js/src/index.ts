@@ -2,9 +2,9 @@
 /**
  * lws-client — a W3C Linked Web Storage (LWS) client for JavaScript and TypeScript.
  *
- * Targets the LWS 1.0 specifications as of 2026-10-19 (core protocol, OpenID
- * Connect / SAML 2.0 / self-signed authentication suites, webhook
- * notifications, type index and type search).
+ * Targets the LWS 1.0 specifications as of 2026-11-30 (core protocol, the LWS
+ * OAuth Profile, OpenID Connect / SAML 2.0 / self-signed authentication suites,
+ * webhook notifications, type index and type search).
  *
  * @packageDocumentation
  */
@@ -59,7 +59,7 @@ export {
   type VerificationMethod,
 } from "./models/storage.js";
 export type { MoveResult } from "./models/move.js";
-export { ContainerPage, ContainedResource, type PageLinks, type SearchPage } from "./models/container.js";
+export { ContainerPage, ContainedResource, Representation, type PageLinks, type SearchPage } from "./models/container.js";
 export {
   Linkset,
   type LinkContext,

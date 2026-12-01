@@ -5,15 +5,53 @@ import { parseDateTime, resolveUrl } from "../util/http.js";
 import { hasType, isObject, toStringList } from "../util/types.js";
 import type { ResourceMetadata } from "./resource.js";
 
+/** A representation of a data resource, as a container listing describes it (lws10-core, #277). */
+export class Representation {
+  /** Media type. */
+  readonly format: string;
+  /** Size in bytes, when given as a non-negative integer. */
+  readonly size: number | undefined;
+  /** The raw JSON object (the item itself for a member of the earlier drafts). */
+  readonly raw: Readonly<Record<string, unknown>>;
+
+  constructor(format: string, size?: number, raw: Record<string, unknown> = {}) {
+    this.format = format;
+    this.size = size;
+    this.raw = raw;
+  }
+}
+
+/** A `size` member: a non-negative integer, else absent. */
+const sizeOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * The representations of a listed item: its `representations` (a single object counts as a list
+ * of one; an entry that is not an object or has no string `format` is skipped), else one of the
+ * item's own `format` (the drafts before 23 November 2026), else none.
+ */
+function parseRepresentations(raw: Record<string, unknown>): Representation[] {
+  const reps = raw["representations"];
+  if (reps !== undefined && reps !== null) {
+    return (Array.isArray(reps) ? reps : [reps])
+      .filter(isObject)
+      .filter((r) => typeof r["format"] === "string")
+      .map((r) => new Representation(r["format"] as string, sizeOf(r["size"]), r));
+  }
+  return typeof raw["format"] === "string" ? [new Representation(raw["format"], sizeOf(raw["size"]), raw)] : [];
+}
+
 /** A member of a container listing (or of a search result page). */
 export class ContainedResource {
   /** Absolute resource URL. */
   readonly id: string;
   /** Types as received (`DataResource`, `Container`, user-defined type IRIs…). */
   readonly types: string[];
-  /** Media type (present for data resources). */
+  /** The representations the listing describes, in order (none for a container). */
+  readonly representations: readonly Representation[];
+  /** Media type of the first representation (present for data resources). */
   readonly format: string | undefined;
-  /** Size in bytes. */
+  /** Size in bytes of the first representation. */
   readonly size: number | undefined;
   /** Last modification time, when present and parseable. */
   readonly modified: Date | undefined;
@@ -27,8 +65,9 @@ export class ContainedResource {
     this.raw = raw;
     this.id = resolveUrl(raw["id"], base);
     this.types = toStringList(raw["type"]);
-    this.format = typeof raw["format"] === "string" ? raw["format"] : undefined;
-    this.size = typeof raw["size"] === "number" ? raw["size"] : undefined;
+    this.representations = parseRepresentations(raw);
+    this.format = this.representations[0]?.format;
+    this.size = this.representations[0]?.size;
     this.modifiedRaw = typeof raw["modified"] === "string" ? raw["modified"] : undefined;
     this.modified = parseDateTime(raw["modified"]);
   }
@@ -52,7 +91,7 @@ export interface PageLinks {
   readonly last: string | undefined;
 }
 
-/** One page of a container listing (`application/lws+json`). */
+/** One page of a container listing (JSON-LD in the LWS profile; `application/lws+json` of the earlier drafts). */
 export class ContainerPage implements PageLinks {
   /** Absolute container URL (the page URL when the body has no `id`). */
   readonly id: string;

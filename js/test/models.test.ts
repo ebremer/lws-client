@@ -110,6 +110,10 @@ describe("ContainerPage — responses/container-page.json", () => {
       assert.equal(item.isDataResource(), x.isDataResource);
       assert.equal(item.format ?? null, x.format);
       assert.equal(item.size ?? null, x.size);
+      assert.deepEqual(
+        item.representations.map((r) => ({ format: r.format, size: r.size ?? null })),
+        x.representations,
+      );
       assert.deepEqual(item.types, x.types);
       if (x.modified) assert.equal(item.modified?.getTime(), new Date(x.modified).getTime());
       else assert.equal(item.modified, undefined);

@@ -159,7 +159,10 @@ function metadataResult(m) {
   };
 }
 
-const itemResult = (i) => ({ id: i.id, types: i.types, format: i.format, size: i.size, modified: i.modifiedRaw });
+const itemResult = (i) => ({
+  id: i.id, types: i.types, format: i.format, size: i.size, modified: i.modifiedRaw,
+  representations: i.representations.length ? i.representations.map((r) => ({ format: r.format, size: r.size })) : undefined,
+});
 
 const updateResult = (u) => ({ status: u.status, etag: u.etag, metadata: metadataResult(u.metadata) });
 const movedResult = (m) => ({

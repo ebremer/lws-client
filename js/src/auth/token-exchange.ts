@@ -194,7 +194,7 @@ export class TokenExchangeAuthenticator implements Authenticator {
   }
 
   /**
-   * The discovery checks of a `401` with `resource_metadata` (lws10-core "Discovery
+   * The discovery checks of a `401` with `resource_metadata` (LWS OAuth Profile "Discovery
    * Validation by a Client"), and the authorization server they lead to.
    */
   async #discover(url: string, resourceMetadata: string, response: Response, context: AuthContext): Promise<Grant> {

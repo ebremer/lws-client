@@ -117,7 +117,7 @@ abstract class AccessDocument {
     this.raw = raw ?? { ...(init.extra ?? {}) };
   }
 
-  /** The `application/lws+json` JSON-LD representation. */
+  /** The JSON-LD representation in the LWS profile. */
   toJSON(): Record<string, unknown> {
     const extra = Object.fromEntries(
       Object.entries(this.raw).filter(([k]) => !["@context", "type", "storage", "inbox", "access"].includes(k)),
