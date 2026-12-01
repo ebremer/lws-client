@@ -5,6 +5,7 @@ import com.ebremer.lws.ContainedResource;
 import com.ebremer.lws.CreateResult;
 import com.ebremer.lws.LwsProtocolException;
 import com.ebremer.lws.MoveResult;
+import com.ebremer.lws.Representation;
 import com.ebremer.lws.Resource;
 import com.ebremer.lws.ResourceMetadata;
 import com.ebremer.lws.StorageDescription;
@@ -98,6 +99,13 @@ final class Results {
         o.set("types", strings(i.types()));
         put(o, "format", i.format());
         put(o, "size", i.size());
+        if (!i.representations().isEmpty()) {
+            ArrayNode representations = o.putArray("representations");
+            for (Representation r : i.representations()) {
+                ObjectNode ro = representations.addObject().put("format", r.format());
+                put(ro, "size", r.size());
+            }
+        }
         put(o, "modified", i.modifiedRaw());
         return o;
     }

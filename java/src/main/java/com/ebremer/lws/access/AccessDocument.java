@@ -26,7 +26,7 @@ public sealed interface AccessDocument permits AccessRequest, AccessGrant {
     /** The requested or granted access. */
     List<AccessPolicy> access();
 
-    /** The {@code application/lws+json} serialisation. */
+    /** The JSON-LD serialisation in the LWS profile ({@link Lws.MediaType#LWS_JSONLD}). */
     default ObjectNode toJson() {
         ObjectNode o = Json.object();
         o.putArray("@context").add(Lws.LWS_CONTEXT);

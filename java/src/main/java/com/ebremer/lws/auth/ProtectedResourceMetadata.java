@@ -26,7 +26,7 @@ public record ProtectedResourceMetadata(String resource, List<String> authorizat
 
     /**
      * Parses a metadata document. {@code resource} must be a string (RFC 9728) and
-     * {@code authorization_servers} a non-empty array of strings (lws10-core makes it REQUIRED).
+     * {@code authorization_servers} a non-empty array of strings (the LWS OAuth Profile, lws10-oauth, makes it REQUIRED).
      *
      * @throws LwsProtocolException if the document is not valid protected resource metadata
      */

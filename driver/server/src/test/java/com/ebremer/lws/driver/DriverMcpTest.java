@@ -173,7 +173,7 @@ class DriverMcpTest {
         assertThat(first.get("answer").asInt()).isEqualTo(202);
         assertThat(first.at("/outcome/result/inboxUrl").asString()).isEqualTo(inbox);
         assertThat(first.at("/outcome/result/headers/x-test/0").asString()).isEqualTo("yes");
-        assertThat(first.at("/headers/content-type/0").asString()).isEqualTo("application/lws+json");
+        assertThat(first.at("/headers/content-type/0").asString()).isEqualTo(DELIVERY_TYPE);
         JsonNode second = deliveries.get(1);
         assertThat(second.get("verified").asBoolean()).isFalse();
         assertThat(second.at("/outcome/error/kind").asString()).isEqualTo("verification");
@@ -199,13 +199,16 @@ class DriverMcpTest {
         assertThat(languages).extracting(l -> l.get("language").asString()).contains("java", "js", "python", "go", "rust", "cpp", "csharp", "swift", "php", "kotlin", "wasm");
     }
 
+    /** The media type of a webhook delivery: JSON-LD in the LWS profile. */
+    private static final String DELIVERY_TYPE = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"";
+
     private Tool tool(String name) {
         return mcp.tools().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow();
     }
 
     private static HttpResponse<String> post(HttpClient http, String url, String body) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create(url))
-                .header("Content-Type", "application/lws+json")
+                .header("Content-Type", DELIVERY_TYPE)
                 .header("X-Test", "yes")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }

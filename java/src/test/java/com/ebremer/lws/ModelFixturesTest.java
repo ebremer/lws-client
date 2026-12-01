@@ -138,6 +138,14 @@ class ModelFixturesTest {
             assertEquals(opt(ei.get("format")), item.format());
             assertEquals(ei.get("size") == null || ei.get("size").isNull() ? null : ei.get("size").asLong(),
                     item.size().isPresent() ? item.size().getAsLong() : null);
+            JsonNode er = ei.get("representations");
+            assertEquals(er.size(), item.representations().size(), "representations of " + item.id());
+            for (int j = 0; j < er.size(); j++) {
+                Representation r = item.representations().get(j);
+                assertEquals(er.get(j).get("format").asText(), r.format());
+                assertEquals(er.get(j).get("size").isNull() ? null : er.get(j).get("size").asLong(),
+                        r.size().isPresent() ? r.size().getAsLong() : null, "size of " + item.id() + " representation " + j);
+            }
             if (ei.has("modified") && !ei.get("modified").isNull()) {
                 assertEquals(Instant.parse(ei.get("modified").asText()), item.modified().orElseThrow());
             } else {
@@ -149,6 +157,22 @@ class ModelFixturesTest {
             assertEquals(types, item.types());
             if (ei.has("hasType")) assertTrue(item.hasType(ei.get("hasType").asText()));
         }
+    }
+
+    @Test
+    void representationsOfAListedMember() {
+        URI base = URI.create("https://s.example/");
+        ContainedResource item = ContainedResource.parse(Json.parse("{\"id\":\"a\",\"type\":\"DataResource\",\"format\":\"text/old\","
+                + "\"representations\":[\"text/plain\",{\"format\":\"text/plain\",\"size\":-1},{\"format\":\"text/html\",\"size\":1.5},"
+                + "{\"format\":7},{\"format\":\"text/csv\",\"size\":\"12\"},{\"format\":\"text/xml\",\"size\":0}]}"), base);
+        assertEquals(List.of("text/plain -", "text/html -", "text/csv -", "text/xml 0"), item.representations().stream()
+                .map(r -> r.format() + " " + (r.size().isPresent() ? r.size().getAsLong() : "-")).toList());
+        assertEquals(Optional.of("text/plain"), item.format());
+        assertTrue(item.size().isEmpty());
+        // A representations member, even an empty one, is read instead of a format of the member's own.
+        ContainedResource none = ContainedResource.parse(Json.parse("{\"id\":\"b\",\"format\":\"text/old\",\"size\":3,\"representations\":[]}"), base);
+        assertEquals(List.of(), none.representations());
+        assertTrue(none.format().isEmpty());
     }
 
     @Test

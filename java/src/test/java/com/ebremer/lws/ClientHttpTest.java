@@ -389,6 +389,83 @@ class ClientHttpTest {
         assertThrows(UnauthorizedException.class, () -> wrongRealm.readContainer(server.uri("/root/")));
     }
 
+    private static final String LWS_JSONLD = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"";
+    private static final String ACCEPT_LWS_JSONLD = LWS_JSONLD + ", application/lws+json;q=0.9";
+
+    private String sent(String request, String header) {
+        return server.lastHeaders.get(request).get(header).get(0);
+    }
+
+    @Test
+    void readsAskForJsonLdInTheLwsProfile() {
+        URI root = server.uri("/root/");
+        StorageDescription sd = client.discoverStorage(root);
+        assertEquals("application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7", sent("GET /", "Accept"));
+        client.create(root, Body.of("Hello"), "text/plain", CreateOptions.builder().slug("hello.txt").type("https://schema.org/Note").build());
+
+        ContainerPage page = client.readContainer(root);
+        assertEquals(ACCEPT_LWS_JSONLD, sent("GET /root/", "Accept"));
+        assertEquals(LWS_JSONLD, page.metadata().contentType().orElseThrow());
+        ContainedResource item = page.items().get(0);
+        assertEquals(1, item.representations().size());
+        assertEquals("text/plain", item.representations().get(0).format());
+        assertEquals(5, item.representations().get(0).size().orElseThrow());
+        assertEquals(Optional.of("text/plain"), item.format());
+        assertEquals(5, item.size().orElseThrow());
+
+        Subscription s = client.subscribe(sd, WebhookSubscriptionRequest.of(URI.create("https://receiver.example/hooks/lws"), root));
+        assertEquals(ACCEPT_LWS_JSONLD, sent("POST /notifications/", "Accept"));
+        client.getSubscription(s.subscription());
+        assertEquals(ACCEPT_LWS_JSONLD, sent("GET " + s.subscription().getPath(), "Accept"));
+        client.listTypes(server.uri("/types/index")).toList();
+        assertEquals(ACCEPT_LWS_JSONLD, sent("GET /types/index", "Accept"));
+        client.searchAll(server.uri("/types/search"), TypeQuery.allOf("https://schema.org/Note")).toList();
+        assertEquals(ACCEPT_LWS_JSONLD, sent("QUERY /types/search", "Accept"));
+    }
+
+    @Test
+    void bodiesAreSentAsJsonLdInTheLwsProfile() {
+        StorageDescription sd = client.discoverStorage(server.uri("/root/"));
+        client.subscribe(sd, WebhookSubscriptionRequest.of(URI.create("https://receiver.example/hooks/lws"), sd.storageRoot()));
+        assertEquals(LWS_JSONLD, sent("POST /notifications/", "Content-Type"));
+        assertEquals(LWS_JSONLD, Lws.MediaType.LWS_JSONLD);
+
+        AccessRequest req = AccessRequest.builder().storage(server.uri("/"))
+                .access(AccessPolicy.builder().actions("read").assignee(credentials.agent())
+                        .target(AccessTarget.containers(server.uri("/root/"))).build())
+                .build();
+        URI created = client.requestAccess(server.uri("/access/requests/"), req);
+        assertEquals(LWS_JSONLD, sent("POST /access/requests/", "Content-Type"));
+        assertEquals(ACCEPT_LWS_JSONLD, sent("POST /access/requests/", "Accept"));
+        client.getAccessRequest(created);
+        assertEquals(ACCEPT_LWS_JSONLD, sent("GET " + created.getPath(), "Accept"));
+        client.grantAccess(server.uri("/access/grants/"), AccessGrant.approving(req));
+        assertEquals(LWS_JSONLD, sent("POST /access/grants/", "Content-Type"));
+    }
+
+    @Test
+    void aServerOfTheEarlierDraftsIsStillRead() {
+        server.earlierDrafts = true;
+        URI root = server.uri("/root/");
+        StorageDescription sd = client.discoverStorage(root);
+        assertEquals(root, sd.storageRoot());
+        assertEquals(root, client.getStorageDescription(server.uri("/")).storageRoot());
+
+        client.create(root, Body.of("Hello"), "text/plain", CreateOptions.slug("hello.txt"));
+        ContainerPage page = client.readContainer(root);
+        assertEquals("application/lws+json", page.metadata().contentType().orElseThrow());
+        ContainedResource item = page.items().get(0);
+        assertEquals(Optional.of("text/plain"), item.format());
+        assertEquals(5, item.size().orElseThrow());
+        assertEquals(1, item.representations().size());
+        assertEquals("text/plain", item.representations().get(0).format());
+        assertEquals(5, item.representations().get(0).size().orElseThrow());
+
+        Subscription s = client.subscribe(sd, WebhookSubscriptionRequest.of(URI.create("https://receiver.example/hooks/lws"), root));
+        assertEquals(s.subscription(), client.getSubscription(s.subscription()).subscription());
+        assertTrue(client.listTypes(server.uri("/types/index")).toList().contains(Lws.Type.CONTAINER));
+    }
+
     @Test
     void lowLevelRequest() {
         Resource r = client.request("GET", server.uri("/"), Body.empty(), null, RequestOptions.header("Accept", "application/lws+cid"));

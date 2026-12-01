@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * (RFC 9728), authorization server (token exchange of self-signed did:key JWTs), containers with
  * pagination, data resources with ETags, linksets and moves (identifiers not preserved), notifications,
  * access requests and type index/search. {@code /elsewhere/} answers every request {@code 401}, linking to
- * a decoy storage {@code /vault/} whose root is on another origin.
+ * a decoy storage {@code /vault/} whose root is on another origin. Documents are JSON-LD in the LWS profile and the
+ * storage description {@code application/cid}, unless {@link #earlierDrafts} is set.
  */
 final class MockLwsServer implements AutoCloseable {
     final HttpServer server;
@@ -47,6 +48,12 @@ final class MockLwsServer implements AutoCloseable {
     final Set<String> tokens = ConcurrentHashMap.newKeySet();
     volatile String lastSubjectToken;
     volatile String lastTokenResource;
+    /**
+     * Serve as a server of the drafts before 23 November 2026: {@code application/lws+json}, an
+     * {@code application/lws+cid} storage description, and listed members with a {@code format} and {@code size} of
+     * their own instead of {@code representations}.
+     */
+    volatile boolean earlierDrafts;
 
     private final Map<String, Res> store = new LinkedHashMap<>();
     private final AtomicInteger counter = new AtomicInteger();
@@ -100,7 +107,9 @@ final class MockLwsServer implements AutoCloseable {
             byte[] body = readAll(ex.getRequestBody());
 
             if (path.equals("/") && (method.equals("GET") || method.equals("HEAD"))) {
-                send(ex, 200, "application/lws+cid", Json.toBytes(storageDescription()));
+                String accept = ex.getRequestHeaders().getFirst("Accept");
+                boolean lwsCid = earlierDrafts || (accept != null && accept.startsWith(Lws.MediaType.LWS_CID));
+                send(ex, 200, lwsCid ? Lws.MediaType.LWS_CID : Lws.MediaType.CID, Json.toBytes(storageDescription()));
                 return;
             }
             if (path.equals("/vault/") && method.equals("GET")) {
@@ -108,7 +117,7 @@ final class MockLwsServer implements AutoCloseable {
                 ObjectNode d = Json.object().put("id", base + "/vault/").put("type", "Storage");
                 d.putArray("service").addObject().put("type", "StorageRoot")
                         .put("serviceEndpoint", base.replace("127.0.0.1", "localhost") + "/vault/");
-                send(ex, 200, "application/lws+cid", Json.toBytes(d));
+                send(ex, 200, Lws.MediaType.CID, Json.toBytes(d));
                 return;
             }
             if (path.startsWith(Lws.WELL_KNOWN_OAUTH_PROTECTED_RESOURCE + "/") && method.equals("GET")) {
@@ -171,6 +180,11 @@ final class MockLwsServer implements AutoCloseable {
             e.printStackTrace();
             send(ex, 500, "text/plain", String.valueOf(e).getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    /** The media type of a JSON-LD document in the LWS profile, as this server serves it. */
+    private String lwsJson() {
+        return earlierDrafts ? Lws.MediaType.LWS_JSON : Lws.MediaType.LWS_JSONLD;
     }
 
     private ObjectNode storageDescription() {
@@ -259,8 +273,12 @@ final class MockLwsServer implements AutoCloseable {
                         } else {
                             ArrayNode t = it.putArray("type").add("DataResource");
                             cr.types.forEach(t::add);
-                            it.put("format", cr.contentType);
-                            it.put("size", cr.body.length);
+                            if (earlierDrafts) {
+                                it.put("format", cr.contentType);
+                                it.put("size", cr.body.length);
+                            } else {
+                                it.putArray("representations").addObject().put("format", cr.contentType).put("size", cr.body.length);
+                            }
                             it.put("modified", "2026-10-05T12:00:00Z");
                         }
                     }
@@ -271,7 +289,8 @@ final class MockLwsServer implements AutoCloseable {
                         if (page > 1) ex.getResponseHeaders().add("Link", "<" + path + "?page=" + (page - 1) + ">; rel=\"prev\"");
                     }
                     String accept = ex.getRequestHeaders().getFirst("Accept");
-                    String ct = accept != null && accept.startsWith("application/json") ? "application/json" : "application/lws+json";
+                    String ct = accept != null && accept.startsWith(Lws.MediaType.JSON) ? Lws.MediaType.JSON
+                            : accept != null && accept.startsWith(Lws.MediaType.LWS_JSON) ? Lws.MediaType.LWS_JSON : lwsJson();
                     send(ex, 200, ct, method.equals("HEAD") ? null : Json.toBytes(c), method.equals("HEAD"));
                 } else {
                     String range = ex.getRequestHeaders().getFirst("Range");
@@ -301,7 +320,7 @@ final class MockLwsServer implements AutoCloseable {
                 Res nr = new Res(container);
                 if (path.startsWith("/notifications/") || path.startsWith("/access/")) {
                     nr = new Res(false);
-                    nr.contentType = "application/lws+json";
+                    nr.contentType = lwsJson();
                     nr.body = body;
                 } else if (!container) {
                     nr.contentType = ex.getRequestHeaders().getFirst("Content-Type");
@@ -324,7 +343,7 @@ final class MockLwsServer implements AutoCloseable {
                     if (req.has("expires")) s.set("expires", req.get("expires"));
                     nr.body = Json.toBytes(s);
                     ex.getResponseHeaders().add("Location", base + child);
-                    send(ex, 200, "application/lws+json", Json.toBytes(s));
+                    send(ex, 200, lwsJson(), Json.toBytes(s));
                     return;
                 }
                 ex.getResponseHeaders().add("Location", child);
@@ -481,7 +500,7 @@ final class MockLwsServer implements AutoCloseable {
         ArrayNode items = o.putArray("items");
         types.forEach(t -> items.addObject().put("id", t));
         ex.getResponseHeaders().add("Cache-Control", "private");
-        send(ex, 200, "application/lws+json", Json.toBytes(o));
+        send(ex, 200, lwsJson(), Json.toBytes(o));
     }
 
     private void search(HttpExchange ex, String method, byte[] body, String query) throws IOException {
@@ -535,7 +554,7 @@ final class MockLwsServer implements AutoCloseable {
         for (String m : slice) items.addObject().put("id", base + m).putArray("type").add("DataResource");
         if (page == 1 && matches.size() > 1) ex.getResponseHeaders().add("Link", "<" + base + "/types/search?cursor=abc>; rel=\"next\"");
         ex.getResponseHeaders().add("Cache-Control", "private");
-        send(ex, 200, "application/lws+json", Json.toBytes(o));
+        send(ex, 200, lwsJson(), Json.toBytes(o));
     }
 
     /** Minimal JSON Patch: add (object member or array '-'), replace, remove, test. */

@@ -37,7 +37,7 @@ public record WebhookSubscriptionRequest(List<URI> topics, URI inbox, Optional<I
         return new WebhookSubscriptionRequest(topics, inbox, Optional.of(expires));
     }
 
-    /** The {@code application/lws+json} request body. */
+    /** The request body, JSON-LD in the LWS profile ({@link Lws.MediaType#LWS_JSONLD}). */
     public ObjectNode toJson() {
         ObjectNode o = Json.object();
         o.putArray("@context").add(Lws.LWS_CONTEXT);

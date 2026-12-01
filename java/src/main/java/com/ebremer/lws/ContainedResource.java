@@ -16,16 +16,17 @@ import java.util.OptionalLong;
  *
  * @param id the absolute URI of the member
  * @param types the raw type values
- * @param format the media type (required for data resources)
- * @param size the size in bytes
+ * @param representations the representations of a data resource, in the listing's order (see {@link Representation});
+ *     none for a container
  * @param modified the last modification time, when parseable
  * @param modifiedRaw the {@code modified} value as sent
  * @param raw the JSON object
  */
-public record ContainedResource(URI id, List<String> types, Optional<String> format, OptionalLong size,
+public record ContainedResource(URI id, List<String> types, List<Representation> representations,
                                 Optional<Instant> modified, Optional<String> modifiedRaw, ObjectNode raw) {
     public ContainedResource {
         types = List.copyOf(types);
+        representations = List.copyOf(representations);
     }
 
     /** Parses a contained resource description, resolving its id against {@code base}. */
@@ -36,9 +37,18 @@ public record ContainedResource(URI id, List<String> types, Optional<String> for
         URI id = Uris.resolveOrNull(base, idText);
         if (id == null) throw new LwsProtocolException("Invalid contained resource id: " + idText);
         String modifiedRaw = Json.text(o, "modified");
-        return new ContainedResource(id, Json.stringOrArray(o.get("type")),
-                Optional.ofNullable(Json.text(o, "format")), Json.optLong(o, "size"),
+        return new ContainedResource(id, Json.stringOrArray(o.get("type")), Representation.listOf(o),
                 Json.instant(modifiedRaw), Optional.ofNullable(modifiedRaw), o);
+    }
+
+    /** The media type of the first representation (lws10-core requires one for a data resource). */
+    public Optional<String> format() {
+        return representations.isEmpty() ? Optional.empty() : Optional.of(representations.get(0).format());
+    }
+
+    /** The size in bytes of the first representation. */
+    public OptionalLong size() {
+        return representations.isEmpty() ? OptionalLong.empty() : representations.get(0).size();
     }
 
     /** Whether the member declares {@code type} (LWS short terms match their full IRIs). */

@@ -40,9 +40,10 @@ import java.util.function.BiPredicate;
  * <ol>
  *   <li>a request is answered {@code 401} with {@code WWW-Authenticate: Bearer resource_metadata="…"} and a
  *       {@code Link} to the storage that holds the resource;</li>
- *   <li>what the {@code 401} told is checked against the request URL (lws10-core "Discovery Validation by a
- *       Client"): the protected resource metadata is on the requested origin and describes the requested URL,
- *       and the root of the linked storage, read from its description, is on the requested origin;</li>
+ *   <li>what the {@code 401} told is checked against the request URL (the LWS OAuth Profile, lws10-oauth,
+ *       "Discovery Validation by a Client"): the protected resource metadata is on the requested origin and
+ *       describes the requested URL, and the root of the linked storage, read from its description, is on the
+ *       requested origin;</li>
  *   <li>the first authorization server of the metadata that uses HTTPS (loopback hosts excepted) and passes the
  *       optional filter is the issuer; its metadata is read from {@code /.well-known/lws-configuration} and its
  *       {@code issuer} checked;</li>
@@ -64,8 +65,8 @@ import java.util.function.BiPredicate;
  */
 public final class TokenExchangeAuthenticator implements Authenticator {
     /** The {@code Accept} of a storage description request, as {@code LwsClient#getStorageDescription} sends it. */
-    private static final String ACCEPT_DESCRIPTION = Lws.MediaType.LWS_CID + ", " + Lws.MediaType.LD_JSON + ";q=0.9, "
-            + Lws.MediaType.JSON + ";q=0.8";
+    private static final String ACCEPT_DESCRIPTION = Lws.MediaType.CID + ", " + Lws.MediaType.LWS_CID + ";q=0.9, "
+            + Lws.MediaType.LD_JSON + ";q=0.8, " + Lws.MediaType.JSON + ";q=0.7";
 
     private final CredentialProvider credentials;
     private final HttpClient http;
@@ -201,7 +202,10 @@ public final class TokenExchangeAuthenticator implements Authenticator {
         return null;
     }
 
-    /** The flow of lws10-core: protected resource metadata, the storage's description, and the three checks. */
+    /**
+     * The flow of the LWS OAuth Profile (lws10-oauth): protected resource metadata, the storage's description, and the
+     * three checks.
+     */
     private Target discover(URI url, AuthChallenge challenge, AuthResponse response) {
         String named = challenge.param("resource_metadata").orElseThrow();
         URI metadataUrl = Uris.resolveOrNull(url, named);
@@ -337,10 +341,7 @@ public final class TokenExchangeAuthenticator implements Authenticator {
             if (resp.statusCode() != 200) {
                 throw new AuthenticationException("Cannot read the description of storage " + storage + ": HTTP " + resp.statusCode());
             }
-            String ct = resp.headers().firstValue("content-type").orElse(null);
-            if (ct != null && !HeaderLists.isJson(ct) && !Lws.MediaType.LWS_CID.equals(HeaderLists.essence(ct))) {
-                throw new AuthenticationException("Storage description " + storage + " has unexpected media type " + ct);
-            }
+            // Read as JSON whatever its media type (application/cid, application/lws+cid before 23 November 2026, …).
             try {
                 sd = StorageDescription.parse(Json.parse(resp.body()), storage);
             } catch (LwsException e) {

@@ -72,10 +72,14 @@ public final class LwsClient {
     /** Default {@code User-Agent}. */
     public static final String DEFAULT_USER_AGENT = "lws-client-java/" + VERSION;
 
-    private static final String ACCEPT_CONTAINER = Lws.MediaType.LWS_JSON + ", " + Lws.MediaType.LD_JSON + ";q=0.9, "
-            + Lws.MediaType.JSON + ";q=0.8";
-    private static final String ACCEPT_DESCRIPTION = Lws.MediaType.LWS_CID + ", " + Lws.MediaType.LD_JSON + ";q=0.9, "
-            + Lws.MediaType.JSON + ";q=0.8";
+    /**
+     * The {@code Accept} of every read of a JSON-LD document in the LWS profile (a container, a subscription, an access
+     * request or grant, an index page): the profile first, then {@code application/lws+json} for a server of the drafts
+     * before 23 November 2026.
+     */
+    private static final String ACCEPT_LWS_JSONLD = Lws.MediaType.LWS_JSONLD + ", " + Lws.MediaType.LWS_JSON + ";q=0.9";
+    private static final String ACCEPT_DESCRIPTION = Lws.MediaType.CID + ", " + Lws.MediaType.LWS_CID + ";q=0.9, "
+            + Lws.MediaType.LD_JSON + ";q=0.8, " + Lws.MediaType.JSON + ";q=0.7";
     private static final String ACCEPT_LINKSET = Lws.MediaType.LINKSET_JSON + ", " + Lws.MediaType.JSON + ";q=0.5";
     private static final DateTimeFormatter HTTP_DATE = DateTimeFormatter.RFC_1123_DATE_TIME.withZone(ZoneOffset.UTC);
 
@@ -150,7 +154,10 @@ public final class LwsClient {
         throw new LwsProtocolException("Response for " + resource + " has no storage link (rel=\"" + Lws.Rel.STORAGE + "\")");
     }
 
-    /** Retrieves and parses a storage description ({@code application/lws+cid}). */
+    /**
+     * Retrieves and parses a storage description ({@code application/cid}; {@code application/lws+cid} in the drafts
+     * before 23 November 2026). The description is read as JSON whatever its media type.
+     */
     public StorageDescription getStorageDescription(URI storage) {
         return parseDescription(send("GET", storage, Body.empty(), Map.of("Accept", List.of(ACCEPT_DESCRIPTION)), null));
     }
@@ -163,10 +170,6 @@ public final class LwsClient {
 
     private static StorageDescription parseDescription(HttpResponse<byte[]> resp) {
         check(resp, "GET");
-        String ct = resp.headers().firstValue("content-type").orElse(null);
-        if (ct != null && !HeaderLists.isJson(ct) && !Lws.MediaType.LWS_CID.equals(HeaderLists.essence(ct))) {
-            throw new LwsProtocolException("Storage description has unexpected media type " + ct);
-        }
         return StorageDescription.parse(Json.parse(resp.body()), resp.uri());
     }
 
@@ -472,7 +475,7 @@ public final class LwsClient {
     /** Creates a webhook subscription at a notification service endpoint. */
     public Subscription subscribe(URI notificationService, WebhookSubscriptionRequest request) {
         HttpResponse<byte[]> resp = send("POST", notificationService, Body.of(Json.toBytes(request.toJson())),
-                jsonHeaders(Lws.MediaType.LWS_JSON), null);
+                jsonHeaders(Lws.MediaType.LWS_JSONLD), null);
         check(resp, "POST");
         URI location = resp.headers().firstValue("location").map(l -> com.ebremer.lws.internal.Uris.resolveOrNull(resp.uri(), l)).orElse(null);
         if (resp.body() == null || resp.body().length == 0) {
@@ -504,7 +507,7 @@ public final class LwsClient {
 
     /** Retrieves a subscription's current state. */
     public Subscription getSubscription(URI subscription) {
-        HttpResponse<byte[]> resp = send("GET", subscription, Body.empty(), Map.of("Accept", List.of(ACCEPT_CONTAINER)), null);
+        HttpResponse<byte[]> resp = send("GET", subscription, Body.empty(), Map.of("Accept", List.of(ACCEPT_LWS_JSONLD)), null);
         check(resp, "GET");
         return Subscription.parse(Json.parse(resp.body()), resp.uri(), resp.uri());
     }
@@ -564,7 +567,7 @@ public final class LwsClient {
 
     /** Reads a Type Index page (the service endpoint, or an opaque page URL). */
     public TypeIndexPage readTypeIndex(URI typeIndex) {
-        HttpResponse<byte[]> resp = send("GET", typeIndex, Body.empty(), Map.of("Accept", List.of(ACCEPT_CONTAINER)), null);
+        HttpResponse<byte[]> resp = send("GET", typeIndex, Body.empty(), Map.of("Accept", List.of(ACCEPT_LWS_JSONLD)), null);
         check(resp, "GET");
         requireLwsJson(resp);
         return TypeIndexPage.parse(Json.parseObject(resp.body(), "Type index"), metadata(resp));
@@ -579,14 +582,14 @@ public final class LwsClient {
     public ContainerPage searchTypes(URI typeSearchService, TypeQuery query) {
         Map<String, List<String>> h = new LinkedHashMap<>();
         h.put("Content-Type", List.of(Lws.MediaType.LWS_QUERY_JSON));
-        h.put("Accept", List.of(Lws.MediaType.LWS_JSON));
+        h.put("Accept", List.of(ACCEPT_LWS_JSONLD));
         return toContainerPage(send("QUERY", typeSearchService, Body.of(query.toBytes()), h, null), false);
     }
 
     /** All search results: the first page via {@code QUERY}, further pages by dereferencing {@code next} links. */
     public Stream<ContainedResource> searchAll(URI typeSearchService, TypeQuery query) {
         return paginate(() -> searchTypes(typeSearchService, query), ContainerPage::next,
-                u -> toContainerPage(send("GET", u, Body.empty(), Map.of("Accept", List.of(Lws.MediaType.LWS_JSON)), null), false),
+                u -> toContainerPage(send("GET", u, Body.empty(), Map.of("Accept", List.of(ACCEPT_LWS_JSONLD)), null), false),
                 ContainerPage::items);
     }
 
@@ -652,8 +655,9 @@ public final class LwsClient {
     private static void requireLwsJson(HttpResponse<byte[]> resp) {
         String essence = HeaderLists.essence(resp.headers().firstValue("content-type").orElse(null));
         if (essence == null) return;
-        if (!(essence.equals(Lws.MediaType.LWS_JSON) || essence.equals(Lws.MediaType.LD_JSON) || essence.equals(Lws.MediaType.JSON))) {
-            throw new LwsProtocolException("Unexpected media type " + essence + " for an LWS JSON representation at " + resp.uri());
+        if (!(essence.equals(Lws.MediaType.LD_JSON) || essence.equals(Lws.MediaType.LWS_JSON) || essence.equals(Lws.MediaType.JSON))) {
+            throw new LwsProtocolException("Unexpected media type " + essence + " at " + resp.uri()
+                    + " (expected JSON-LD in the LWS profile, " + Lws.MediaType.LWS_JSONLD + ")");
         }
     }
 
@@ -672,12 +676,12 @@ public final class LwsClient {
     }
 
     private URI postForLocation(URI endpoint, ObjectNode body) {
-        HttpResponse<byte[]> resp = send("POST", endpoint, Body.of(Json.toBytes(body)), jsonHeaders(Lws.MediaType.LWS_JSON), null);
+        HttpResponse<byte[]> resp = send("POST", endpoint, Body.of(Json.toBytes(body)), jsonHeaders(Lws.MediaType.LWS_JSONLD), null);
         return toCreateResult(resp).location();
     }
 
     private JsonNode getJson(URI uri) {
-        HttpResponse<byte[]> resp = send("GET", uri, Body.empty(), Map.of("Accept", List.of(ACCEPT_CONTAINER)), null);
+        HttpResponse<byte[]> resp = send("GET", uri, Body.empty(), Map.of("Accept", List.of(ACCEPT_LWS_JSONLD)), null);
         check(resp, "GET");
         return Json.parse(resp.body());
     }
@@ -685,7 +689,7 @@ public final class LwsClient {
     private static Map<String, List<String>> jsonHeaders(String contentType) {
         Map<String, List<String>> h = new LinkedHashMap<>();
         h.put("Content-Type", List.of(contentType));
-        h.put("Accept", List.of(ACCEPT_CONTAINER));
+        h.put("Accept", List.of(ACCEPT_LWS_JSONLD));
         return h;
     }
 
@@ -702,7 +706,7 @@ public final class LwsClient {
 
     private static Map<String, List<String>> containerHeaders(ReadOptions o) {
         Map<String, List<String>> h = readHeaders(o);
-        if (o.acceptValue().isEmpty()) h.put("Accept", List.of(ACCEPT_CONTAINER));
+        if (o.acceptValue().isEmpty()) h.put("Accept", List.of(ACCEPT_LWS_JSONLD));
         return h;
     }
 

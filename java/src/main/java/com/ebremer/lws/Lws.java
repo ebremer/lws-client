@@ -68,7 +68,22 @@ public final class Lws {
     /** Media types used by LWS. */
     public static final class MediaType {
         private MediaType() {}
+        /**
+         * JSON-LD in the LWS profile, {@code application/ld+json; profile="https://www.w3.org/ns/lws/v1"}: containers,
+         * subscriptions, webhook deliveries, access requests and grants, index pages (lws10-core since 23 November 2026).
+         */
+        public static final String LWS_JSONLD = "application/ld+json; profile=\"" + LWS_PROFILE + "\"";
+        /** A controlled identifier document (CID 1.0), the media type of a storage description. */
+        public static final String CID = "application/cid";
+        /**
+         * The LWS JSON media type of the drafts before 23 November 2026, replaced by {@link #LWS_JSONLD}. Deprecated:
+         * the client still reads it, and asks for it after {@link #LWS_JSONLD}.
+         */
         public static final String LWS_JSON = "application/lws+json";
+        /**
+         * The storage description media type of the drafts before 23 November 2026, replaced by {@link #CID}.
+         * Deprecated: the client still reads it, and asks for it after {@link #CID}.
+         */
         public static final String LWS_CID = "application/lws+cid";
         public static final String LINKSET_JSON = "application/linkset+json";
         public static final String JSON_PATCH = "application/json-patch+json";
@@ -77,8 +92,8 @@ public final class Lws {
         public static final String JSON = "application/json";
         public static final String PROBLEM_JSON = "application/problem+json";
         public static final String FORM = "application/x-www-form-urlencoded";
-        /** {@code application/ld+json} in the LWS profile, RDF isomorphic to {@link #LWS_JSON}. */
-        public static final String LD_JSON_LWS = "application/ld+json; profile=\"" + LWS_PROFILE + "\"";
+        /** {@code application/ld+json} in the LWS profile: the same as {@link #LWS_JSONLD}. */
+        public static final String LD_JSON_LWS = LWS_JSONLD;
     }
 
     /** Storage description service types. */

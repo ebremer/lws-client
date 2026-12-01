@@ -1,12 +1,13 @@
 # LWS Client for Java
 
-A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as they stand in the Working Draft of 9 November 2026
-(`w3c/lws-protocol` `db64f56`): discovery, resources and containers, linkset metadata, moving
-resources between containers, authorization server discovery through OAuth 2.0 protected resource
-metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect / SAML 2.0 / self-signed
-(controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421
-signature verification, access requests and grants, and the type index / type search services.
+A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and
+its companion specifications, as they stand in the drafts of 30 November 2026 (`w3c/lws-protocol`
+`81768d3`, with the core Working Draft of 23 November 2026): discovery, resources and containers,
+linkset metadata, moving resources between containers, authorization server discovery through OAuth
+2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect /
+SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
+notifications with RFC 9421 signature verification, access requests and grants, and the type index /
+type search services.
 
 * Java 17+ (uses records and sealed types; picks virtual threads automatically on Java 21+)
 * `java.net.http.HttpClient` underneath; one runtime dependency: Jackson databind
@@ -77,7 +78,7 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 | Area | API |
 |---|---|
 | Discovery | `discoverStorage(resource)`, `getStorageDescription(storage)` → `StorageDescription` (`storageRoot()`, `notificationService()`, `typeSearchService()`, `moveCapability()`, …) |
-| Read | `head`, `read` (conditional `304` → `notModified()`, byte ranges), `readStream`, `readContainer`, `listContainer` (lazy `Stream`) |
+| Read | `head`, `read` (conditional `304` → `notModified()`, byte ranges), `readStream`, `readContainer`, `listContainer` (lazy `Stream`); a `ContainedResource` lists its `representations()` (`Representation`: `format()`, `size()`), and its `format()` and `size()` are the first one's |
 | Write | `create`, `createJson`, `createContainer` (identity hint via `Slug`, extra types and links), `update` (PUT), `patch` (JSON Patch or any advertised format), `delete` (recursive) |
 | Metadata | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; immutable `Linkset` model; `JsonPointer` escaping |
 | Move | `move(resource, destination)` (a JSON Patch of the `up` link, conditional on the linkset's ETag) → `MoveResult` (`location()`, `linkset()`, `identifierPreserved()`); `StorageDescription.MoveCapability` (`appliesTo()`, `preservesIdentifier()`, `movesDataResources()`, `movesContainers()`) |
@@ -88,6 +89,13 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 | Type index / search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`; `TypeQuery` builder |
 | Async | `headAsync`, `readAsync`, `readContainerAsync`, `createAsync`, `createContainerAsync`, `updateAsync`, `patchAsync`, `deleteAsync`, `moveAsync`, `discoverStorageAsync`, `getStorageDescriptionAsync` |
 | Parsers | `LinkHeader` (RFC 8288), `WwwAuthenticate`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457) |
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
+(`Lws.MediaType.LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`): the client
+sends it and asks for it first, then for `application/lws+json`, the media type of the drafts before
+23 November 2026, which it still reads, as it does `application/json`. Storage descriptions are asked for
+as `application/cid` (`Lws.MediaType.CID`), then `application/lws+cid`, and read whatever their media type.
+A listed member of the earlier drafts, with a `format` and `size` of its own, reads as one representation.
 
 ## Errors
 
@@ -119,13 +127,14 @@ TokenExchangeAuthenticator bot = TokenExchangeAuthenticator.builder(
     .build();
 ```
 
-The flow (lws10-core "Authorization"): a `401` carries `WWW-Authenticate: Bearer resource_metadata="…"`
-and a `Link` to the storage that holds the resource. Before it asks for a token, the authenticator checks
-what the `401` told it against the request URL: the protected resource metadata (RFC 9728) must be on the
-requested origin and name the requested URL as its `resource`, and the root of the linked storage, read
-from its description, must be on the requested origin. The first authorization server of the metadata that
-uses HTTPS (loopback hosts excepted, or `allowInsecureHttp(true)` for tests) and passes the filter is the
-issuer; its metadata `issuer` must match, and the token is requested for the storage (`resource=<storage>`).
+The flow (the LWS OAuth Profile, `lws10-oauth`, "Authorization"): a `401` carries
+`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage that holds the resource.
+Before it asks for a token, the authenticator checks what the `401` told it against the request URL: the
+protected resource metadata (RFC 9728) must be on the requested origin and name the requested URL as its
+`resource`, and the root of the linked storage, read from its description, must be on the requested
+origin. The first authorization server of the metadata that uses HTTPS (loopback hosts excepted, or
+`allowInsecureHttp(true)` for tests) and passes the filter is the issuer; its metadata `issuer` must
+match, and the token is requested for the storage (`resource=<storage>`).
 The request is retried once with the token; later requests carry it up front to URLs inside the storage or
 its root (the longest such scope wins), and to no others. Protected resource metadata, storage description,
 authorization server metadata and token requests never follow a redirect; storage descriptions and
