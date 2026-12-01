@@ -54,7 +54,7 @@ public sealed class AuthFlowTests : IDisposable
     private void Describe(string storage, string root) =>
         _server.On("GET", storage, () => Respond.Json(200,
             $"{{\"@context\":[\"{Lws.CidContext}\",\"{Lws.Context}\"],\"id\":\"{storage}\",\"type\":\"Storage\","
-            + $"\"service\":[{{\"type\":\"StorageRoot\",\"serviceEndpoint\":\"{root}\"}}]}}", "application/lws+cid"));
+            + $"\"service\":[{{\"type\":\"StorageRoot\",\"serviceEndpoint\":\"{root}\"}}]}}", "application/cid"));
 
     /// <summary>The protected resource metadata URL of a resource, on its origin.</summary>
     private static string MetadataUrl(string url)
@@ -124,7 +124,7 @@ public sealed class AuthFlowTests : IDisposable
         Assert.Null(prm.Header("Authorization"));
         Assert.Equal(LwsClient.DefaultUserAgent, prm.Header("User-Agent"));
         Recorded description = _server.RequestsTo("GET", Storage).Single();
-        Assert.Equal("application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8", description.Header("Accept"));
+        Assert.Equal("application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7", description.Header("Accept"));
         Assert.Null(description.Header("Authorization"));
         Recorded exchange = _server.RequestsTo("POST", TokenEndpoint).Single();
         Assert.Equal("application/x-www-form-urlencoded", exchange.Header("Content-Type"));
@@ -415,7 +415,7 @@ public sealed class AuthFlowTests : IDisposable
         Describe(Base + "/vault/", "https://evil.example/vault/");
         e = await RefusedAsync(() => Challenge(decoy, Base + "/vault/"));
         Assert.Contains("root", e.Message, StringComparison.Ordinal);
-        _server.On("GET", Base + "/bare", () => Respond.Json(200, $"{{\"id\":\"{Base}/bare\",\"type\":\"Storage\"}}", "application/lws+cid"));
+        _server.On("GET", Base + "/bare", () => Respond.Json(200, $"{{\"id\":\"{Base}/bare\",\"type\":\"Storage\"}}", "application/cid"));
         await RefusedAsync(() => Challenge(decoy, Base + "/bare"));
         await RefusedAsync(() => Challenge(decoy, Base + "/missing"));
 

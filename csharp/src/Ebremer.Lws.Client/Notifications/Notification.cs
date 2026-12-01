@@ -33,7 +33,7 @@ public sealed record WebhookSubscriptionRequest
     /// <summary>When the subscription should expire.</summary>
     public DateTimeOffset? Expires { get; init; }
 
-    /// <summary>The <c>application/lws+json</c> request body.</summary>
+    /// <summary>The request body, JSON-LD in the LWS profile.</summary>
     /// <returns>The document.</returns>
     public JsonObject ToJson()
     {

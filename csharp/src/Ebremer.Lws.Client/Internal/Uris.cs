@@ -51,9 +51,9 @@ internal static partial class Uris
         && a.Port == b.Port;
 
     /// <summary>
-    /// Whether two URLs name the same resource as lws10-core's discovery checks compare them (RFC 9728 section 3.3):
-    /// identical once scheme and host are lower-cased and a default port is dropped, and nothing else normalised (no
-    /// trailing slash, case or percent-encoding leniency).
+    /// Whether two URLs name the same resource as the discovery checks of the LWS OAuth Profile (<c>lws10-oauth</c>)
+    /// compare them (RFC 9728 section 3.3): identical once scheme and host are lower-cased and a default port is
+    /// dropped, and nothing else normalised (no trailing slash, case or percent-encoding leniency).
     /// </summary>
     public static bool SameResource(string a, string b) => IdentityForm(a) is { } x && x == IdentityForm(b);
 

@@ -19,6 +19,9 @@ public sealed class ModelFixtureTests
             ? p.Value.EnumerateArray().Select(v => new KeyValuePair<string, string>(p.Name, v.GetString()!))
             : [new KeyValuePair<string, string>(p.Name, p.Value.GetString()!)]));
 
+    private static long? OptLong(JsonElement o, string name) =>
+        o.TryGetProperty(name, out JsonElement v) && v.ValueKind != JsonValueKind.Null ? v.GetInt64() : null;
+
     [Fact]
     public void ContainerPageFixture()
     {
@@ -48,13 +51,37 @@ public sealed class ModelFixtureTests
             Assert.Equal(x.GetProperty("isContainer").GetBoolean(), item.IsContainer);
             Assert.Equal(x.GetProperty("isDataResource").GetBoolean(), item.IsDataResource);
             Assert.Equal(x.OptStr("format"), item.Format);
-            Assert.Equal(x.GetProperty("size").ValueKind == JsonValueKind.Null ? null : x.GetProperty("size").GetInt64(), item.Size);
+            Assert.Equal(OptLong(x, "size"), item.Size);
+            Assert.Equal([.. x.Arr("representations").Select(r => (r.Str("format"), OptLong(r, "size")))],
+                item.Representations.Select(r => (r.Format, r.Size)));
             Assert.Equal(x.Strings("types"), item.Types);
             if (x.OptStr("modified") is { } modified) Assert.Equal(DateTimeOffset.Parse(modified, System.Globalization.CultureInfo.InvariantCulture), item.Modified);
             else Assert.Null(item.Modified);
             if (x.OptStr("modifiedRaw") is { } raw) Assert.Equal(raw, item.ModifiedRaw);
             if (x.OptStr("hasType") is { } t) Assert.True(item.HasType(t));
         }
+    }
+
+    [Fact]
+    public void RepresentationsNeverFailTheListing()
+    {
+        var metadata = new ResourceMetadata(new Uri("https://example.org/c/"), 200, HeaderMap.Empty);
+        ContainerPage page = ContainerPage.Parse(Fixtures.Parse(
+            "{\"type\":\"Container\",\"items\":["
+            + "{\"id\":\"a\",\"representations\":[\"text/plain\",null,{\"format\":7},{\"format\":\"text/plain\",\"size\":-1},{\"format\":\"text/html\",\"size\":1.5}]},"
+            + "{\"id\":\"b\",\"representations\":\"text/plain\",\"format\":\"text/plain\",\"size\":3},"
+            + "{\"id\":\"c\",\"format\":\"text/plain\",\"size\":\"3\"},"
+            + "{\"id\":\"d\",\"representations\":[]}]}"), metadata);
+        ContainedResource a = page.Items[0];
+        Assert.Equal([("text/plain", (long?)null), ("text/html", null)], a.Representations.Select(r => (r.Format, r.Size)));
+        Assert.Equal("text/plain", a.Format);
+        Assert.Null(a.Size);
+        // A representations member that is no list or object counts as none; the item's own format is not consulted.
+        Assert.Empty(page.Items[1].Representations);
+        Assert.Null(page.Items[1].Format);
+        Assert.Equal([("text/plain", (long?)null)], page.Items[2].Representations.Select(r => (r.Format, r.Size)));
+        Assert.Empty(page.Items[3].Representations);
+        Assert.Null(page.Items[3].Size);
     }
 
     [Fact]

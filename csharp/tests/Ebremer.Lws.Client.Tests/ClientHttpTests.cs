@@ -15,6 +15,11 @@ public sealed class ClientHttpTests : IDisposable
 {
     private const string Base = "https://storage.example";
     private const string Root = Base + "/root/";
+
+    /// <summary>JSON-LD in the LWS profile, and the LWS JSON-LD <c>Accept</c> (the drafts of 30 November 2026).</summary>
+    private const string LwsJsonLd = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"";
+    private const string LwsAccept = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\", application/lws+json;q=0.9";
+    private const string DescriptionAccept = "application/cid, application/lws+cid;q=0.9, application/ld+json;q=0.8, application/json;q=0.7";
     private readonly FakeServer _server = new();
     private readonly LwsClient _client;
 
@@ -51,13 +56,13 @@ public sealed class ClientHttpTests : IDisposable
     public async Task DiscoverStorageFollowsTheStorageLink()
     {
         _server.On("HEAD", Root, () => Respond.Status(200, ("Link", "</>; rel=\"https://www.w3.org/ns/lws#storage\"")));
-        _server.On("GET", Base + "/", () => Respond.Json(200, StorageDescriptionJson, "application/lws+cid"));
+        _server.On("GET", Base + "/", () => Respond.Json(200, StorageDescriptionJson, "application/cid"));
         StorageDescription s = await _client.DiscoverStorageAsync(U(Root), cancellationToken: Ct);
         Assert.Equal(Base + "/", s.Id.AbsoluteUri);
         Assert.Equal(Root, s.GetStorageRoot().AbsoluteUri);
         Assert.True(s.MoveCapability is { MovesDataResources: true, MovesContainers: true, PreservesIdentifier: true });
         Recorded get = _server.RequestsTo("GET", Base + "/").Single();
-        Assert.Equal("application/lws+cid, application/ld+json;q=0.9, application/json;q=0.8", get.Header("Accept"));
+        Assert.Equal(DescriptionAccept, get.Header("Accept"));
         Assert.Equal(LwsClient.DefaultUserAgent, get.Header("User-Agent"));
     }
 
@@ -71,6 +76,16 @@ public sealed class ClientHttpTests : IDisposable
         StorageDescription s = await _client.DiscoverStorageAsync(U(Root), cancellationToken: Ct);
         Assert.Equal(Base + "/", s.Id.AbsoluteUri);
         Assert.Equal(["HEAD", "GET", "GET"], _server.Requests.Select(r => r.Method));
+    }
+
+    [Fact]
+    public async Task GetStorageDescriptionReadsTheEarlierDraftsMediaType()
+    {
+        // application/lws+cid, the storage description's media type before 23 November 2026, is still read.
+        _server.On("GET", Base + "/", () => Respond.Json(200, StorageDescriptionJson, "application/lws+cid"));
+        StorageDescription s = await _client.GetStorageDescriptionAsync(U(Base + "/"), cancellationToken: Ct);
+        Assert.Equal(Root, s.GetStorageRoot().AbsoluteUri);
+        Assert.Equal(DescriptionAccept, _server.Requests.Single().Header("Accept"));
     }
 
     [Fact]
@@ -192,13 +207,13 @@ public sealed class ClientHttpTests : IDisposable
     [Fact]
     public async Task ReadContainerChecksTheRepresentation()
     {
-        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "/root/a", "b"), "application/lws+json", ("ETag", "\"c1\"")));
+        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "/root/a", "b"), LwsJsonLd, ("ETag", "\"c1\"")));
         ContainerPage page = await _client.ReadContainerAsync(U(Root), cancellationToken: Ct);
         Assert.Equal(Root, page.Id.AbsoluteUri);
         Assert.Equal([Root + "a", Root + "b"], page.Items.Select(i => i.Id.AbsoluteUri));
         Assert.Equal(7, page.TotalItems);
         Assert.Equal("\"c1\"", page.ETag);
-        Assert.Equal("application/lws+json", _server.Requests.Single().Header("Accept"));
+        Assert.Equal(LwsAccept, _server.Requests.Single().Header("Accept"));
 
         _server.On("GET", Root, () => Respond.Text(200, "<html/>", "text/html"));
         await Assert.ThrowsAsync<ProtocolException>(() => _client.ReadContainerAsync(U(Root), cancellationToken: Ct));
@@ -211,11 +226,27 @@ public sealed class ClientHttpTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadContainerReadsTheEarlierDraftsMediaType()
+    {
+        // application/lws+json, the container media type before 23 November 2026, is still read, and so is a member
+        // with a format and size of its own: one representation.
+        _server.On("GET", Root, () => Respond.Json(200,
+            "{\"id\":\"/root/\",\"type\":\"Container\",\"items\":[{\"id\":\"a\",\"type\":\"DataResource\",\"format\":\"text/plain\",\"size\":5}]}",
+            "application/lws+json"));
+        ContainerPage page = await _client.ReadContainerAsync(U(Root), cancellationToken: Ct);
+        ContainedResource item = page.Items.Single();
+        Assert.Equal(Root + "a", item.Id.AbsoluteUri);
+        Assert.Equal("text/plain", item.Format);
+        Assert.Equal(5, item.Size);
+        Assert.Equal([("text/plain", (long?)5)], item.Representations.Select(r => (r.Format, r.Size)));
+    }
+
+    [Fact]
     public async Task ListContainerFollowsThreePagesLazily()
     {
-        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "a", "b"), "application/lws+json", ("Link", "</root/?page=2>; rel=\"next\"")));
-        _server.On("GET", Root + "?page=2", () => Respond.Json(200, Page("/root/", "c", "d"), "application/lws+json", ("Link", "<?page=3>; rel=\"next\"")));
-        _server.On("GET", Root + "?page=3", () => Respond.Json(200, Page("/root/", "e"), "application/lws+json", ("Link", "</root/>; rel=\"first\"")));
+        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "a", "b"), LwsJsonLd, ("Link", "</root/?page=2>; rel=\"next\"")));
+        _server.On("GET", Root + "?page=2", () => Respond.Json(200, Page("/root/", "c", "d"), LwsJsonLd, ("Link", "<?page=3>; rel=\"next\"")));
+        _server.On("GET", Root + "?page=3", () => Respond.Json(200, Page("/root/", "e"), LwsJsonLd, ("Link", "</root/>; rel=\"first\"")));
         IAsyncEnumerable<ContainedResource> all = _client.ListContainerAsync(U(Root), cancellationToken: Ct);
         Assert.Empty(_server.Requests);
         var ids = new List<string>();
@@ -232,8 +263,8 @@ public sealed class ClientHttpTests : IDisposable
     [Fact]
     public async Task ListContainerStopsOnALoop()
     {
-        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "a"), "application/lws+json", ("Link", "</root/?page=2>; rel=\"next\"")));
-        _server.On("GET", Root + "?page=2", () => Respond.Json(200, Page("/root/", "b"), "application/lws+json", ("Link", "</root/>; rel=\"next\"")));
+        _server.On("GET", Root, () => Respond.Json(200, Page("/root/", "a"), LwsJsonLd, ("Link", "</root/?page=2>; rel=\"next\"")));
+        _server.On("GET", Root + "?page=2", () => Respond.Json(200, Page("/root/", "b"), LwsJsonLd, ("Link", "</root/>; rel=\"next\"")));
         Assert.Equal(2, await _client.ListContainerAsync(U(Root), cancellationToken: Ct).CountAsync(Ct));
     }
 
@@ -457,7 +488,7 @@ public sealed class ClientHttpTests : IDisposable
         string service = Base + "/notifications/";
         JsonElement fixture = Fixtures.Load("responses/subscription.json");
         JsonElement response = fixture.GetProperty("response");
-        _server.On("POST", service, () => Respond.Json(200, response.GetProperty("body").GetRawText(), "application/lws+json",
+        _server.On("POST", service, () => Respond.Json(200, response.GetProperty("body").GetRawText(), LwsJsonLd,
             ("Location", response.GetProperty("headers").Str("location"))));
         JsonElement input = fixture.GetProperty("input");
         var request = new WebhookSubscriptionRequest(U(input.Str("inbox")), input.Strings("topics").Select(U),
@@ -466,7 +497,8 @@ public sealed class ClientHttpTests : IDisposable
         Assert.Equal("https://notification.example/subscriptions/9e8d7c6b5a4f", s.Url.AbsoluteUri);
         Assert.Equal("WebhookSubscription", s.Type);
         Recorded post = _server.Requests.Single();
-        Assert.Equal("application/lws+json", post.Header("Content-Type"));
+        Assert.Equal("application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"", post.Header("Content-Type"));
+        Assert.Equal(LwsAccept, post.Header("Accept"));
         Assert.True(Fixtures.JsonEquals(fixture.GetProperty("expectedRequestBody"), Fixtures.Parse(post.Text)));
 
         // A response without a body falls back to Location.
@@ -481,12 +513,13 @@ public sealed class ClientHttpTests : IDisposable
             "{\"id\":\"https://storage.example/\",\"type\":\"Storage\",\"service\":[{\"type\":\"NotificationService\",\"serviceEndpoint\":\"/n/\",\"subscriptionType\":[\"StreamingSubscription\"]}]}"), null);
         await Assert.ThrowsAsync<ProtocolException>(() => _client.SubscribeAsync(sd.NotificationService!, request, cancellationToken: Ct));
 
-        _server.On("GET", service, () => Respond.Json(200, Page("/notifications/", "s/1", "s/2"), "application/lws+json"));
+        _server.On("GET", service, () => Respond.Json(200, Page("/notifications/", "s/1", "s/2"), LwsJsonLd));
         Assert.Equal([service + "s/1", service + "s/2"], await _client.ListSubscriptionsAsync(U(service), cancellationToken: Ct).Select(i => i.Id.AbsoluteUri).ToListAsync(Ct));
-        _server.On("GET", service + "s/2", () => Respond.Json(200, "{\"type\":\"WebhookSubscription\",\"expires\":\"2026-11-01T00:00:00Z\"}", "application/lws+json"));
+        _server.On("GET", service + "s/2", () => Respond.Json(200, "{\"type\":\"WebhookSubscription\",\"expires\":\"2026-11-01T00:00:00Z\"}", LwsJsonLd));
         Subscription got = await _client.GetSubscriptionAsync(U(service + "s/2"), cancellationToken: Ct);
         Assert.Equal(service + "s/2", got.Url.AbsoluteUri);
         Assert.Equal("2026-11-01T00:00:00Z", got.ExpiresRaw);
+        Assert.All(_server.Requests.Where(r => r.Method == "GET"), r => Assert.Equal(LwsAccept, r.Header("Accept")));
         _server.On("DELETE", service + "s/2", () => Respond.Status(204));
         await _client.UnsubscribeAsync(U(service + "s/2"), cancellationToken: Ct);
         Assert.Equal("DELETE", _server.Requests[^1].Method);
@@ -501,19 +534,20 @@ public sealed class ClientHttpTests : IDisposable
         string requests = Base + "/access/requests/";
         string grants = Base + "/access/grants/";
         _server.On("POST", requests, () => Respond.Status(201, ("Location", "r1")));
-        _server.On("GET", requests + "r1", () => Respond.Json(200, fixture.GetProperty("request").GetRawText(), "application/lws+json"));
-        _server.On("GET", requests, () => Respond.Json(200, Page("/access/requests/", "r1"), "application/lws+json"));
+        _server.On("GET", requests + "r1", () => Respond.Json(200, fixture.GetProperty("request").GetRawText(), LwsJsonLd));
+        _server.On("GET", requests, () => Respond.Json(200, Page("/access/requests/", "r1"), LwsJsonLd));
         _server.On("DELETE", requests + "r1", () => Respond.Status(204));
         _server.On("POST", grants, () => Respond.Status(201, ("Location", grants + "g1")));
-        _server.On("GET", grants + "g1", () => Respond.Json(200, fixture.GetProperty("grant").GetRawText(), "application/lws+json"));
-        _server.On("GET", grants, () => Respond.Json(200, Page("/access/grants/", "g1"), "application/lws+json"));
+        _server.On("GET", grants + "g1", () => Respond.Json(200, fixture.GetProperty("grant").GetRawText(), LwsJsonLd));
+        _server.On("GET", grants, () => Respond.Json(200, Page("/access/grants/", "g1"), LwsJsonLd));
         _server.On("DELETE", grants + "g1", () => Respond.Status(204));
 
         AccessRequest request = AccessRequest.Parse(fixture.GetProperty("request"));
         Uri r1 = await _client.RequestAccessAsync(U(requests), request, cancellationToken: Ct);
         Assert.Equal(requests + "r1", r1.AbsoluteUri);
         Recorded post = _server.Requests[^1];
-        Assert.Equal("application/lws+json", post.Header("Content-Type"));
+        Assert.Equal(LwsJsonLd, post.Header("Content-Type"));
+        Assert.Equal(LwsAccept, post.Header("Accept"));
         Assert.True(Fixtures.JsonEquals(fixture.GetProperty("request"), Fixtures.Parse(post.Text)));
         AccessRequest got = await _client.GetAccessRequestAsync(r1, cancellationToken: Ct);
         Assert.Equal(request.Access[0].Assignee, got.Access[0].Assignee);
@@ -522,14 +556,16 @@ public sealed class ClientHttpTests : IDisposable
         Uri g1 = await _client.GrantAccessAsync(U(grants), AccessGrant.Approving(got), cancellationToken: Ct);
         Assert.Equal(grants + "g1", g1.AbsoluteUri);
         Assert.Equal("AccessGrant", Fixtures.Parse(_server.Requests[^1].Text).GetProperty("type")[0].GetString());
+        Assert.Equal(LwsJsonLd, _server.Requests[^1].Header("Content-Type"));
         AccessGrant grant = await _client.GetAccessGrantAsync(g1, cancellationToken: Ct);
         Assert.Equal(["read"], grant.Access[0].Actions);
         Assert.Single(await _client.ListAccessGrantsAsync(U(grants), cancellationToken: Ct).ToListAsync(Ct));
+        Assert.All(_server.Requests.Where(r => r.Method == "GET"), r => Assert.Equal(LwsAccept, r.Header("Accept")));
         await _client.RevokeAccessGrantAsync(g1, cancellationToken: Ct);
         await _client.CancelAccessRequestAsync(r1, cancellationToken: Ct);
         Assert.Equal(["DELETE", "DELETE"], _server.Requests.TakeLast(2).Select(r => r.Method));
 
-        _server.On("GET", grants + "g1", () => Respond.Json(200, "{\"type\":\"Other\"}", "application/lws+json"));
+        _server.On("GET", grants + "g1", () => Respond.Json(200, "{\"type\":\"Other\"}", LwsJsonLd));
         await Assert.ThrowsAsync<ProtocolException>(() => _client.GetAccessGrantAsync(g1, cancellationToken: Ct));
     }
 
@@ -539,17 +575,17 @@ public sealed class ClientHttpTests : IDisposable
     public async Task TypeIndexPages()
     {
         string index = Base + "/types/index";
-        _server.On("GET", index, () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"totalItems\":3,\"items\":[{\"id\":\"https://schema.org/Person\"}]}", "application/lws+json",
+        _server.On("GET", index, () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"totalItems\":3,\"items\":[{\"id\":\"https://schema.org/Person\"}]}", LwsJsonLd,
             ("Link", "<?page=2>; rel=\"next\"")));
-        _server.On("GET", index + "?page=2", () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"items\":[\"https://schema.org/Event\"]}", "application/lws+json",
+        _server.On("GET", index + "?page=2", () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"items\":[\"https://schema.org/Event\"]}", LwsJsonLd,
             ("Link", "<?page=3>; rel=\"next\"")));
-        _server.On("GET", index + "?page=3", () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"items\":[{\"id\":\"https://schema.org/Note\"}]}", "application/lws+json"));
+        _server.On("GET", index + "?page=3", () => Respond.Json(200, "{\"type\":\"TypeIndex\",\"items\":[{\"id\":\"https://schema.org/Note\"}]}", LwsJsonLd));
         TypeIndexPage first = await _client.ReadTypeIndexAsync(U(index), cancellationToken: Ct);
         Assert.Equal(3, first.TotalItems);
         Assert.Equal(index + "?page=2", first.Next?.AbsoluteUri);
         Assert.Equal(["https://schema.org/Person", "https://schema.org/Event", "https://schema.org/Note"],
             await _client.ListTypesAsync(U(index), cancellationToken: Ct).ToListAsync(Ct));
-        Assert.All(_server.Requests, r => Assert.Equal("application/lws+json", r.Header("Accept")));
+        Assert.All(_server.Requests, r => Assert.Equal(LwsAccept, r.Header("Accept")));
     }
 
     [Fact]
@@ -558,10 +594,10 @@ public sealed class ClientHttpTests : IDisposable
         string search = Base + "/types/search";
         _server.On("QUERY", search, () => Respond.Json(200,
             "{\"type\":\"ContainerPage\",\"totalItems\":3,\"items\":[{\"id\":\"/data/1\",\"type\":[\"DataResource\",\"https://schema.org/Person\"]}]}",
-            "application/lws+json", ("Link", "</types/search?cursor=b>; rel=\"next\"")));
-        _server.On("GET", search + "?cursor=b", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[{\"id\":\"/data/2\"}]}", "application/lws+json",
+            LwsJsonLd, ("Link", "</types/search?cursor=b>; rel=\"next\"")));
+        _server.On("GET", search + "?cursor=b", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[{\"id\":\"/data/2\"}]}", LwsJsonLd,
             ("Link", "</types/search?cursor=c>; rel=\"next\"")));
-        _server.On("GET", search + "?cursor=c", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[{\"id\":\"/data/3\"}]}", "application/lws+json"));
+        _server.On("GET", search + "?cursor=c", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[{\"id\":\"/data/3\"}]}", LwsJsonLd));
         _server.On("OPTIONS", search, () => Respond.Status(204, ("Allow", "OPTIONS, QUERY"), ("Accept-Query", "application/lws-query+json, \"application/jsonpath\"")));
 
         TypeQuery query = new TypeQuery().AllOf("https://schema.org/Person");
@@ -571,7 +607,7 @@ public sealed class ClientHttpTests : IDisposable
         Recorded q = _server.Requests.Single();
         Assert.Equal("QUERY", q.Method);
         Assert.Equal("application/lws-query+json", q.Header("Content-Type"));
-        Assert.Equal("application/lws+json", q.Header("Accept"));
+        Assert.Equal(LwsAccept, q.Header("Accept"));
         Assert.Equal("{\"type\":[\"https://schema.org/Person\"]}", q.Text);
 
         List<string> all = await _client.SearchAllAsync(U(search), query, cancellationToken: Ct).Select(i => i.Id.AbsoluteUri).ToListAsync(Ct);
@@ -676,7 +712,7 @@ public sealed class ClientHttpTests : IDisposable
 
         // 303 turns a QUERY into a GET of the result; 307 keeps a POST and its body; 302 does not redirect a POST.
         _server.On("QUERY", Base + "/q", () => Respond.Status(303, ("Location", "/q/result")));
-        _server.On("GET", Base + "/q/result", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[]}", "application/lws+json"));
+        _server.On("GET", Base + "/q/result", () => Respond.Json(200, "{\"type\":\"ContainerPage\",\"items\":[]}", LwsJsonLd));
         Assert.Empty((await _client.SearchTypesAsync(U(Base + "/q"), TypeQuery.Empty, cancellationToken: Ct)).Items);
         Assert.Null(_server.RequestsTo("GET", Base + "/q/result").Single().Header("Content-Type"));
 

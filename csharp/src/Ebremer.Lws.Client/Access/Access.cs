@@ -260,7 +260,7 @@ public abstract record AccessDocument
     /// <summary>The JSON document when it was parsed from a server, else null.</summary>
     public JsonElement? Raw { get; }
 
-    /// <summary>The <c>application/lws+json</c> serialization.</summary>
+    /// <summary>The serialization, JSON-LD in the LWS profile.</summary>
     /// <returns>The document.</returns>
     public JsonObject ToJson()
     {

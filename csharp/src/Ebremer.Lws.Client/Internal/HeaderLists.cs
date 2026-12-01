@@ -66,6 +66,20 @@ internal static class HeaderLists
         return e is not null && (e == "application/json" || e.EndsWith("+json", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Whether a storage description may have this media type: <c>application/cid</c>, the drafts' earlier
+    /// <c>application/lws+cid</c>, or any JSON one.
+    /// </summary>
+    public static bool IsDescription(string? contentType) =>
+        IsJson(contentType) || Essence(contentType) is Lws.MediaType.Cid or Lws.MediaType.LwsCid;
+
+    /// <summary>
+    /// Whether the media type is one a JSON-LD document in the LWS profile is read from: <c>application/ld+json</c> (any
+    /// parameters), the drafts' earlier <c>application/lws+json</c>, or <c>application/json</c>.
+    /// </summary>
+    public static bool IsLwsJsonLd(string? contentType) =>
+        Essence(contentType) is Lws.MediaType.LdJson or Lws.MediaType.LwsJson or Lws.MediaType.Json;
+
     /// <summary>The <c>charset</c> parameter of a content type, or null.</summary>
     public static string? Charset(string? contentType)
     {

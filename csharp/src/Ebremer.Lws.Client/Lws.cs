@@ -108,10 +108,25 @@ public static class Lws
     /// <summary>Media types used by LWS.</summary>
     public static class MediaType
     {
-        /// <summary><c>application/lws+json</c>.</summary>
+        /// <summary>
+        /// <c>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</c>, JSON-LD in the LWS profile: containers,
+        /// subscriptions, webhook deliveries, access requests and grants, index pages.
+        /// </summary>
+        public const string LwsJsonLd = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"";
+
+        /// <summary><c>application/cid</c>, a controlled identifier document (CID 1.0): the storage description.</summary>
+        public const string Cid = "application/cid";
+
+        /// <summary>
+        /// <c>application/lws+json</c>, the media type of <see cref="LwsJsonLd"/> in the drafts before 23 November 2026.
+        /// Deprecated: still read, and asked for after <see cref="LwsJsonLd"/>.
+        /// </summary>
         public const string LwsJson = "application/lws+json";
 
-        /// <summary><c>application/lws+cid</c> (storage descriptions).</summary>
+        /// <summary>
+        /// <c>application/lws+cid</c>, the storage description's media type in the drafts before 23 November 2026 (now
+        /// <see cref="Cid"/>). Deprecated: still read, and asked for after <see cref="Cid"/>.
+        /// </summary>
         public const string LwsCid = "application/lws+cid";
 
         /// <summary><c>application/linkset+json</c> (RFC 9264).</summary>

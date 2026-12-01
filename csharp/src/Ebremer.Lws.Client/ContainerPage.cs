@@ -96,12 +96,12 @@ public sealed class ContainerPage
 /// <summary>One member of a container listing (or of type search results).</summary>
 public sealed class ContainedResource
 {
-    private ContainedResource(Uri id, IReadOnlyList<string> types, string? format, long? size, string? modifiedRaw, JsonElement raw)
+    private ContainedResource(Uri id, IReadOnlyList<string> types, IReadOnlyList<Representation> representations, string? modifiedRaw,
+        JsonElement raw)
     {
         Id = id;
         Types = types;
-        Format = format;
-        Size = size;
+        Representations = representations;
         ModifiedRaw = modifiedRaw;
         Modified = LwsJson.ParseDateTime(modifiedRaw);
         Raw = raw;
@@ -113,11 +113,17 @@ public sealed class ContainedResource
     /// <summary>The raw type values, as received.</summary>
     public IReadOnlyList<string> Types { get; }
 
-    /// <summary>The media type (required for data resources).</summary>
-    public string? Format { get; }
+    /// <summary>
+    /// The representations the member describes (lws10-core since 23 November 2026: required for a data resource), in
+    /// order; one, of its own <c>format</c> and <c>size</c>, for a member of the earlier drafts; none for a container.
+    /// </summary>
+    public IReadOnlyList<Representation> Representations { get; }
 
-    /// <summary>The size in bytes.</summary>
-    public long? Size { get; }
+    /// <summary>The media type of the first representation, if any.</summary>
+    public string? Format => Representations.Count > 0 ? Representations[0].Format : null;
+
+    /// <summary>The size in bytes of the first representation, if known.</summary>
+    public long? Size => Representations.Count > 0 ? Representations[0].Size : null;
 
     /// <summary>The last modification time, when parseable (an unparseable date never fails the listing).</summary>
     public DateTimeOffset? Modified { get; }
@@ -149,10 +155,67 @@ public sealed class ContainedResource
         LwsJson.RequireObject(json, "Contained resource description");
         string idText = LwsJson.GetString(json, "id") ?? throw new ProtocolException("Contained resource description without id");
         Uri id = Uris.Resolve(baseUri, idText) ?? throw new ProtocolException($"Invalid contained resource id: {idText}");
-        return new ContainedResource(id, LwsJson.StringOrArray(LwsJson.Get(json, "type")), LwsJson.GetString(json, "format"),
-            LwsJson.GetLong(json, "size"), LwsJson.GetString(json, "modified"), json.Clone());
+        return new ContainedResource(id, LwsJson.StringOrArray(LwsJson.Get(json, "type")), Representation.ParseAll(json),
+            LwsJson.GetString(json, "modified"), json.Clone());
     }
 
     /// <inheritdoc/>
     public override string ToString() => Uris.ToText(Id);
+}
+
+/// <summary>One representation of a data resource, as a container listing describes it (lws10-core <c>representations</c>).</summary>
+public sealed class Representation
+{
+    private Representation(string format, long? size, JsonElement raw)
+    {
+        Format = format;
+        Size = size;
+        Raw = raw;
+    }
+
+    /// <summary>The media type.</summary>
+    public string Format { get; }
+
+    /// <summary>The size in bytes, when the listing gives it as a non-negative integer.</summary>
+    public long? Size { get; }
+
+    /// <summary>The JSON object (for a member of the earlier drafts, the member itself).</summary>
+    public JsonElement Raw { get; }
+
+    /// <summary>
+    /// The representations of a contained resource description: its <c>representations</c> (a single object counts as
+    /// a list of one; an entry that is not an object or has no string <c>format</c> is skipped), or else, for the drafts
+    /// before 23 November 2026, one of its own string <c>format</c> and its <c>size</c>; none otherwise. Never fails.
+    /// </summary>
+    /// <param name="item">The contained resource description.</param>
+    /// <returns>The representations, in order.</returns>
+    public static IReadOnlyList<Representation> ParseAll(JsonElement item)
+    {
+        if (LwsJson.Get(item, "representations") is { } value)
+        {
+            var list = new List<Representation>();
+            IEnumerable<JsonElement> entries = value.ValueKind switch
+            {
+                JsonValueKind.Array => value.EnumerateArray(),
+                JsonValueKind.Object => [value],
+                _ => [],
+            };
+            foreach (JsonElement e in entries)
+            {
+                if (e.ValueKind == JsonValueKind.Object && Of(e) is { } r) list.Add(r);
+            }
+            return list.AsReadOnly();
+        }
+        return Of(item) is { } own ? [own] : [];
+    }
+
+    private static Representation? Of(JsonElement json)
+    {
+        if (LwsJson.GetString(json, "format") is not { } format) return null;
+        long? size = LwsJson.GetLong(json, "size");
+        return new Representation(format, size >= 0 ? size : null, json.Clone());
+    }
+
+    /// <inheritdoc/>
+    public override string ToString() => Size is { } size ? $"{Format} ({size} bytes)" : Format;
 }

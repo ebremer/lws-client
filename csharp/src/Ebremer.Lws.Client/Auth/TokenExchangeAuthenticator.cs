@@ -239,7 +239,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
     }
 
     // ============================================================================================
-    // Discovery (lws10-core "Authorization Server Discovery" and "Discovery Validation by a Client")
+    // Discovery (LWS OAuth Profile, lws10-oauth: "Authorization Server Discovery" and "Discovery Validation by a Client")
     // ============================================================================================
 
     /// <summary>Checks a <c>resource_metadata</c> challenge against the URL that drew it, and finds its issuer.</summary>
@@ -346,7 +346,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
             throw new AuthenticationException($"Cannot read the storage description {key}: HTTP {status}", null, null, status);
         }
         string? contentType = headers.GetFirst("content-type");
-        if (contentType is not null && !HeaderLists.IsJson(contentType) && HeaderLists.Essence(contentType) != Lws.MediaType.LwsCid)
+        if (contentType is not null && !HeaderLists.IsDescription(contentType))
         {
             throw new AuthenticationException($"The storage description {key} has the unexpected media type {contentType}", null, null, status);
         }

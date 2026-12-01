@@ -14,7 +14,16 @@ namespace Ebremer.Lws;
 
 public sealed partial class LwsClient
 {
-    internal const string AcceptDescription = Lws.MediaType.LwsCid + ", " + Lws.MediaType.LdJson + ";q=0.9, " + Lws.MediaType.Json + ";q=0.8";
+    /// <summary>The storage description's <c>Accept</c>: <c>application/cid</c> first, the drafts' earlier <c>application/lws+cid</c> after it.</summary>
+    internal const string AcceptDescription =
+        Lws.MediaType.Cid + ", " + Lws.MediaType.LwsCid + ";q=0.9, " + Lws.MediaType.LdJson + ";q=0.8, " + Lws.MediaType.Json + ";q=0.7";
+
+    /// <summary>
+    /// The LWS JSON-LD <c>Accept</c>, for every JSON-LD document in the LWS profile (containers, subscriptions, access
+    /// documents, index pages): the profile first, the drafts' earlier <c>application/lws+json</c> after it.
+    /// </summary>
+    internal const string AcceptLwsJsonLd = Lws.MediaType.LwsJsonLd + ", " + Lws.MediaType.LwsJson + ";q=0.9";
+
     private const string AcceptLinkset = Lws.MediaType.LinksetJson + ", " + Lws.MediaType.Json + ";q=0.5";
 
     // ============================================================================================
@@ -45,7 +54,10 @@ public sealed partial class LwsClient
         return await GetStorageDescriptionAsync(storage, options, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Retrieves and parses a storage description (<c>application/lws+cid</c>).</summary>
+    /// <summary>
+    /// Retrieves and parses a storage description (<c>application/cid</c>; <c>application/lws+cid</c> in the drafts before
+    /// 23 November 2026). It is read as JSON whatever its JSON media type.
+    /// </summary>
     /// <param name="storageUrl">The storage URL.</param>
     /// <param name="options">Request options.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
@@ -58,7 +70,7 @@ public sealed partial class LwsClient
             .ConfigureAwait(false);
         Check(r);
         string? ct = r.Headers.GetFirst("content-type");
-        if (ct is not null && !HeaderLists.IsJson(ct) && HeaderLists.Essence(ct) != Lws.MediaType.LwsCid)
+        if (ct is not null && !HeaderLists.IsDescription(ct))
         {
             throw new ProtocolException($"The storage description has the unexpected media type {ct}");
         }
@@ -128,7 +140,10 @@ public sealed partial class LwsClient
         return new ResourceStream(metadata, content, false, response);
     }
 
-    /// <summary>Reads one page of a container listing (<c>Accept: application/lws+json</c>); also takes opaque page URLs.</summary>
+    /// <summary>
+    /// Reads one page of a container listing (JSON-LD in the LWS profile, <c>application/lws+json</c> from servers of the
+    /// drafts before 23 November 2026); also takes opaque page URLs.
+    /// </summary>
     /// <param name="url">The container or page.</param>
     /// <param name="options">Request options.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
@@ -137,7 +152,7 @@ public sealed partial class LwsClient
     public async Task<ContainerPage> ReadContainerAsync(Uri url, RequestOptions? options = null, CancellationToken cancellationToken = default)
     {
         Uri u = Target(url, nameof(url));
-        RawResponse r = await SendAsync(HttpMethod.Get, u, null, new HeaderList().Set("Accept", Lws.MediaType.LwsJson), options, cancellationToken)
+        RawResponse r = await SendAsync(HttpMethod.Get, u, null, new HeaderList().Set("Accept", AcceptLwsJsonLd), options, cancellationToken)
             .ConfigureAwait(false);
         ContainerPage page = ToPage(r);
         if (!page.IsContainer)
@@ -417,7 +432,7 @@ public sealed partial class LwsClient
     {
         Uri u = Target(serviceUrl, nameof(serviceUrl));
         ArgumentNullException.ThrowIfNull(request);
-        RawResponse r = await SendAsync(HttpMethod.Post, u, new BytesBody(LwsJson.ToBytes(request.ToJson())), JsonHeaders(), options, cancellationToken)
+        RawResponse r = await SendAsync(HttpMethod.Post, u, new BytesBody(LwsJson.ToBytes(request.ToJson())), LwsJsonLdHeaders(), options, cancellationToken)
             .ConfigureAwait(false);
         Check(r);
         Uri? location = r.Headers.GetFirst("location") is { } l ? Uris.Resolve(r.Uri, l) : null;
@@ -462,7 +477,7 @@ public sealed partial class LwsClient
     /// <returns>The subscription.</returns>
     public async Task<Subscription> GetSubscriptionAsync(Uri url, RequestOptions? options = null, CancellationToken cancellationToken = default)
     {
-        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", Lws.MediaType.LwsJson), options,
+        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", AcceptLwsJsonLd), options,
             cancellationToken).ConfigureAwait(false);
         Check(r);
         return Subscription.Parse(LwsJson.Parse(r.Body, "Subscription"), r.Uri, r.Uri);
@@ -557,10 +572,10 @@ public sealed partial class LwsClient
     /// <returns>The page.</returns>
     public async Task<TypeIndexPage> ReadTypeIndexAsync(Uri url, RequestOptions? options = null, CancellationToken cancellationToken = default)
     {
-        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", Lws.MediaType.LwsJson), options,
+        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", AcceptLwsJsonLd), options,
             cancellationToken).ConfigureAwait(false);
         Check(r);
-        RequireLwsJson(r);
+        RequireLwsJsonLd(r);
         return TypeIndexPage.Parse(LwsJson.Parse(r.Body, "Type index"), Metadata(r));
     }
 
@@ -589,7 +604,7 @@ public sealed partial class LwsClient
     {
         Uri u = Target(serviceUrl, nameof(serviceUrl));
         ArgumentNullException.ThrowIfNull(query);
-        HeaderList headers = new HeaderList().Set("Content-Type", Lws.MediaType.LwsQueryJson).Set("Accept", Lws.MediaType.LwsJson);
+        HeaderList headers = new HeaderList().Set("Content-Type", Lws.MediaType.LwsQueryJson).Set("Accept", AcceptLwsJsonLd);
         RawResponse r = await SendAsync(Query, u, new BytesBody(query.ToBytes()), headers, options, cancellationToken).ConfigureAwait(false);
         return ToPage(r);
     }
@@ -611,7 +626,7 @@ public sealed partial class LwsClient
 
     private async Task<ContainerPage> ReadSearchPageAsync(Uri url, RequestOptions? options, CancellationToken cancellationToken)
     {
-        RawResponse r = await SendAsync(HttpMethod.Get, url, null, new HeaderList().Set("Accept", Lws.MediaType.LwsJson), options, cancellationToken)
+        RawResponse r = await SendAsync(HttpMethod.Get, url, null, new HeaderList().Set("Accept", AcceptLwsJsonLd), options, cancellationToken)
             .ConfigureAwait(false);
         return ToPage(r);
     }
@@ -683,7 +698,7 @@ public sealed partial class LwsClient
     private static ContainerPage ToPage(RawResponse r)
     {
         Check(r);
-        RequireLwsJson(r);
+        RequireLwsJsonLd(r);
         return ContainerPage.Parse(LwsJson.Parse(r.Body, "Container representation"), Metadata(r));
     }
 
@@ -760,21 +775,22 @@ public sealed partial class LwsClient
     private async Task<Uri> PostForLocationAsync(Uri serviceUrl, System.Text.Json.Nodes.JsonObject document, RequestOptions? options,
         CancellationToken cancellationToken)
     {
-        RawResponse r = await SendAsync(HttpMethod.Post, Target(serviceUrl, nameof(serviceUrl)), new BytesBody(LwsJson.ToBytes(document)), JsonHeaders(),
+        RawResponse r = await SendAsync(HttpMethod.Post, Target(serviceUrl, nameof(serviceUrl)), new BytesBody(LwsJson.ToBytes(document)), LwsJsonLdHeaders(),
             options, cancellationToken).ConfigureAwait(false);
         return ToCreateResult(r).Location;
     }
 
     private async Task<JsonElement> GetJsonAsync(Uri url, RequestOptions? options, CancellationToken cancellationToken)
     {
-        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", Lws.MediaType.LwsJson), options,
+        RawResponse r = await SendAsync(HttpMethod.Get, Target(url, nameof(url)), null, new HeaderList().Set("Accept", AcceptLwsJsonLd), options,
             cancellationToken).ConfigureAwait(false);
         Check(r);
         return LwsJson.Parse(r.Body, $"Response of {Uris.ToText(r.Uri)}");
     }
 
-    private static HeaderList JsonHeaders() =>
-        new HeaderList().Set("Content-Type", Lws.MediaType.LwsJson).Set("Accept", Lws.MediaType.LwsJson);
+    /// <summary>A request body in JSON-LD in the LWS profile (no fallback: a <c>415</c> is the caller's error).</summary>
+    private static HeaderList LwsJsonLdHeaders() =>
+        new HeaderList().Set("Content-Type", Lws.MediaType.LwsJsonLd).Set("Accept", AcceptLwsJsonLd);
 
     private static DeleteOptions? Delete(RequestOptions? options) =>
         options is null ? null : options as DeleteOptions ?? new DeleteOptions { Headers = options.Headers, Timeout = options.Timeout };

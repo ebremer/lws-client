@@ -78,6 +78,15 @@ internal static partial class Results
         var o = new JsonObject { ["id"] = Text(i.Id), ["types"] = Strings(i.Types) };
         Put(o, "format", i.Format);
         Put(o, "size", i.Size);
+        if (i.Representations.Count > 0)
+        {
+            o["representations"] = new JsonArray([.. i.Representations.Select(r =>
+            {
+                var ro = new JsonObject { ["format"] = r.Format };
+                Put(ro, "size", r.Size);
+                return (JsonNode)ro;
+            })]);
+        }
         Put(o, "modified", i.ModifiedRaw);
         return o;
     }

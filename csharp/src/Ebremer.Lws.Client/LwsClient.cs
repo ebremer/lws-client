@@ -369,13 +369,18 @@ public sealed partial class LwsClient : IDisposable
 
     private static ResourceMetadata Metadata(RawResponse response) => new(response.Uri, response.Status, response.Headers);
 
-    private static void RequireLwsJson(RawResponse response)
+    /// <summary>
+    /// Requires a response to be JSON-LD in the LWS profile, or <c>application/lws+json</c> or <c>application/json</c>
+    /// read as such (parameters ignored); a response without a content type passes.
+    /// </summary>
+    private static void RequireLwsJsonLd(RawResponse response)
     {
         string? essence = HeaderLists.Essence(response.Headers.GetFirst("content-type"));
         if (essence is null) return;
-        if (essence is not (Lws.MediaType.LwsJson or Lws.MediaType.LdJson or Lws.MediaType.Json))
+        if (!HeaderLists.IsLwsJsonLd(essence))
         {
-            throw new ProtocolException($"Unexpected media type {essence} for an LWS JSON representation at {Uris.ToText(response.Uri)}");
+            throw new ProtocolException(
+                $"Unexpected media type {essence} for JSON-LD in the LWS profile ({Lws.MediaType.LwsJsonLd}) at {Uris.ToText(response.Uri)}");
         }
     }
 

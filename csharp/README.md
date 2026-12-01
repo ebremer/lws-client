@@ -1,12 +1,12 @@
 # LWS Client for .NET (C#)
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as published by the LWS Working Group in the Working Draft of
-9 November 2026 (`w3c/lws-protocol` db64f56): discovery, resources and containers, linkset metadata,
-moving resources between containers, authorization server discovery through OAuth 2.0 Protected
-Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange with the OpenID Connect / SAML 2.0 /
-self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with
-RFC 9421 signature verification, access requests and grants, and the type index / type search
+and its companion specifications, as the LWS Working Group's drafts of 30 November 2026 stand
+(`w3c/lws-protocol` 81768d3: the core Working Draft of 23 November 2026 and the LWS OAuth Profile): discovery,
+resources and containers, linkset metadata, moving resources between containers, authorization server discovery
+through OAuth 2.0 Protected Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile
+with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
+notifications with RFC 9421 signature verification, access requests and grants, and the type index / type search
 services.
 
 * .NET 10 (`net10.0`); every operation is `async` and takes a `CancellationToken`, listings are `IAsyncEnumerable<T>`
@@ -14,6 +14,12 @@ services.
   [BouncyCastle.Cryptography](https://www.nuget.org/packages/BouncyCastle.Cryptography), for Ed25519 (.NET has none)
 * NuGet package `Ebremer.Lws.Client`, root namespace `Ebremer.Lws`
 * MIT licensed (see [`../LICENSE`](../LICENSE))
+
+Containers, subscriptions, access requests and grants and the index services' pages are JSON-LD in the LWS profile,
+`application/ld+json; profile="https://www.w3.org/ns/lws/v1"` (`Lws.MediaType.LwsJsonLd`), and storage descriptions
+`application/cid` (`Lws.MediaType.Cid`). The client sends request bodies in the profile and asks for it first; it still
+reads what a server of the drafts before 23 November 2026 sends: `application/lws+json` (`LwsJson`), an
+`application/lws+cid` (`LwsCid`) storage description, and a container member with a `format` and `size` of its own.
 
 ## Install
 
@@ -68,7 +74,7 @@ Runnable versions live in [`examples/`](examples): `Quickstart`, `SelfSignedAuth
 |---|---|
 | Client | `new LwsClient(LwsClientOptions { HttpClient \| HttpMessageHandler, Authenticator, UserAgent, DefaultHeaders, Timeout, MaxRedirects })`, `IDisposable`, `WithAuthenticator`; every operation takes `…Options` (`Headers`, `Timeout`) and a `CancellationToken` |
 | Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `GetService(type)`, `FindVerificationMethod(id)`, …) |
-| Read | `HeadAsync`, `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) |
+| Read | `HeadAsync`, `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) of `ContainedResource` (`Representations`, each a `Representation` with `Format` and `Size`; `Format` and `Size` are the first one's) |
 | Write | `CreateAsync` (bytes or `Stream`), `CreateTextAsync`, `CreateJsonAsync`, `CreateContainerAsync` (`CreateOptions`: `Slug`, `Types`, `Links`), `UpdateAsync` (`UpdateOptions`: `IfMatch`, `IfNoneMatch`, `Links`, `SetLinkset`), `PatchAsync` (`JsonPatch` or any advertised format), `DeleteAsync` (`Recursive`) |
 | Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks`, `GetTargets`, `Add`, `Remove`); `JsonPointer` |
 | Move | `MoveAsync(resource, destination)` (`MoveOptions`: `IfMatch`) → `MoveResult` (`Location`, `Linkset`, `IdentifierPreserved`, `ETag`, `Document`); `StorageDescription.MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources`, `MovesContainers`) |
@@ -119,8 +125,8 @@ var bot = new TokenExchangeAuthenticator(
 ```
 
 The flow: a storage answers `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to its storage.
-Before it asks for a token the authenticator checks what the `401` told it against the URL that drew it (lws10-core
-"Discovery Validation by a Client"): the protected resource metadata (RFC 9728) is on the requested origin and names
+Before it asks for a token the authenticator checks what the `401` told it against the URL that drew it (LWS OAuth
+Profile, "Discovery Validation by a Client"): the protected resource metadata (RFC 9728) is on the requested origin and names
 exactly the requested URL, and the storage's root, from its storage description, is on that origin too. The issuer is
 the first of the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted, or `AllowInsecureHttp`
 for tests) and passes the filter, and its metadata `issuer` must match. The token is requested for the storage
@@ -175,7 +181,7 @@ Verify against the inbox URL as registered, not the URL a reverse proxy forwarde
 
 ```sh
 dotnet build csharp                    # library, tests and examples (warnings are errors)
-dotnet test csharp                     # 193 tests; the interop scenario is skipped
+dotnet test csharp                     # 197 tests; the interop scenario is skipped
 LWS_TEST_SERVER=http://localhost:8787 dotnet test csharp   # also runs ../conformance/scenario.md against the mock server
 dotnet pack csharp/src/Ebremer.Lws.Client -c Release      # the NuGet package
 ```

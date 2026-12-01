@@ -107,7 +107,8 @@ public sealed class ProtectedResourceMetadata
     /// <returns>The metadata.</returns>
     /// <exception cref="ProtocolException">
     /// The document is not an object, its <c>resource</c> is not a string (RFC 9728 makes it REQUIRED), or its
-    /// <c>authorization_servers</c> is not a non-empty array of strings (lws10-core makes it REQUIRED).
+    /// <c>authorization_servers</c> is not a non-empty array of strings (the LWS OAuth Profile, <c>lws10-oauth</c>, makes
+    /// it REQUIRED).
     /// </exception>
     public static ProtectedResourceMetadata Parse(JsonElement json)
     {
