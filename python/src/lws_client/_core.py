@@ -29,6 +29,7 @@ from .headers import Link, encode_slug
 from .json_patch import JsonPatch
 from .linkset import Linkset, LinksetDocument, MoveResult, move_patch
 from .models import (
+    LWS_JSONLD_ACCEPT,
     STORAGE_ACCEPT,
     ContainerPage,
     CreateResult,
@@ -250,7 +251,7 @@ class Core:
         )
 
     def read_container(self, url: str, headers: HeaderInput = None) -> Flow[ContainerPage]:
-        req = self.request("GET", url, headers=headers, accept=MediaType.LWS_JSON)
+        req = self.request("GET", url, headers=headers, accept=LWS_JSONLD_ACCEPT)
         response = yield from self.call(req)
         return ContainerPage.parse(ResourceMetadata.from_response(response), response.content)
 
@@ -467,14 +468,13 @@ class Core:
             "POST",
             url,
             content=json_dumps(document),
-            content_type=MediaType.LWS_JSON,
-            accept=f"{MediaType.LWS_JSON}, {MediaType.JSON};q=0.9",
+            content_type=MediaType.LWS_JSONLD,
+            accept=LWS_JSONLD_ACCEPT,
         )
         return (yield from self.call(req))
 
     def get_json(self, url: str) -> Flow[tuple[Any, httpx.Response]]:
-        req = self.request("GET", url, accept=f"{MediaType.LWS_JSON}, {MediaType.LD_JSON};q=0.9, "
-                                               f"{MediaType.JSON};q=0.8")
+        req = self.request("GET", url, accept=LWS_JSONLD_ACCEPT)
         response = yield from self.call(req)
         return parse_json_body(response.content, f"response from {url}"), response
 
@@ -528,7 +528,7 @@ class Core:
     # -- type index / search -------------------------------------------------------------
 
     def read_type_index(self, url: str) -> Flow[TypeIndexPage]:
-        req = self.request("GET", url, accept=MediaType.LWS_JSON)
+        req = self.request("GET", url, accept=LWS_JSONLD_ACCEPT)
         response = yield from self.call(req)
         return TypeIndexPage.parse(ResourceMetadata.from_response(response), response.content)
 
@@ -539,13 +539,13 @@ class Core:
             endpoint(service),
             content=json.dumps(body).encode("utf-8"),
             content_type=MediaType.LWS_QUERY_JSON,
-            accept=MediaType.LWS_JSON,
+            accept=LWS_JSONLD_ACCEPT,
         )
         response = yield from self.call(req)
         return SearchPage.parse(ResourceMetadata.from_response(response), response.content)
 
     def search_page(self, url: str) -> Flow[SearchPage]:
-        req = self.request("GET", url, accept=MediaType.LWS_JSON)
+        req = self.request("GET", url, accept=LWS_JSONLD_ACCEPT)
         response = yield from self.call(req)
         return SearchPage.parse(ResourceMetadata.from_response(response), response.content)
 

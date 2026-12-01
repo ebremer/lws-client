@@ -124,6 +124,7 @@ def test_container_page_fixture() -> None:
         assert item.is_data_resource is e["isDataResource"]
         assert item.format == e["format"]
         assert item.size == e["size"]
+        assert [{"format": r.format, "size": r.size} for r in item.representations] == e["representations"]
         assert list(item.types) == e["types"]
         if "modified" in e and e["modified"] is not None:
             assert item.modified is not None

@@ -379,7 +379,7 @@ def test_discover_falls_back_to_get_and_missing_location() -> None:
         if request.method == "HEAD":
             return httpx.Response(405)
         if request.url.path == "/":
-            return httpx.Response(200, headers={"Content-Type": "application/lws+cid"}, content=json.dumps({
+            return httpx.Response(200, headers={"Content-Type": "application/cid"}, content=json.dumps({
                 "id": "https://s.example/", "type": ["Storage"],
                 "service": [{"type": "StorageRoot", "serviceEndpoint": "/r/"}]}).encode())
         if request.method == "POST":

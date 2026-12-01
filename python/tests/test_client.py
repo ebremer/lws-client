@@ -35,6 +35,8 @@ from lws_client import (
 )
 
 PERSON = "https://schema.org/Person"
+LWS_JSONLD = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"'
+LWS_JSONLD_ACCEPT = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9'
 
 
 def sync_client(fake: FakeLws, key: SigningKey | None = None) -> LwsClient:
@@ -119,6 +121,9 @@ def test_full_scenario_sync(fake: FakeLws, client: LwsClient) -> None:
     assert len(pages) == 3
     ids = [i.id for i in client.list_container(c.location)]
     assert len(ids) == 6 and h.location in ids and p.location in ids
+    hello = next(i for i in client.list_container(c.location) if i.id == h.location)
+    assert (hello.format, hello.size) == ("text/plain", len("Hello again"))
+    assert [(r.format, r.size) for r in hello.representations] == [("text/plain", len("Hello again"))]
 
     assert PERSON in list(client.list_types(sd.type_index_service() or ""))
     hits = [i.id for i in client.search_all(sd.type_search_service() or "", TypeQuery.of_types(PERSON))]
@@ -138,6 +143,9 @@ def test_full_scenario_sync(fake: FakeLws, client: LwsClient) -> None:
     assert client.get_subscription(sub.subscription).subscription == sub.subscription
     client.unsubscribe(sub)
     assert list(client.list_subscriptions(service)) == []
+    posted = next(r for r in fake.requests if r.method == "POST" and str(r.url) == fake.notifications)
+    assert posted.headers["content-type"] == LWS_JSONLD
+    assert posted.headers["accept"] == LWS_JSONLD_ACCEPT
 
     agent = client.authenticator.credentials.agent  # type: ignore[union-attr]
     policy = AccessPolicy(actions=["read"], assignee=agent,
@@ -152,6 +160,16 @@ def test_full_scenario_sync(fake: FakeLws, client: LwsClient) -> None:
     assert client.get_access_grant(grant_url).storage == sd.id
     client.revoke_access_grant(grant_url)
     client.cancel_access_request(req_url)
+    for r in fake.requests:
+        if r.method == "POST" and str(r.url) in (fake.access_requests, fake.access_grants):
+            assert r.headers["content-type"] == LWS_JSONLD
+        if r.method == "QUERY" or (r.method == "GET" and (
+                str(r.url).startswith((fake.type_index, fake.type_search)) or str(r.url) in (
+                    c.location, req_url, grant_url, sub.subscription, fake.notifications))):
+            assert r.headers["accept"] == LWS_JSONLD_ACCEPT, r.url
+        if r.method == "GET" and str(r.url) == fake.storage_id:
+            assert r.headers["accept"] == ("application/cid, application/lws+cid;q=0.9, "
+                                           "application/ld+json;q=0.8, application/json;q=0.7")
     with pytest.raises(NotFoundError):
         client.get_access_request(req_url)
 
@@ -281,6 +299,23 @@ def test_subscribe_rejects_unsupported_type(fake: FakeLws, client: LwsClient) ->
                       raw={"subscriptionType": ["WebSocketSubscription"]})
     with pytest.raises(UnsupportedError):
         client.subscribe(service, [fake.root], "https://receiver.example/inbox")
+
+
+def test_storage_description_of_the_earlier_drafts_is_read(fake: FakeLws, client: LwsClient) -> None:
+    fake.description_type = "application/lws+cid"
+    assert client.get_storage_description(fake.storage_id).storage_root() == fake.root
+
+
+def test_container_of_the_earlier_drafts_is_read() -> None:
+    def server(request: httpx.Request) -> httpx.Response:
+        body = {"id": "/c/", "type": "Container",
+                "items": [{"id": "a.txt", "type": "DataResource", "format": "text/plain", "size": 3}]}
+        return httpx.Response(200, headers={"Content-Type": "application/lws+json"}, json=body)
+
+    with LwsClient(http_client=httpx.Client(transport=httpx.MockTransport(server))) as c:
+        item = c.read_container("https://storage.example/c/").items[0]
+    assert (item.format, item.size) == ("text/plain", 3)
+    assert [(r.format, r.size) for r in item.representations] == [("text/plain", 3)]
 
 
 def test_read_container_on_data_resource_is_protocol_error(fake: FakeLws, client: LwsClient) -> None:

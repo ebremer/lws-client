@@ -336,7 +336,9 @@ def metadata_result(m: ResourceMetadata) -> Json:
 
 
 def item_result(i: ContainedResource) -> Json:
-    return members(id=i.id, types=list(i.types), format=i.format, size=i.size, modified=i.modified_raw)
+    representations = [members(format=r.format, size=r.size) for r in i.representations]
+    return members(id=i.id, types=list(i.types), format=i.format, size=i.size, modified=i.modified_raw,
+                   representations=representations or None)
 
 
 def update_result(u: UpdateResult) -> Json:

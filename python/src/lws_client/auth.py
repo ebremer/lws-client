@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Authentication and authorization (lws10-core §Authorization, authentication suites).
+"""Authentication and authorization (the LWS OAuth Profile, authentication suites).
 
 * :class:`Authenticator` — pluggable hook: ``authorize`` before a request and
   ``handle_challenge`` on ``401``.
@@ -97,8 +97,8 @@ def _directory(path: str) -> str:
 
 def same_origin(a: str, b: str) -> bool:
     """True if ``a`` and ``b`` have the same scheme and authority: scheme and host compared
-    case-insensitively, a missing port taken as the scheme's default (lws10-core "Discovery
-    Validation by a Client")."""
+    case-insensitively, a missing port taken as the scheme's default (LWS OAuth Profile,
+    "Discovery Validation by a Client")."""
     origin = url_origin(a)
     return origin is not None and origin == url_origin(b)
 
@@ -192,8 +192,8 @@ class ProtectedResourceMetadata:
     @classmethod
     def from_json(cls, data: Any) -> ProtectedResourceMetadata:
         """Parse a metadata document; raises :class:`AuthenticationError` unless ``resource`` is
-        a string and ``authorization_servers`` a non-empty array of strings (lws10-core makes it
-        REQUIRED)."""
+        a string and ``authorization_servers`` a non-empty array of strings (the LWS OAuth
+        Profile makes it REQUIRED)."""
         if not isinstance(data, Mapping):
             raise AuthenticationError("protected resource metadata is not a JSON object")
         resource = data.get("resource")
@@ -440,10 +440,10 @@ class TokenExchangeAuthenticator(Authenticator):
     """The LWS OAuth 2.0 token-exchange flow (design contract §6.2).
 
     On a ``401`` it follows the challenge's ``resource_metadata`` (RFC 9728), and makes the
-    discovery checks of lws10-core before it asks for a token: the metadata is on the requested
-    origin and describes the requested URL, and the storage the ``401`` links to has its root on
-    the requested origin. A challenge that fails a check gets no token, and does not cost the
-    client the token it has. A ``401`` with the ``as_uri`` and ``realm`` of the drafts before
+    discovery checks of the LWS OAuth Profile before it asks for a token: the metadata is on the
+    requested origin and describes the requested URL, and the storage the ``401`` links to has its
+    root on the requested origin. A challenge that fails a check gets no token, and does not cost
+    the client the token it has. A ``401`` with the ``as_uri`` and ``realm`` of the drafts before
     19 October 2026, and no ``resource_metadata``, is still followed after the realm check.
 
     :param credentials: supplies the subject token (authentication credential).
@@ -547,7 +547,7 @@ class TokenExchangeAuthenticator(Authenticator):
         self, url: str, challenge: AuthChallenge, response: httpx.Response
     ) -> Flow[tuple[str, str, tuple[str, ...]]]:
         """The issuer, the storage and the token's scopes for a ``401`` with
-        ``resource_metadata``, after the discovery checks of lws10-core."""
+        ``resource_metadata``, after the discovery checks of the LWS OAuth Profile."""
         prm_url = resolve(url, str(challenge.resource_metadata))
         if not same_origin(prm_url, url):
             raise AuthenticationError(

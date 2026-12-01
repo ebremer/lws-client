@@ -29,6 +29,7 @@ from .headers import Link, parse_link_header
 __all__ = [
     "ResourceMetadata",
     "Resource",
+    "Representation",
     "ContainedResource",
     "ContainerPage",
     "SearchPage",
@@ -43,10 +44,20 @@ __all__ = [
     "parse_json_body",
 ]
 
-_CONTAINER_MEDIA_TYPES = {MediaType.LWS_JSON, MediaType.LD_JSON, MediaType.JSON}
+#: Content types read as JSON-LD in the LWS profile (``application/lws+json`` and
+#: ``application/json`` from servers of earlier drafts).
+_CONTAINER_MEDIA_TYPES = {MediaType.LD_JSON, "application/lws+json", MediaType.JSON}
 
-#: ``Accept`` of a storage description request.
-STORAGE_ACCEPT = f"{MediaType.LWS_CID}, {MediaType.LD_JSON};q=0.9, {MediaType.JSON};q=0.8"
+#: ``Accept`` of a storage description request: ``application/cid``, then
+#: ``application/lws+cid`` of the drafts before 23 November 2026.
+STORAGE_ACCEPT = (
+    f"{MediaType.CID}, application/lws+cid;q=0.9, {MediaType.LD_JSON};q=0.8, {MediaType.JSON};q=0.7"
+)
+
+#: ``Accept`` of a read of a JSON-LD document in the LWS profile (container and index pages,
+#: subscriptions, access requests and grants): the profile, then ``application/lws+json`` of the
+#: earlier drafts.
+LWS_JSONLD_ACCEPT = f"{MediaType.LWS_JSONLD}, application/lws+json;q=0.9"
 
 
 def parse_json_body(body: bytes, what: str) -> Any:
@@ -69,6 +80,11 @@ def _int_or_none(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
+
+
+def _size_or_none(value: Any) -> int | None:
+    size = _int_or_none(value)
+    return size if size is not None and size >= 0 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,8 +210,38 @@ class Resource(ResourceMetadata):
 
 
 @dataclass(frozen=True, slots=True)
+class Representation:
+    """A representation of a data resource, as a container listing describes it (lws10-core,
+    #277): its media type and, when given as a non-negative integer, its size in bytes."""
+
+    format: str
+    size: int | None = None
+    #: The representation object (the item itself for a member of the earlier drafts).
+    raw: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def list_from_json(cls, data: Mapping[str, Any]) -> tuple[Representation, ...]:
+        """The representations of a listed item, in order: its ``representations`` (a single
+        object counts as a list of one; an entry that is not an object or has no string
+        ``format`` is skipped), else one of the item's own ``format`` (the drafts before
+        23 November 2026), else none."""
+        reps = data.get("representations")
+        if reps is None:
+            fmt = data.get("format")
+            if not isinstance(fmt, str):
+                return ()
+            return (cls(fmt, _size_or_none(data.get("size")), dict(data)),)
+        return tuple(
+            cls(r["format"], _size_or_none(r.get("size")), dict(r))
+            for r in (reps if isinstance(reps, list) else [reps])
+            if isinstance(r, dict) and isinstance(r.get("format"), str)
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ContainedResource:
-    """One entry of a container listing (or of a search result page)."""
+    """One entry of a container listing (or of a search result page). ``format`` and ``size``
+    are the first representation's."""
 
     id: str
     types: tuple[str, ...] = ()
@@ -204,6 +250,8 @@ class ContainedResource:
     modified: datetime | None = None
     modified_raw: str | None = None
     raw: Mapping[str, Any] = field(default_factory=dict)
+    #: The representations the listing describes, in order (none for a container).
+    representations: tuple[Representation, ...] = ()
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any], base: str) -> ContainedResource:
@@ -211,15 +259,17 @@ class ContainedResource:
         if not isinstance(raw_id, str):
             raise ProtocolError("contained resource description without an 'id'")
         modified_raw = data.get("modified")
-        fmt = data.get("format")
+        representations = Representation.list_from_json(data)
+        first = representations[0] if representations else None
         return cls(
             id=resolve(base, raw_id),
             types=string_list(data.get("type", data.get("@type"))),
-            format=fmt if isinstance(fmt, str) else None,
-            size=_int_or_none(data.get("size")),
+            format=first.format if first else None,
+            size=first.size if first else None,
             modified=parse_datetime(modified_raw),
             modified_raw=modified_raw if isinstance(modified_raw, str) else None,
             raw=dict(data),
+            representations=representations,
         )
 
     def has_type(self, type_: str) -> bool:
@@ -253,7 +303,10 @@ def _items(body: Mapping[str, Any], base: str) -> tuple[ContainedResource, ...]:
 def _check_json_listing(metadata: ResourceMetadata, body: bytes, what: str) -> dict[str, Any]:
     essence = metadata.media_type
     if essence not in _CONTAINER_MEDIA_TYPES:
-        raise ProtocolError(f"unexpected media type {metadata.content_type!r} for {what}")
+        raise ProtocolError(
+            f"unexpected media type {metadata.content_type!r} for {what}, "
+            "where JSON-LD in the LWS profile was expected"
+        )
     data = parse_json_body(body, what)
     if not isinstance(data, dict):
         raise ProtocolError(f"{what} must be a JSON object")
@@ -262,7 +315,7 @@ def _check_json_listing(metadata: ResourceMetadata, body: bytes, what: str) -> d
 
 @dataclass(frozen=True, slots=True)
 class ContainerPage:
-    """One page of a container listing (``application/lws+json``)."""
+    """One page of a container listing (JSON-LD in the LWS profile)."""
 
     id: str
     types: tuple[str, ...]
@@ -519,7 +572,7 @@ def _is_bare_fragment(value: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class StorageDescription:
-    """A storage description resource (``application/lws+cid``), a Controlled Identifier
+    """A storage description resource (``application/cid``), a Controlled Identifier
     document describing the storage, its services and capabilities."""
 
     id: str

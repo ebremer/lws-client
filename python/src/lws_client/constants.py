@@ -42,8 +42,8 @@ USER_AGENT = f"lws-client-python/{VERSION}"
 # Namespaces / JSON-LD contexts
 LWS_NS = "https://www.w3.org/ns/lws#"
 LWS_CONTEXT = "https://www.w3.org/ns/lws/v1"
-#: The "LWS profile": the ``profile`` parameter of an RDF media type whose representation is RDF
-#: isomorphic to the ``application/lws+json`` one.
+#: The "LWS profile": the ``profile`` parameter of JSON-LD (:attr:`MediaType.LWS_JSONLD`) and of
+#: other RDF media types in which LWS documents are represented.
 LWS_PROFILE = "https://www.w3.org/ns/lws/v1"
 CID_CONTEXT = "https://www.w3.org/ns/cid/v1"
 ACTIVITYSTREAMS_CONTEXT = "https://www.w3.org/ns/activitystreams"
@@ -75,7 +75,16 @@ class Types:
 class MediaType:
     """Media types used by the protocol."""
 
+    #: JSON-LD in the LWS profile: containers, subscriptions, access requests and grants, index
+    #: pages, request bodies.
+    LWS_JSONLD = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"'
+    #: A controlled identifier document (CID 1.0): the storage description.
+    CID = "application/cid"
+    #: Deprecated: the container media type of the drafts before 23 November 2026, still read
+    #: (use :attr:`LWS_JSONLD`).
     LWS_JSON = "application/lws+json"
+    #: Deprecated: the storage description media type of the drafts before 23 November 2026,
+    #: still read (use :attr:`CID`).
     LWS_CID = "application/lws+cid"
     LINKSET_JSON = "application/linkset+json"
     JSON_PATCH = "application/json-patch+json"

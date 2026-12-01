@@ -143,7 +143,8 @@ class LwsClient:
         return self._driver.run(self._core.discover_storage(resource_url))
 
     def get_storage_description(self, storage_url: str) -> StorageDescription:
-        """Read a storage description (``application/lws+cid``)."""
+        """Read a storage description (``application/cid``; ``application/lws+cid`` before
+        23 November 2026)."""
         return self._driver.run(self._core.get_storage_description(storage_url))
 
     def authenticate(self, url: str) -> None:
@@ -212,7 +213,7 @@ class LwsClient:
             response.close()
 
     def read_container(self, url: str, *, headers: HeaderInput = None) -> ContainerPage:
-        """Read one page of a container listing (``application/lws+json``)."""
+        """Read one page of a container listing (JSON-LD in the LWS profile)."""
         return self._driver.run(self._core.read_container(url, headers))
 
     def container_pages(self, url: str) -> Iterator[ContainerPage]:

@@ -2,16 +2,24 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-11-09** (the Working Draft of 9 November 2026,
-`w3c/lws-protocol` db64f56):
+Group specifications as of **2026-11-30** (the drafts of 30 November 2026, `w3c/lws-protocol`
+81768d3, with the core Working Draft of 23 November 2026):
 
 - LWS Protocol 1.0 core — discovery, containers, CRUD, linksets (metadata), moving resources, pagination
 - Authentication suites — OpenID Connect, SAML 2.0, self-signed controlled identifiers (incl. `did:key`)
-- OAuth 2.0 authorization — discovery through protected resource metadata (RFC 9728), token exchange
-  (RFC 8693, `/.well-known/lws-configuration`)
+- OAuth 2.0 authorization (the LWS OAuth Profile) — discovery through protected resource metadata
+  (RFC 9728), token exchange (RFC 8693, `/.well-known/lws-configuration`)
 - Webhook notifications — subscriptions plus RFC 9421 / RFC 9530 delivery verification
 - Access requests and grants (ODRL-based access profile)
 - Type Index and Type Search services (HTTP `QUERY`)
+
+Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
+(`MediaType.LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`), and a storage
+description is `application/cid` (`MediaType.CID`). The client sends request bodies in the profile and
+asks for it first; it still reads `application/lws+json` and `application/lws+cid` from servers of the
+drafts before 23 November 2026. A listed item's `representations` (`Representation`: `format`, `size`)
+come from its `representations` member, or from its own `format` and `size` in the earlier drafts;
+`item.format` and `item.size` are the first representation's.
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python) sharing one API design. MIT licensed.
@@ -80,7 +88,7 @@ LWS storages answer unauthenticated requests with `401`,
 
 1. it reads the protected resource metadata (RFC 9728) the challenge names, which lists the
    authorization servers;
-2. before it asks for a token it makes the three checks of lws10-core: the metadata URL is on the
+2. before it asks for a token it makes the three checks of the LWS OAuth Profile: the metadata URL is on the
    origin of the URL requested, the metadata's `resource` is that URL, and the storage the `401`
    links to has its root on that origin (it reads the storage description, and keeps it until
    `clear()`). This stops a server from having you get a token for another storage and replaying it;

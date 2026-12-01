@@ -19,6 +19,8 @@ LWS = "https://www.w3.org/ns/lws#"
 CONTAINER = LWS + "Container"
 DATA = LWS + "DataResource"
 PRM = "/.well-known/oauth-protected-resource"
+#: JSON-LD in the LWS profile, the media type of containers, subscriptions and index pages.
+LWS_JSONLD = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"'
 
 
 @dataclass
@@ -91,6 +93,9 @@ class FakeLws:
         self.auth = auth
         self.legacy_challenge = legacy_challenge
         self.page_size = page_size
+        #: The storage description's media type (``application/lws+cid`` for a server of the drafts
+        #: before 23 November 2026).
+        self.description_type = "application/cid"
         self.resources: dict[str, Res] = {}
         self.requests: list[httpx.Request] = []
         self.tokens: set[str] = set()
@@ -132,7 +137,7 @@ class FakeLws:
         }
 
     def _json(self, status: int, body: Any, headers: list[tuple[str, str]] | None = None,
-              content_type: str = "application/lws+json") -> httpx.Response:
+              content_type: str = LWS_JSONLD) -> httpx.Response:
         return httpx.Response(
             status, headers=[("Content-Type", content_type), *(headers or [])],
             content=json.dumps(body).encode(),
@@ -185,7 +190,7 @@ class FakeLws:
         if url.startswith(self.as_base):
             return self._authorization_server(request, parts.path)
         if path_url == self.storage_id and method in ("GET", "HEAD"):
-            return self._json(200, self.description(), [("ETag", '"sd"')], "application/lws+cid")
+            return self._json(200, self.description(), [("ETag", '"sd"')], self.description_type)
         if parts.path.startswith(PRM) and method == "GET":
             # RFC 9728: the metadata of the resource at the path (and query) after PRM
             return self._json(200, {"resource": self.base + url[len(self.base + PRM):],
@@ -279,7 +284,7 @@ class FakeLws:
                 {
                     "id": urlsplit(i.url).path,
                     "type": ["Container" if i.kind == "container" else "DataResource", *i.types],
-                    **({"format": i.content_type, "size": len(i.content),
+                    **({"representations": [{"format": i.content_type, "size": len(i.content)}],
                         "modified": "2026-10-05T12:00:00Z"} if i.kind == "data" else {}),
                 }
                 for i in chunk
@@ -302,9 +307,11 @@ class FakeLws:
             return httpx.Response(304, headers=headers)
         if res.kind == "container":
             body, links = self._container_body(res, page)
-            accept = request.headers.get("accept", "application/lws+json")
-            ctype = next((t for t in ("application/lws+json", "application/ld+json", "application/json")
-                          if t in accept), "application/lws+json")
+            accept = request.headers.get("accept", "")
+            ctype = next((t for t in ("application/ld+json", "application/lws+json", "application/json")
+                          if t in accept), "application/ld+json")
+            if ctype == "application/ld+json":
+                ctype = LWS_JSONLD
             content = json.dumps(body).encode()
             return httpx.Response(200, headers=[("Content-Type", ctype), ("Vary", "Accept"),
                                                *headers, *links],
@@ -360,7 +367,7 @@ class FakeLws:
             if "expires" in doc:
                 stored["expires"] = doc["expires"]
             res.content = json.dumps(stored).encode()
-            res.content_type = "application/lws+json"
+            res.content_type = LWS_JSONLD
             return self._json(200, {k: v for k, v in stored.items() if k not in ("topic", "inbox")},
                               [("Location", url)])
         return httpx.Response(201, headers=headers)
