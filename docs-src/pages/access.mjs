@@ -10,7 +10,10 @@ export default {
 <h1>Access requests &amp; grants</h1>
 <p class="lead">An agent asks for access by posting an <code>AccessRequest</code> to the storage's
 <code>AccessRequestService</code>. A storage controller records a decision as an <code>AccessGrant</code>, and the server
-then adjusts its access policies. Grants are records of what was allowed, not tokens you present.</p>
+then adjusts its access policies. Grants are records of what was allowed, not tokens you present. The
+<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a> defines the services and
+documents, and the <a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a> the
+policies in them; both were part of the core protocol until the drafts of 3 December 2026.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="model">The access profile</h2>

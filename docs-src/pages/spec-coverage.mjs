@@ -10,15 +10,20 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>30 November 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/81768d3">w3c/lws-protocol@81768d3</a>,
-the core Working Draft of 23 November 2026, the authentication suites' Working Drafts of 16 November 2026 and the
-editor's drafts of the LWS OAuth Profile, the webhook suite and the index services. Since the 9 November baseline,
-JSON-LD in the LWS profile, <code>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</code>, replaces <code>application/lws+json</code>
-(containers, subscriptions, notifications, access requests and grants, index pages); a storage description is
-<code>application/cid</code>, no longer <code>application/lws+cid</code>; a data resource in a listing describes its
-<code>representations</code>, each with a <code>format</code> and a <code>size</code>; and core's authentication and
-authorization sections moved, unchanged, into the LWS OAuth Profile. The clients send and ask for the new media types
-and still read the old ones. Since the 19 October baseline, a create in a container that does not exist is the
+<strong>3 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/c301ba4">w3c/lws-protocol@c301ba4</a>,
+the Working Drafts of 3 December 2026 of the core and of the OpenID Connect suite, the SAML 2.0 and controlled
+identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile, the LWS Access
+Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the 30 November
+baseline, access requests and grants left the core, unchanged, for the LWS Access Requests and Grants and the LWS ODRL
+Access Profile; an OpenID Connect ID token's <code>aud</code> must include the client; and an authorization server's
+<code>subject_identifier_types_supported</code> lists scheme names and must include <code>"https"</code>. None of the
+three changes what a client sends or reads. The 30 November baseline brought JSON-LD in the LWS profile,
+<code>application/ld+json; profile="https://www.w3.org/ns/lws/v1"</code>, in place of <code>application/lws+json</code>
+(containers, subscriptions, notifications, access requests and grants, index pages); <code>application/cid</code> for
+a storage description, in place of <code>application/lws+cid</code>; a data resource in a listing that describes its
+<code>representations</code>, each with a <code>format</code> and a <code>size</code>; and the LWS OAuth Profile, into
+which core's authentication and authorization sections moved, unchanged. The clients send and ask for the new media
+types and still read the old ones. Since the 19 October baseline, a create in a container that does not exist is the
 <em>target not found</em> outcome (<code>404</code>); since 5 October, a <code>401</code> leads to the authorization server
 through protected resource metadata (RFC 9728), and resources move between containers.</p>
 <div id="toc" class="toc"></div>
@@ -27,10 +32,12 @@ through protected resource metadata (RFC 9728), and resources move between conta
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-11-23", "Full client side"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-12-03", "Full client side"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (core's authentication and authorization, moved)", "<code>TokenExchangeAuthenticator</code>: the discovery checks and the token exchange"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a>', "Editor's Draft (core's access requests and grants, moved)", "Request, list, read, cancel; grant, list, read, revoke"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a>', "Editor's Draft (core's access profile, moved)", "<code>AccessPolicy</code> and <code>Constraint</code>, with factories for every constraint"],
     ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (adds <code>Representation</code>, <code>representations</code>)", "Constants for all terms"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-11-16", "<code>OpenIdCredentials</code>"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-12-03", "<code>OpenIdCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-16", "<code>SamlCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-11-16", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-did-key/">Authentication Suite: did:key</a>', "Discontinued, subsumed by the CID suite", "did:key identities via <code>SelfSignedCredentials.didKey</code>"],
@@ -58,7 +65,7 @@ ${table(
     ["OpenID Connect, SAML 2.0, self-signed (CID, did:key) credentials", "authn suites", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Webhook subscriptions", "core §Notifications, webhook suite", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["RFC 9421 webhook signature verification", "webhook suite §Authentication", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
-    ["Access requests and grants (ODRL access profile)", "core §Access Requests and Grants", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["Access requests and grants (ODRL access profile)", "access, ODRL access profile", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Type index, type search with <code>QUERY</code>", "index", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["RFC 9457 problem details in errors", "core §REST binding", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
   ],

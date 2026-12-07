@@ -441,7 +441,9 @@ val pair = restored.toKeyPair()</code></pre>
 <p>For people signing in through an OpenID provider, use any OIDC library for the login and hand the
 <strong>ID token</strong> to <code>OpenIdCredentials</code>. It is sent as
 <code>urn:ietf:params:oauth:token-type:id_token</code>. Pass a callback instead of a string to supply a fresh
-token each time one is needed. For verifiers to trust the provider, the user's agent URI must resolve to a
+token each time one is needed. The token goes as it is: since the Working Draft of 3 December 2026 the suite requires
+its <code>aud</code> to include the client identifier, the token's <code>azp</code>, which is up to the provider that
+issues it. For verifiers to trust the provider, the user's agent URI must resolve to a
 controlled identifier document listing it:</p>
 <pre data-lang="json"><code class="language-json">{
   &quot;@context&quot;: [&quot;https://www.w3.org/ns/cid/v1&quot;],
@@ -945,7 +947,7 @@ val client = LwsClient(authenticator = ApiKeyAuthenticator(&quot;my-api-key&quot
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-11-30; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

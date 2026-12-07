@@ -92,7 +92,9 @@ ${callout("warn", "Protect private keys", " A private JWK or PEM is a long-lived
 <p>For people signing in through an OpenID provider, use any OIDC library for the login and hand the
 <strong>ID token</strong> to <code>OpenIdCredentials</code>. It is sent as
 <code>urn:ietf:params:oauth:token-type:id_token</code>. Pass a callback instead of a string to supply a fresh
-token each time one is needed. For verifiers to trust the provider, the user's agent URI must resolve to a
+token each time one is needed. The token goes as it is: since the Working Draft of 3 December 2026 the suite requires
+its <code>aud</code> to include the client identifier, the token's <code>azp</code>, which is up to the provider that
+issues it. For verifiers to trust the provider, the user's agent URI must resolve to a
 controlled identifier document listing it:</p>
 ${code("json", `
 {
