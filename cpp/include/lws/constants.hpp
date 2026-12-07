@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
 // Shared constants of the W3C Linked Web Storage protocol (lws10-core and companion specs,
-// as of 2026-11-30). See design/client-api.md §2.
+// as of 2026-12-03). See design/client-api.md §2.
 #pragma once
 
 #include <string_view>

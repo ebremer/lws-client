@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
-// Access requests and access grants (lws10-core §Access Requests and Grants, ODRL-based
-// Access Profile). Models are aggregates, so C++20 designated initializers work:
+// Access requests and access grants (lws10-access, the LWS Access Requests and Grants, with the
+// ODRL-based Access Profile of lws10-odrl-profile). Models are aggregates, so C++20 designated initializers work:
 //
 //     lws::AccessRequest request{
 //         .storage = "https://storage.example/",
