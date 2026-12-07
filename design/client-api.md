@@ -12,26 +12,42 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-11-30** (`w3c/lws-protocol` commit `81768d3`): the core Working Draft of 23 November 2026, the
-authentication suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth
-Profile, the Webhooks notification suite and the index services. Since the previous baseline (2026-11-09,
-`db64f56`) four changes reach the clients:
+**2026-12-03** (`w3c/lws-protocol` commit `c301ba4`): the Working Drafts of 3 December 2026 of the core
+protocol and of the OpenID Connect suite, the SAML 2.0 and Controlled Identifier suites' Working Drafts of
+16 November 2026, and the editor's drafts of the LWS OAuth Profile, the LWS Access Requests and Grants, the
+LWS ODRL Access Profile, the Webhooks notification suite and the index services. Since the previous baseline
+(2026-11-30, `81768d3`) three changes are normative, and none changes what a client sends or reads:
 
-* **JSON-LD in the LWS profile** (#307): `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`
-  replaces `application/lws+json` for container representations, subscription requests and responses,
-  webhook deliveries, access requests and grants, and the index services' pages; a server MUST name the
-  profile in `Content-Type`. The clients send it and ask for it first (sections 5.2, 7, 8 and 9).
-* **`application/cid`** (#306), CID 1.0's media type, replaces `application/lws+cid` for the storage
-  description (section 5.1).
-* **Representations** (#277): a data resource in a container listing describes its representations, a
-  `representations` list of objects with a `format` (MUST) and a `size` (SHOULD), one of them in the media
-  type the resource was last created or replaced with, instead of a `format` and `size` of its own
-  (section 5.2). The vocabulary adds `Representation` and `representations`.
-* **The LWS OAuth Profile** (#299, `lws10-oauth`): core's Authentication and Authorization sections moved,
-  with their numbering, into a profile of their own, which a server MUST conform to; core allows additional
-  authorization mechanisms. Nothing in the flow changed; section 6 cites the profile.
+* **Access requests and grants leave core** (#310): core's Access Requests and Grants section, its three
+  terms and its security and privacy considerations move into two editor's drafts, the **LWS Access Requests
+  and Grants** (`lws10-access`: discovery, the request and grant documents, their JSON-LD, the endpoints,
+  notifications) and the **LWS ODRL Access Profile** (`lws10-odrl-profile`: a policy's type, actions,
+  assignee, target and constraints). The text moved unchanged: the same service types, the same access
+  profile `https://www.w3.org/ns/lws#AccessProfile`, the same documents in JSON-LD in the LWS profile, and
+  endpoints that are LWS containers and MUST conform to core's rules. Section 8 cites the two documents.
+  Core's sections after Notifications are numbered one lower (LWS Media Type is 10).
+* **An ID token's `aud` includes the client** (#315, `lws10-authn-openid`): the `aud` claim MUST include
+  the client identifier, where it SHOULD, as OpenID Connect Core 1.0 section 3.1.3.7 has it. This binds the
+  OpenID provider that issues the token; the clients pass on the ID token they are given as it is
+  (section 6.3).
+* **Subject identifier types** (#312, `lws10-oauth`): the values of the authorization server metadata's
+  `subject_identifier_types_supported` are URI scheme names (`"https"`, where the text suggested `"https:"`)
+  or `did:` and a method name; an authorization server MUST support the `https` type, and the member, when
+  present, MUST include `"https"`. This binds the authorization server; the clients read the member
+  (`AuthorizationServerMetadata`) but choose nothing by it.
 
-#301 (the `401` example names `invalid_token` alone) and #293 are editorial.
+The mock server's authorization server follows both: it refuses an ID token whose `aud` leaves out its `azp`,
+and it lists `"https"` among its subject identifier types, as it already did.
+
+The baseline before, 2026-11-30 (`81768d3`, the core Working Draft of 23 November 2026), brought four
+changes over 2026-11-09 (`db64f56`): JSON-LD in the LWS profile, `application/ld+json;
+profile="https://www.w3.org/ns/lws/v1"`, replaced `application/lws+json` for containers, subscriptions,
+webhook deliveries, access requests and grants and the index services' pages, and a server MUST name the
+profile in `Content-Type` (#307, sections 5.2, 7, 8 and 9); `application/cid`, CID 1.0's media type,
+replaced `application/lws+cid` for the storage description (#306, section 5.1); a data resource in a
+listing describes its `representations`, each with a `format` (MUST) and a `size` (SHOULD), instead of a
+`format` and `size` of its own (#277, section 5.2); and core's Authentication and Authorization sections
+moved, unchanged, into the LWS OAuth Profile (#299, section 6). #301 and #293 were editorial.
 **Decision:** the clients still read what a server of the earlier drafts sends: an `application/lws+json`
 container, an `application/lws+cid` storage description, a member with its own `format` and `size`. They
 ask for the earlier media types after the current ones, at a lower quality, so that such a server still
@@ -52,12 +68,14 @@ three checks a client must make before it asks for a token (section 6.2); only `
 was a required container media type (#253, section 5.2); and resources move between containers by a
 change of their `up` link (#237, sections 5.1, 5.7 and 7).
 
-| Document | Status (2026-11-30) | Client coverage |
+| Document | Status (2026-12-03) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-11-23 | full |
-| LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (new: core's Authentication and Authorization) | the token flow (section 6.2) |
-| LWS Vocabulary (`lws10-vocab`) | Group Note Draft (adds `Representation`, `representations`) | constants |
-| Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-11-16 | credential provider |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-12-03 (Access Requests and Grants moved out) | full |
+| LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (subject identifier types are scheme names; `https` required) | the token flow (section 6.2) |
+| LWS Access Requests and Grants (`lws10-access`) | Editor's Draft (new: core's Access Requests and Grants) | requests, grants and their services (section 8) |
+| LWS ODRL Access Profile (`lws10-odrl-profile`) | Editor's Draft (new: core's Access Profile) | access policies and their constraints (section 8) |
+| LWS Vocabulary (`lws10-vocab`) | Group Note Draft | constants |
+| Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-12-03 (`aud` MUST include the client) | credential provider |
 | Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-16 | credential provider |
 | Authentication Suite: Self-signed Identity using Controlled Identifiers (`lws10-authn-ssi-cid`) | WD 2026-11-16 | credential provider + key helpers |
 | Authentication Suite: Self-signed Identity using did:key (`lws10-authn-ssi-did-key`) | Discontinued (subsumed by ssi-cid) | did:key subjects via the CID provider |
@@ -130,7 +148,7 @@ WELL_KNOWN_LWS_CONFIGURATION  /.well-known/lws-configuration
 WELL_KNOWN_OAUTH_PROTECTED_RESOURCE  /.well-known/oauth-protected-resource     (RFC 9728)
 OPENID_PROVIDER_SERVICE   https://www.w3.org/ns/lws#OpenIdProvider
 
-# Access requests / grants (ODRL-based Access Profile)
+# Access requests / grants (lws10-access), with the ODRL-based Access Profile (lws10-odrl-profile)
 ACCESS_PROFILE            https://www.w3.org/ns/lws#AccessProfile
 TYPE_ACCESS_REQUEST       AccessRequest
 TYPE_ACCESS_GRANT         AccessGrant
@@ -547,7 +565,9 @@ CredentialProvider
 ```
 * **`OpenIdCredentials`** (`lws10-authn-openid`): wraps an ID token or a supplier/callback that
   returns a fresh ID token (interactive OIDC login is out of scope — apps use their OIDC
-  library). Token type `…:id_token`.
+  library). Token type `…:id_token`. The token is passed on as it is: its claims (since the WD of
+  3 December 2026, an `aud` that MUST include the client identifier, its `azp`) are the OpenID provider's
+  to get right and the authorization server's to check.
 * **`SamlCredentials`** (`lws10-authn-saml`): wraps a SAML 2.0 assertion supplier. Token type
   `…:saml2`. The token is the **base64url-encoded** assertion (RFC 8693 §3); a helper encodes
   raw XML.
@@ -638,6 +658,10 @@ Go `http.Handler` middleware, Python ASGI/WSGI-friendly function, Java and Kotli
 `http::Request`).
 
 ## 8. Access requests and grants
+
+The LWS Access Requests and Grants (`lws10-access`) defines the services, the documents and their endpoints;
+the LWS ODRL Access Profile (`lws10-odrl-profile`) defines the policies in their `access` member. Both were
+core's Access Requests and Grants section until the drafts of 3 December 2026, which moved it unchanged.
 
 Models (JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`,
 `@context: ["https://www.w3.org/ns/lws/v1"]`):

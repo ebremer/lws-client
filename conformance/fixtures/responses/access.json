@@ -1,5 +1,5 @@
 {
-  "description": "Access request and access grant documents (lws10-core Access Requests and Grants).",
+  "description": "Access request and access grant documents (lws10-access, LWS Access Requests and Grants; their policies after lws10-odrl-profile, the LWS ODRL Access Profile; both in lws10-core before 3 December 2026).",
   "request": {
     "@context": ["https://www.w3.org/ns/lws/v1"],
     "type": ["AccessRequest"],

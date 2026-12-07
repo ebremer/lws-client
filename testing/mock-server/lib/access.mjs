@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// AccessRequestService / AccessGrantService (lws10-core "Access Requests and Grants").
+// AccessRequestService / AccessGrantService (lws10-access, "LWS Access Requests and Grants"; core's
+// "Access Requests and Grants" before 3 December 2026).
 
 import { randomUUID } from "node:crypto";
 import { renderListing } from "./resources.mjs";

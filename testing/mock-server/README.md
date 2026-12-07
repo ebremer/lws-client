@@ -1,8 +1,9 @@
 # LWS mock server
 
 A zero-dependency, in-memory [Linked Web Storage](https://www.w3.org/TR/lws10-core/) server for
-testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 23 November 2026) plus the
-authentication, webhook notification, access request/grant and type index/search specifications, and
+testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 3 December 2026) plus the
+OAuth Profile, authentication, webhook notification, access request/grant (and ODRL access profile) and type
+index/search specifications, and
 it is the target of every `lws-client` interop test (see [`conformance/scenario.md`](../../conformance/scenario.md)).
 
 It is a **test tool**: single tenant, in-memory, no persistence, and OpenID Connect / SAML subject
@@ -82,7 +83,8 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
     method by full id, `#fragment`, bare fragment or `publicKeyJwk.kid`. Documents stored in this
     server's own storage are read directly.
   * `urn:ietf:params:oauth:token-type:id_token` — **test mode**: signature not verified; `sub`, `iss`
-    and `azp` (or `client_id`) are required; `alg: none` is rejected.
+    and `azp` (or `client_id`) are required; an `aud` that leaves out that client identifier is rejected
+    (the OpenID Connect suite's MUST since 3 December 2026), as is `alg: none`.
   * `urn:ietf:params:oauth:token-type:saml2` — **test mode**: base64url-encoded assertion, signature
     not verified; `NameID` becomes the subject, the `Recipient` the client.
 * Access tokens are ES256 `at+jwt` (RFC 9068) with `iss`, `sub`, `client_id`, `aud` (= `{base}/`),

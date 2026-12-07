@@ -211,6 +211,11 @@ export function createAuth(app) {
     const clientId = jwt.payload.azp ?? jwt.payload.client_id;
     if (typeof sub !== "string" || typeof iss !== "string") throw new OAuthError("invalid_request", "ID token requires sub and iss");
     if (typeof clientId !== "string") throw new OAuthError("invalid_request", "ID token requires an azp claim");
+    // The aud claim MUST include the client identifier (the suite's WD of 3 December 2026, after OpenID
+    // Connect Core 1.0 section 3.1.3.7). A token without aud is let through, as test mode lets much through.
+    if (jwt.payload.aud !== undefined && !asArray(jwt.payload.aud).includes(clientId)) {
+      throw new OAuthError("invalid_request", "ID token aud must include the client identifier (azp)");
+    }
     checkTimes(jwt.payload, { requireExp: false, requireIat: false });
     return { sub, clientId };
   }

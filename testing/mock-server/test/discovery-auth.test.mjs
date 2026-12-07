@@ -64,6 +64,9 @@ describe("storage description", () => {
     assert.ok(m.subject_token_types_supported.includes(JWT_TYPE));
     assert.ok(m.subject_token_types_supported.includes("urn:ietf:params:oauth:token-type:id_token"));
     assert.ok(m.subject_token_types_supported.includes("urn:ietf:params:oauth:token-type:saml2"));
+    // Scheme names; "https" MUST be among them when the member is present (LWS OAuth Profile, 3 December 2026).
+    assert.ok(m.subject_identifier_types_supported.includes("https"));
+    assert.ok(!m.subject_identifier_types_supported.includes("https:"));
     assert.ok(m.subject_identifier_types_supported.includes("did:key"));
     const jwks = await (await fetch(m.jwks_uri)).json();
     assert.equal(jwks.keys[0].kty, "EC");
@@ -209,6 +212,12 @@ describe("token exchange", () => {
     assert.equal(claims.client_id, "https://client.example/17da1b");
     const noAzp = await exchange(base, idToken({ sub: "https://id.example/end-user" }), { type: "urn:ietf:params:oauth:token-type:id_token" });
     assert.equal(noAzp.status, 400);
+    // The aud claim MUST include the client identifier (lws10-authn-openid, WD of 3 December 2026).
+    const audWithoutClient = await exchange(base, idToken({ sub: "https://id.example/end-user", azp: "https://client.example/17da1b", aud: [base] }), { type: "urn:ietf:params:oauth:token-type:id_token" });
+    assert.equal(audWithoutClient.status, 400);
+    assert.equal(audWithoutClient.body.error, "invalid_request");
+    const audIsClient = await exchange(base, idToken({ sub: "https://id.example/end-user", azp: "https://client.example/17da1b", aud: "https://client.example/17da1b" }), { type: "urn:ietf:params:oauth:token-type:id_token" });
+    assert.equal(audIsClient.status, 200, JSON.stringify(audIsClient.body));
   });
 
   test("SAML 2.0 assertions are accepted in test mode (base64url)", async () => {
