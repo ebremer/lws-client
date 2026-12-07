@@ -1,8 +1,8 @@
 # LWS Client for PHP
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-11-30 (the drafts of 30 November 2026, `w3c/lws-protocol` 81768d3, with the
-core Working Draft of 23 November 2026): discovery, resources and containers, linkset metadata, moving resources
+specifications, as they stood on 2026-12-03 (the drafts of 3 December 2026, `w3c/lws-protocol` c301ba4, with the
+core Working Draft of 3 December 2026): discovery, resources and containers, linkset metadata, moving resources
 between containers, OAuth 2.0 token exchange after RFC 9728 discovery as the LWS OAuth Profile describes it, with the
 OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
 notifications with RFC 9421 signature verification (and signing, for servers), access requests and grants, and the
