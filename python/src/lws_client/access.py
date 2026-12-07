@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Access requests and access grants (lws10-core §Access Requests and Grants), using the
-ODRL-based LWS Access Profile."""
+"""Access requests and access grants (lws10-access, the LWS Access Requests and Grants), using the
+ODRL-based LWS Access Profile (lws10-odrl-profile)."""
 
 from __future__ import annotations
 

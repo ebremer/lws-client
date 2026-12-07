@@ -2,15 +2,15 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-11-30** (the drafts of 30 November 2026, `w3c/lws-protocol`
-81768d3, with the core Working Draft of 23 November 2026):
+Group specifications as of **2026-12-03** (the drafts of 3 December 2026, `w3c/lws-protocol`
+c301ba4, with the core Working Draft of 3 December 2026):
 
 - LWS Protocol 1.0 core — discovery, containers, CRUD, linksets (metadata), moving resources, pagination
 - Authentication suites — OpenID Connect, SAML 2.0, self-signed controlled identifiers (incl. `did:key`)
 - OAuth 2.0 authorization (the LWS OAuth Profile) — discovery through protected resource metadata
   (RFC 9728), token exchange (RFC 8693, `/.well-known/lws-configuration`)
 - Webhook notifications — subscriptions plus RFC 9421 / RFC 9530 delivery verification
-- Access requests and grants (ODRL-based access profile)
+- Access requests and grants (LWS Access Requests and Grants, ODRL-based access profile)
 - Type Index and Type Search services (HTTP `QUERY`)
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
