@@ -1,8 +1,8 @@
 # LWS Client for .NET (C#)
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as the LWS Working Group's drafts of 30 November 2026 stand
-(`w3c/lws-protocol` 81768d3: the core Working Draft of 23 November 2026 and the LWS OAuth Profile): discovery,
+and its companion specifications, as the LWS Working Group's drafts of 3 December 2026 stand
+(`w3c/lws-protocol` c301ba4: the core Working Draft of 3 December 2026 and the LWS OAuth Profile): discovery,
 resources and containers, linkset metadata, moving resources between containers, authorization server discovery
 through OAuth 2.0 Protected Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile
 with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
