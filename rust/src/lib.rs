@@ -3,7 +3,7 @@
 //!
 //! An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 //! specifications (authentication suites, webhook notifications, Search and Type Index
-//! services), as of the Working Group drafts of 2026-11-30.
+//! services), as of the Working Group drafts of 2026-12-03.
 //!
 //! | Area | Entry points |
 //! |---|---|
