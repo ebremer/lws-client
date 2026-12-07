@@ -3,8 +3,8 @@
 A Go client for the W3C **Linked Web Storage (LWS)** protocol — the LWS 1.0 core protocol plus the
 OpenID Connect, SAML 2.0 and self-signed (Controlled Identifier / `did:key`) authentication suites,
 Webhook notifications, access requests/grants and the Type Index / Type Search services — targeting
-the W3C LWS Working Group specifications as of 2026-11-30 (the drafts of 30 November 2026,
-`w3c/lws-protocol` commit `81768d3`, with the core Working Draft of 23 November 2026).
+the W3C LWS Working Group specifications as of 2026-12-03 (the drafts of 3 December 2026,
+`w3c/lws-protocol` commit `c301ba4`, with the core Working Draft of 3 December 2026).
 
 * Zero dependencies — only the Go standard library (`net/http`, `encoding/json`, `crypto/*`, `iter`).
 * `context.Context` on every network call, lazy pagination with `iter.Seq2`, `errors.Is` /
