@@ -6,8 +6,8 @@ language that can host components: Rust, Python, Go and .NET through
 [Wasmtime](https://wasmtime.dev/), and JavaScript through [jco](https://github.com/bytecodealliance/jco).
 
 It is the same client as the Rust crate, with the same behaviour on the wire, and tracks the same
-specifications: the W3C LWS drafts of 30 November 2026 (`w3c/lws-protocol` commit `81768d3`, with the
-core Working Draft of 23 November 2026), with authorization server discovery through protected resource
+specifications: the W3C LWS drafts of 3 December 2026 (`w3c/lws-protocol` commit `c301ba4`, with the
+core Working Draft of 3 December 2026), with authorization server discovery through protected resource
 metadata (RFC 9728, the LWS OAuth Profile), moving resources between containers, JSON-LD in the LWS
 profile (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, with `application/lws+json`
 still read), `application/cid` storage descriptions (`application/lws+cid` still read) and the
