@@ -4,8 +4,8 @@ A client for the **W3C Linked Web Storage (LWS)** protocol for browsers, Node.js
 Written in strict TypeScript, shipped as ESM with type declarations, and with **zero runtime
 dependencies** — it uses the platform's `fetch`, WebCrypto, `URL` and streams.
 
-It implements the LWS 1.0 specification family as of the drafts of 30 November 2026
-(`w3c/lws-protocol` 81768d3, the core Working Draft of 23 November 2026): the core protocol (storage
+It implements the LWS 1.0 specification family as of the drafts of 3 December 2026
+(`w3c/lws-protocol` c301ba4, the core Working Draft of 3 December 2026): the core protocol (storage
 discovery, containers, CRUD, linkset metadata, JSON Patch, moving resources between containers),
 OAuth 2.0 token-exchange authorization discovered through protected resource metadata (RFC 9728)
 as the LWS OAuth Profile describes it, with the OpenID Connect, SAML 2.0 and self-signed
