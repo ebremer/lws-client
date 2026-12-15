@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Metadata &amp; linksets · LWS Client</title>
-  <meta name="description" content="Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, and move resources between containers by changing their up link.">
+  <meta name="description" content="Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, read description resources, and move resources between containers by changing their up link.">
   <meta property="og:title" content="Metadata &amp; linksets · LWS Client">
-  <meta property="og:description" content="Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, and move resources between containers by changing their up link.">
+  <meta property="og:description" content="Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, read description resources, and move resources between containers by changing their up link.">
   <meta property="og:type" content="website">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -38,24 +38,39 @@
       <article class="content">
 
 <h1>Metadata &amp; linksets</h1>
-<p class="lead">LWS keeps a resource's metadata as typed links in a dedicated <em>linkset resource</em>
-(<code>application/linkset+json</code>, RFC 9264). You find it through <code>rel="linkset"</code> and change it with JSON Patch.</p>
+<p class="lead">LWS keeps a resource's metadata in two auxiliary resources, created and deleted with it: its typed links
+in a <em>linkset resource</em> (<code>application/linkset+json</code>, RFC 9264), found through <code>rel="linkset"</code> and
+changed with JSON Patch, and arbitrary RDF about it in a <em>description resource</em> (<code>text/turtle</code>), found
+through <code>rel="describedby"</code>.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="kinds">Kinds of metadata</h2>
-<div class="table-wrap"><table><thead><tr><th>Kind</th><th>Examples</th><th>Who changes it</th></tr></thead><tbody>
-<tr><td>System managed</td><td><code>linkset</code>, <code>type</code> (Container/DataResource), <code>format</code>, <code>size</code>, <code>modified</code></td><td>Server only</td></tr>
-<tr><td>Core</td><td><code>items</code>, <code>title</code>, <code>creator</code></td><td>Client, subject to server restrictions</td></tr>
+<p>Since 14 December 2026 (#323) every link context object has an explicit <code>anchor</code>, and the kind of a
+link follows from its relation type:</p>
+<div class="table-wrap"><table><thead><tr><th>Kind</th><th>Relations</th><th>Who changes it</th></tr></thead><tbody>
+<tr><td>Read-only, server managed</td><td><code>linkset</code> (the linkset itself), <code>describedby</code> (the description resource), <code>https://www.w3.org/ns/lws#storage</code>: one each, anchored at the resource</td><td>Nobody: the server rejects any change</td></tr>
+<tr><td>Type</td><td><code>type</code>: <code>lws:Container</code> or <code>lws:DataResource</code>, then the user's types</td><td>Client, for the extra types (the server may restrict them)</td></tr>
 <tr><td>Containment</td><td><code>up</code></td><td>Client, only where the storage describes a <code>MoveResource</code> capability: changing it moves the resource (see <a href="#move">Moving resources</a>)</td></tr>
-<tr><td>User-defined</td><td><code>describedby</code>, <code>license</code>, extension relation URIs</td><td>Client</td></tr>
+<tr><td>User-defined</td><td>every other relation: <code>license</code>, extension relation URIs…, with any anchor</td><td>Client</td></tr>
 </tbody></table></div>
 <pre data-lang="json" data-title="GET /alice/personalinfo.json.meta  (application/linkset+json)"><code class="language-json">{
   &quot;linkset&quot;: [{
     &quot;anchor&quot;: &quot;https://storage.example/alice/personalinfo.json&quot;,
-    &quot;describedby&quot;: [{ &quot;href&quot;: &quot;https://storage.example/schemas/personal-info.json&quot; }],
+    &quot;linkset&quot;: [{ &quot;href&quot;: &quot;https://storage.example/alice/personalinfo.json.meta&quot;, &quot;type&quot;: &quot;application/linkset+json&quot; }],
+    &quot;describedby&quot;: [{ &quot;href&quot;: &quot;https://storage.example/alice/personalinfo.json.desc&quot;, &quot;type&quot;: &quot;text/turtle&quot; }],
+    &quot;https://www.w3.org/ns/lws#storage&quot;: [{ &quot;href&quot;: &quot;https://storage.example/&quot; }],
+    &quot;type&quot;: [{ &quot;href&quot;: &quot;https://www.w3.org/ns/lws#DataResource&quot; }],
+    &quot;up&quot;: [{ &quot;href&quot;: &quot;https://storage.example/alice/&quot; }],
     &quot;license&quot;: [{ &quot;href&quot;: &quot;https://creativecommons.org/licenses/by/4.0/&quot; }]
+  }, {
+    &quot;anchor&quot;: &quot;https://storage.example/alice/personalinfo.json#address&quot;,
+    &quot;type&quot;: [{ &quot;href&quot;: &quot;https://schema.org/PostalAddress&quot; }]
   }]
 }</code></pre>
+<p>A read of the resource answers with all of these as <code>Link</code> headers. The links anchored elsewhere carry
+their <code>anchor</code>, and they say nothing about the resource itself. So <code>link(rel)</code>, <code>links(rel)</code>
+and the accessors (<code>linkset</code>, <code>describedBy</code>, <code>parent</code>, <code>storage</code>, <code>types</code>)
+take only the resource's own links, while the list of all links keeps every one.</p>
 
 <h2 id="read">Reading a linkset</h2>
 <p><code>readLinkset(resourceUrl)</code> discovers the linkset URL with <code>HEAD</code>, fetches it and returns a document
@@ -66,25 +81,25 @@ with the linkset URL, its ETag, and the server's <code>Allow</code> and <code>Ac
 System.out.println(doc.url() + &quot; &quot; + doc.etag() + &quot; &quot; + doc.allow() + &quot; &quot; + doc.acceptPatch());
 
 for (Link link : doc.linkset().links()) System.out.println(link.rel() + &quot; → &quot; + link.href());
-List&lt;String&gt; shapes = doc.linkset().targets(&quot;describedby&quot;).stream().map(Linkset.LinkTarget::href).toList();</code></pre>
+List&lt;String&gt; shapes = doc.linkset().targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).stream().map(Linkset.LinkTarget::href).toList();</code></pre>
 <pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">const doc = await client.readLinkset(url);       // HEAD for rel=&quot;linkset&quot;, then GET
 console.log(doc.url, doc.etag, doc.allow, doc.acceptPatch);
 
 for (const link of doc.linkset.links()) console.log(link.rel, &quot;→&quot;, link.href);
-const shapes = doc.linkset.targets(&quot;describedby&quot;).map((target) =&gt; target.href);
+const shapes = doc.linkset.targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).map((target) =&gt; target.href);
 console.log(shapes);</code></pre>
 <pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">lws::LinksetDocument doc = client.read_linkset(url);     // HEAD for rel=&quot;linkset&quot;, then GET
 std::cout &lt;&lt; doc.url &lt;&lt; ' ' &lt;&lt; doc.etag.value_or(&quot;&quot;) &lt;&lt; ' ' &lt;&lt; doc.allow.size() &lt;&lt; '\n';
 
 for (const lws::Link&amp; link : doc.linkset.links()) std::cout &lt;&lt; link.rel &lt;&lt; &quot; -&gt; &quot; &lt;&lt; link.href &lt;&lt; '\n';
-std::vector&lt;std::string&gt; shapes = doc.linkset.targets(&quot;describedby&quot;);</code></pre>
+std::vector&lt;std::string&gt; shapes = doc.linkset.targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;);</code></pre>
 <pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">let doc = client.read_linkset(url).await?;      // HEAD for rel=&quot;linkset&quot;, then GET
 println!(&quot;{} {:?} {:?} {:?}&quot;, doc.url, doc.etag, doc.allow, doc.accept_patch);
 
 for link in doc.linkset.links() {
     println!(&quot;{} → {}&quot;, link.rel, link.href);
 }
-let shapes: Vec&lt;&amp;str&gt; = doc.linkset.targets(&quot;describedby&quot;);</code></pre>
+let shapes: Vec&lt;&amp;str&gt; = doc.linkset.targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;);</code></pre>
 <pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">doc, err := client.ReadLinkset(ctx, url) // HEAD for rel=&quot;linkset&quot;, then GET
 if err != nil {
 	return err
@@ -94,7 +109,7 @@ fmt.Println(doc.URL, doc.ETag, doc.Allow, doc.AcceptPatch)
 for _, link := range doc.Linkset.Links() {
 	fmt.Println(link.Rel, &quot;→&quot;, link.Href)
 }
-for _, target := range doc.Linkset.Targets(&quot;describedby&quot;) {
+for _, target := range doc.Linkset.Targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;) {
 	fmt.Println(target.Href)
 }</code></pre>
 <pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python">doc = client.read_linkset(url)          # HEAD for rel=&quot;linkset&quot;, then GET
@@ -102,29 +117,29 @@ print(doc.url, doc.etag, doc.allow, doc.accept_patch)
 
 for link in doc.linkset.links():
     print(link.rel, &quot;→&quot;, link.href)
-shapes = doc.linkset.targets(&quot;describedby&quot;)   # list of hrefs</code></pre>
+shapes = doc.linkset.targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)   # list of hrefs</code></pre>
 <pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">LinksetDocument doc = await client.ReadLinksetAsync(url);      // HEAD for rel=&quot;linkset&quot;, then GET
 Console.WriteLine($&quot;{doc.Url} {doc.ETag} {string.Join(&quot;, &quot;, doc.Allow)} {string.Join(&quot;, &quot;, doc.AcceptPatch)}&quot;);
 
 foreach (Link link in doc.Linkset.GetLinks()) Console.WriteLine($&quot;{link.Rel} → {link.Href}&quot;);
-List&lt;string&gt; shapes = doc.Linkset.GetTargets(&quot;describedby&quot;).Select(target =&gt; target.Href).ToList();</code></pre>
+List&lt;string&gt; shapes = doc.Linkset.GetTargets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).Select(target =&gt; target.Href).ToList();</code></pre>
 <pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">let doc = try await client.readLinkset(url)          // HEAD for rel=&quot;linkset&quot;, then GET
 print(doc.url, doc.etag ?? &quot;&quot;, doc.allow, doc.acceptPatch)
 
 for link in doc.linkset.links { print(link.rel, &quot;→&quot;, link.href) }
-let shapes = doc.linkset.targets(&quot;describedby&quot;).map(\.href)</code></pre>
+let shapes = doc.linkset.targets(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).map(\.href)</code></pre>
 <pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">$doc = $client-&gt;readLinkset($url);                   // HEAD for rel=&quot;linkset&quot;, then GET
 echo $doc-&gt;url, ' ', $doc-&gt;etag ?? '', ' ', implode(', ', $doc-&gt;allow), ' ', implode(', ', $doc-&gt;acceptPatch), &quot;\n&quot;;
 
 foreach ($doc-&gt;linkset-&gt;links() as $link) {
     echo $link-&gt;rel, ' → ', $link-&gt;href, &quot;\n&quot;;
 }
-$shapes = $doc-&gt;linkset-&gt;hrefs('describedby');</code></pre>
+$shapes = $doc-&gt;linkset-&gt;hrefs('http://www.w3.org/ns/ldp#constrainedBy');</code></pre>
 <pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">val doc = client.readLinkset(url)                      // HEAD for rel=&quot;linkset&quot;, then GET
 println(&quot;${doc.url} ${doc.etag} ${doc.allow} ${doc.acceptPatch}&quot;)
 
 for (link in doc.linkset.links()) println(&quot;${link.rel} → ${link.href}&quot;)
-val shapes = doc.linkset.hrefs(&quot;describedby&quot;)</code></pre>
+val shapes = doc.linkset.hrefs(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)</code></pre>
 </div>
 
 <h2 id="patch">Patching a linkset</h2>
@@ -367,7 +382,8 @@ if (storage.moveCapability()?.movesDataResources == true) {
 
 <h2 id="put">Replacing a linkset</h2>
 <p>Servers may also accept <code>PUT</code> of a complete linkset, and advertise it in <code>Allow</code>. Check before
-you use it. Servers without <code>PUT</code> support answer <code>405 Method Not Allowed</code>.</p>
+you use it. Servers without <code>PUT</code> support answer <code>405 Method Not Allowed</code>. Read the linkset, change
+the copy and send it back, so that the read-only links go back unchanged: a server rejects a change to them.</p>
 <div class="code-tabs">
 <pre data-lang="java" data-tab="java" data-label="Java"><code class="language-java">LinksetDocument doc = client.readLinkset(url);
 if (doc.supportsPut()) {                              // Allow lists PUT
@@ -433,15 +449,169 @@ if (doc.supportsPut) {                                 // Allow lists PUT
 }</code></pre>
 </div>
 
+<h2 id="description">Description resources</h2>
+<p>Every container and data resource has a description resource for arbitrary RDF about it, such as a title or
+keywords. It is available as <code>text/turtle</code>, and in other RDF media types where the server negotiates them.
+<code>descriptionUrl(resourceUrl)</code> finds it through the resource's <code>describedby</code> link (also
+<code>describedBy</code> on any response metadata), and <code>readDescription(resourceUrl)</code> reads it as
+<code>text/turtle</code>, or in the media type you ask for. The clients do not parse RDF, so you get the body as it is.
+Where the storage allows <code>PUT</code> on it, replace its content with <code>update(descriptionUrl, turtle, "text/turtle")</code>,
+with <code>ifMatch</code>.</p>
+<pre data-lang="http" data-title="Reading a description resource"><code class="language-http">GET /alice/notes/shoppinglist.txt.desc HTTP/1.1
+Accept: text/turtle
+
+HTTP/1.1 200 OK
+Content-Type: text/turtle
+
+&lt;https://storage.example/alice/notes/shoppinglist.txt&gt; &lt;http://purl.org/dc/terms/title&gt; &quot;Shopping list&quot; .</code></pre>
+<div class="code-tabs">
+<pre data-lang="java" data-tab="java" data-label="Java"><code class="language-java">URI description = client.descriptionUrl(url);           // HEAD for rel=&quot;describedby&quot;
+String turtle = &quot;&lt;&quot; + url + &quot;&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;;
+client.update(description, Body.of(turtle), Lws.MediaType.TURTLE);
+Resource rdf = client.readDescription(url);              // GET, Accept: text/turtle
+System.out.println(rdf.contentType().orElse(&quot;&quot;) + &quot; &quot; + rdf.text());
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+String title = &quot;http://purl.org/dc/terms/title&quot;;
+if (storage.exposedMetadataCapability().filter(capability -&gt; capability.exposes(title)).isPresent()) {
+    client.listContainer(container).forEach(item -&gt; System.out.println(item.id() + &quot; &quot; + item.property(title).orElse(null)));
+}</code></pre>
+<pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">const description = await client.descriptionUrl(url);   // HEAD for rel=&quot;describedby&quot;
+const turtle = `&lt;${url}&gt; &lt;http://purl.org/dc/terms/title&gt; &quot;Shopping list&quot; .`;
+await client.update(description, turtle, MediaType.TURTLE);
+const rdf = await client.readDescription(url);           // GET, Accept: text/turtle
+console.log(rdf.contentType, await rdf.text());
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const title = &quot;http://purl.org/dc/terms/title&quot;;
+if (storage.exposedMetadataCapability()?.exposes(title)) {
+  for await (const item of client.listContainer(container)) console.log(item.id, item.property(title));
+}</code></pre>
+<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">std::string description = client.description_url(url);  // HEAD for rel=&quot;describedby&quot;
+std::string turtle = &quot;&lt;&quot; + url + &quot;&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;;
+client.update(description, turtle, std::string(lws::media::turtle));
+lws::Resource rdf = client.read_description(url);         // GET, Accept: text/turtle
+std::cout &lt;&lt; rdf.content_type.value_or(&quot;&quot;) &lt;&lt; ' ' &lt;&lt; rdf.text() &lt;&lt; '\n';
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const std::string title = &quot;http://purl.org/dc/terms/title&quot;;
+if (auto capability = storage.exposed_metadata_capability(); capability &amp;&amp; capability-&gt;exposes(title)) {
+    for (const lws::ContainedResource&amp; item : client.list_container(container)) {
+        std::cout &lt;&lt; item.id &lt;&lt; ' ' &lt;&lt; item.property(title).value_or(nullptr).dump() &lt;&lt; '\n';
+    }
+}</code></pre>
+<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">let description = client.description_url(url).await?;   // HEAD for rel=&quot;describedby&quot;
+let turtle = format!(&quot;&lt;{url}&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;);
+client.update(description, turtle, constants::media_type::TURTLE).await?;
+let rdf = client.read_description(url).await?;           // GET, Accept: text/turtle
+println!(&quot;{:?} {}&quot;, rdf.metadata.content_type, rdf.text()?);
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+let title = &quot;http://purl.org/dc/terms/title&quot;;
+if storage.exposed_metadata_capability().is_some_and(|capability| capability.exposes(title)) {
+    let mut items = client.list_container(container);
+    while let Some(item) = items.try_next().await? {
+        println!(&quot;{} {:?}&quot;, item.id, item.property(title));
+    }
+}</code></pre>
+<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">description, err := client.DescriptionURL(ctx, url) // HEAD for rel=&quot;describedby&quot;
+if err != nil {
+	return err
+}
+turtle := &quot;&lt;&quot; + url + `&gt; &lt;http://purl.org/dc/terms/title&gt; &quot;Shopping list&quot; .`
+if _, err := client.Update(ctx, description, strings.NewReader(turtle), lws.MediaTurtle); err != nil {
+	return err
+}
+rdf, err := client.ReadDescription(ctx, url) // GET, Accept: text/turtle
+if err != nil {
+	return err
+}
+fmt.Println(rdf.ContentType, rdf.Text())
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const title = &quot;http://purl.org/dc/terms/title&quot;
+if capability, ok := storage.ExposedMetadataCapability(); ok &amp;&amp; capability.Exposes(title) {
+	for item, err := range client.ListContainer(ctx, container) {
+		if err != nil {
+			return err
+		}
+		value, _ := item.Property(title)
+		fmt.Println(item.ID, string(value))
+	}
+}</code></pre>
+<pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python">description = client.description_url(url)          # HEAD for rel=&quot;describedby&quot;
+turtle = f'&lt;{url}&gt; &lt;http://purl.org/dc/terms/title&gt; &quot;Shopping list&quot; .'
+client.update(description, turtle, MediaType.TURTLE)
+rdf = client.read_description(url)                  # GET, Accept: text/turtle
+print(rdf.content_type, rdf.text)
+
+# A storage with an ExposedMetadata capability copies such properties into its listings.
+title = &quot;http://purl.org/dc/terms/title&quot;
+capability = storage.exposed_metadata_capability()
+if capability is not None and capability.exposes(title):
+    for item in client.list_container(container):
+        print(item.id, item.property(title))</code></pre>
+<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">Uri description = await client.DescriptionUrlAsync(url);          // HEAD for rel=&quot;describedby&quot;
+string turtle = $&quot;&lt;{url}&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;;
+await client.UpdateAsync(description, System.Text.Encoding.UTF8.GetBytes(turtle), Lws.MediaType.Turtle);
+Resource rdf = await client.ReadDescriptionAsync(url);            // GET, Accept: text/turtle
+Console.WriteLine($&quot;{rdf.ContentType} {rdf.GetText()}&quot;);
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const string title = &quot;http://purl.org/dc/terms/title&quot;;
+if (storage.ExposedMetadataCapability?.Exposes(title) == true)
+{
+    await foreach (ContainedResource item in client.ListContainerAsync(container)) Console.WriteLine($&quot;{item.Id} {item.Property(title)}&quot;);
+}</code></pre>
+<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">let description = try await client.descriptionURL(url)     // HEAD for rel=&quot;describedby&quot;
+let turtle = &quot;&lt;\(url.absoluteString)&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;
+_ = try await client.update(description, body: Data(turtle.utf8), contentType: MediaType.turtle)
+let rdf = try await client.readDescription(url)           // GET, Accept: text/turtle
+print(rdf.contentType ?? &quot;&quot;, rdf.text)
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+let title = &quot;http://purl.org/dc/terms/title&quot;
+if storage.exposedMetadataCapability?.exposes(title) == true {
+    for try await item in client.listContainer(container) {
+        print(item.id, item.property(title) as Any)
+    }
+}</code></pre>
+<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">$description = $client-&gt;descriptionUrl($url);              // HEAD for rel=&quot;describedby&quot;
+$turtle = &quot;&lt;{$url}&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;;
+$client-&gt;update($description, $turtle, MediaType::TURTLE);
+$rdf = $client-&gt;readDescription($url);                     // GET, Accept: text/turtle
+echo $rdf-&gt;contentType ?? '', ' ', $rdf-&gt;text(), &quot;\n&quot;;
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+$title = 'http://purl.org/dc/terms/title';
+if ($storage-&gt;exposedMetadataCapability()?-&gt;exposes($title) === true) {
+    foreach ($client-&gt;listContainer($container) as $item) {
+        echo $item-&gt;id, ' ', Json::encode($item-&gt;property($title)), &quot;\n&quot;;
+    }
+}</code></pre>
+<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">val description = client.descriptionUrl(url)            // HEAD for rel=&quot;describedby&quot;
+client.updateText(description, &quot;&lt;$url&gt; &lt;http://purl.org/dc/terms/title&gt; \&quot;Shopping list\&quot; .&quot;, MediaType.TURTLE)
+val rdf = client.readDescription(url)                    // GET, Accept: text/turtle
+println(&quot;${rdf.contentType} ${rdf.text()}&quot;)
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+val title = &quot;http://purl.org/dc/terms/title&quot;
+if (storage.exposedMetadataCapability()?.exposes(title) == true) {
+    client.listContainer(container).collect { println(&quot;${it.id} ${it.property(title)}&quot;) }
+}</code></pre>
+</div>
+<p>A storage with an <code>ExposedMetadata</code> capability copies some of these properties into container listings;
+see <a href="containers.html#exposed">Exposed metadata</a>.</p>
+
 <h2 id="combined">Content and links together</h2>
 <p>To change a resource's content and its links in one atomic request, pass <code>links</code> with
 <code>setLinkset</code> to <code>update</code> or <code>patch</code>. See <a href="resources.html#update">Replace (PUT)</a>.
-Server-managed relations such as <code>linkset</code> and the LWS type are never overridden by client-supplied
-links, and neither is <code>up</code>, which only a <a href="#move">move</a> changes.</p>
+Server-managed relations such as <code>linkset</code>, <code>describedby</code> and the LWS type are never overridden by
+client-supplied links, and neither is <code>up</code>, which only a <a href="#move">move</a> changes.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

@@ -87,7 +87,7 @@ val todo = client.createJson(
     notes, buildJsonObject { put("task", "write docs") },
     slug = "todo.json",
     types = listOf(URI("https://schema.org/Action")),                             // extra rel="type"
-    links = listOf(Link(URI("https://example.org/shapes/todo"), "describedby")),  // user metadata
+    links = listOf(Link(URI("https://example.org/shapes/todo"), "http://www.w3.org/ns/ldp#constrainedBy")),  // user metadata
 )
 val photo = client.create(notes, File("photo.png").readBytes(), "image/png", slug = "photo.png")
 
@@ -105,7 +105,7 @@ val json = client.read(url, accept = "application/json").json()   // a JsonEleme
 
 // Headers and links only
 val head = client.head(url)
-println("${head.contentLength} ${head.allow} ${head.acceptPatch} ${head.links("describedby")}")
+println("${head.contentLength} ${head.allow} ${head.acceptPatch} ${head.links("http://www.w3.org/ns/ldp#constrainedBy")}")
 @@@ conditional
 val first = client.read(url)
 val etag = first.etag ?: error("the server sent no ETag")
@@ -182,7 +182,7 @@ val doc = client.readLinkset(url)                      // HEAD for rel="linkset"
 println("${doc.url} ${doc.etag} ${doc.allow} ${doc.acceptPatch}")
 
 for (link in doc.linkset.links()) println("${link.rel} → ${link.href}")
-val shapes = doc.linkset.hrefs("describedby")
+val shapes = doc.linkset.hrefs("http://www.w3.org/ns/ldp#constrainedBy")
 @@@ patch-linkset
 val doc = client.readLinkset(url)
 val rel = "https://example.org/rel/reviewer"           // extension relation types are URIs
@@ -201,6 +201,17 @@ val doc = client.readLinkset(url)
 if (doc.supportsPut) {                                 // Allow lists PUT
     doc.linkset.add(url.toString(), "license", "https://creativecommons.org/licenses/by/4.0/")   // changes it in place
     client.updateLinkset(doc.url, doc.linkset, ifMatch = doc.etag)
+}
+@@@ description
+val description = client.descriptionUrl(url)            // HEAD for rel="describedby"
+client.updateText(description, "<$url> <http://purl.org/dc/terms/title> \"Shopping list\" .", MediaType.TURTLE)
+val rdf = client.readDescription(url)                    // GET, Accept: text/turtle
+println("${rdf.contentType} ${rdf.text()}")
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+val title = "http://purl.org/dc/terms/title"
+if (storage.exposedMetadataCapability()?.exposes(title) == true) {
+    client.listContainer(container).collect { println("${it.id} ${it.property(title)}") }
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -381,7 +392,7 @@ client.searchAll(search, TypeQuery().allOf("https://schema.org/Event"))
     .collect { hit -> println("${hit.id} ${hit.types}") }
 
 // Indexed descriptive relations use the same grammar.
-val shaped = TypeQuery().relation("describedby").allOf("https://example.org/shapes/person")
+val shaped = TypeQuery().relation("http://www.w3.org/ns/ldp#constrainedBy").allOf("https://example.org/shapes/person")
 println(client.searchTypes(search, shaped).items.size)
 
 println(client.acceptedQueryFormats(search))           // [application/lws-query+json, …]

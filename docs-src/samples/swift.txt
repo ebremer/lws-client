@@ -72,7 +72,7 @@ let notes = try await client.createContainer(in: container, options: CreateOptio
 let list = try await client.createText(in: notes, text: "milk\neggs\n", options: CreateOptions(slug: "shopping.txt"))
 let todo = try await client.createJSON(in: notes, json: ["task": "write docs"], options: CreateOptions(
     slug: "todo.json",
-    links: [Link(href: URL(string: "https://example.org/shapes/todo")!, rel: "describedby")],   // user metadata
+    links: [Link(href: URL(string: "https://example.org/shapes/todo")!, rel: "http://www.w3.org/ns/ldp#constrainedBy")],   // user metadata
     types: ["https://schema.org/Action"]                                                        // extra rel="type"
 ))
 let photo = try await client.create(in: notes, body: try Data(contentsOf: URL(fileURLWithPath: "photo.png")),
@@ -98,7 +98,7 @@ let person = try await client.read(url).decode(Person.self)          // Codable 
 // Headers and links only
 let head = try await client.head(url)
 print(head.contentLength ?? 0, head.allow, head.acceptPatch)
-for shape in head.links("describedby") { print(shape.href) }
+for shape in head.links("http://www.w3.org/ns/ldp#constrainedBy") { print(shape.href) }
 @@@ conditional
 let first = try await client.read(url)
 guard let etag = first.etag else { fatalError("the server sent no ETag") }
@@ -174,7 +174,7 @@ let doc = try await client.readLinkset(url)          // HEAD for rel="linkset", 
 print(doc.url, doc.etag ?? "", doc.allow, doc.acceptPatch)
 
 for link in doc.linkset.links { print(link.rel, "→", link.href) }
-let shapes = doc.linkset.targets("describedby").map(\.href)
+let shapes = doc.linkset.targets("http://www.w3.org/ns/ldp#constrainedBy").map(\.href)
 @@@ patch-linkset
 let doc = try await client.readLinkset(url)
 let rel = "https://example.org/rel/reviewer"         // extension relation types are URIs
@@ -192,6 +192,20 @@ if doc.supportsPut {                                 // Allow lists PUT
     let updated = doc.linkset                        // Linkset is a value: adding returns a copy
         .adding(anchor: url.absoluteString, rel: "license", href: "https://creativecommons.org/licenses/by/4.0/")
     _ = try await client.updateLinkset(doc.url, linkset: updated, options: UpdateOptions(ifMatch: doc.etag))
+}
+@@@ description
+let description = try await client.descriptionURL(url)     // HEAD for rel="describedby"
+let turtle = "<\(url.absoluteString)> <http://purl.org/dc/terms/title> \"Shopping list\" ."
+_ = try await client.update(description, body: Data(turtle.utf8), contentType: MediaType.turtle)
+let rdf = try await client.readDescription(url)           // GET, Accept: text/turtle
+print(rdf.contentType ?? "", rdf.text)
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+let title = "http://purl.org/dc/terms/title"
+if storage.exposedMetadataCapability?.exposes(title) == true {
+    for try await item in client.listContainer(container) {
+        print(item.id, item.property(title) as Any)
+    }
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -359,7 +373,7 @@ for try await hit in client.searchAll(search, query: try TypeQuery().allOf("http
 }
 
 // Indexed descriptive relations use the same grammar.
-let shaped = try TypeQuery().relation("describedby").allOf("https://example.org/shapes/person")
+let shaped = try TypeQuery().relation("http://www.w3.org/ns/ldp#constrainedBy").allOf("https://example.org/shapes/person")
 print(try await client.searchTypes(search, query: shaped).items.count)
 
 print(try await client.acceptedQueryFormats(search))               // ["application/lws-query+json", …]

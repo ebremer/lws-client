@@ -52,7 +52,8 @@ containers are split into pages linked with <code>first</code>, <code>next</code
   &quot;items&quot;: [
     { &quot;type&quot;: &quot;DataResource&quot;, &quot;id&quot;: &quot;/alice/photos/vacation.jpg&quot;,
       &quot;representations&quot;: [{ &quot;format&quot;: &quot;image/jpeg&quot;, &quot;size&quot;: 248392 }],
-      &quot;modified&quot;: &quot;2025-11-20T10:30:00Z&quot; },
+      &quot;modified&quot;: &quot;2025-11-20T10:30:00Z&quot;,
+      &quot;http://purl.org/dc/terms/title&quot;: &quot;Vacation&quot; },
     { &quot;type&quot;: &quot;Container&quot;, &quot;id&quot;: &quot;albums/&quot; }
   ]
 }</code></pre>
@@ -64,7 +65,21 @@ containers are split into pages linked with <code>first</code>, <code>next</code
 <tr><td><code>representations</code></td><td><code>representations</code></td><td>Required for data resources: each with a <code>format</code> (media type) and, usually, a <code>size</code>. One is in the media type the resource was last created or replaced with. An entry without a <code>format</code> is skipped; a member of the earlier drafts, with its own <code>format</code> and <code>size</code>, reads as one representation</td></tr>
 <tr><td>(first representation)</td><td><code>format</code> / <code>size</code></td><td>The first representation's media type and size, for convenience</td></tr>
 <tr><td><code>modified</code></td><td><code>modified</code></td><td>Optional. An unparseable date never fails the listing (the raw string is kept)</td></tr>
+<tr><td>Members named by full IRIs</td><td><code>properties</code>, <code>property(iri)</code></td><td>Exposed metadata (below), with JSON-LD values as received</td></tr>
 </tbody></table></div>
+
+<h2 id="exposed">Exposed metadata</h2>
+<p>A storage that describes an <code>ExposedMetadata</code> capability (see <a href="discovery.html#capabilities">capabilities</a>)
+copies some properties of each member's <a href="metadata.html#description">description resource</a> into its listing.
+It copies the triples whose subject is the member and whose predicate is one of the capability's <code>properties</code>.
+Each predicate becomes a member named by its full IRI, and each value is written in JSON-LD: a string, an object
+with <code>@value</code> and <code>@language</code> or <code>@type</code>, an <code>{"@id": …}</code> for an IRI, or an
+array of several. <code>item.properties</code> holds every member whose name is an absolute IRI, and
+<code>item.property(iri)</code> gives one. The values stay JSON, as the clients do not interpret RDF.</p>
+<pre data-lang="json" data-title="A listed item with exposed metadata"><code class="language-json">{ &quot;type&quot;: &quot;DataResource&quot;, &quot;id&quot;: &quot;/alice/photos/vacation.jpg&quot;,
+  &quot;representations&quot;: [{ &quot;format&quot;: &quot;image/jpeg&quot;, &quot;size&quot;: 248392 }],
+  &quot;http://purl.org/dc/terms/title&quot;: &quot;Vacation&quot;,
+  &quot;http://www.w3.org/ns/dcat#keyword&quot;: [&quot;beach&quot;, { &quot;@value&quot;: &quot;plage&quot;, &quot;@language&quot;: &quot;fr&quot; }] }</code></pre>
 <div class="callout tip"><p><strong>Relative identifiers</strong> Servers may return path-relative ids such as <code>/alice/photos/</code> or <code>albums/</code>. The clients always resolve them against the response URL, so every id you receive is absolute and can be passed straight to <code>read</code>.</p></div>
 
 <h2 id="pages">Reading one page</h2>
@@ -279,7 +294,7 @@ results use the same <code>ContainerPage</code> shape. The same pagination helpe
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

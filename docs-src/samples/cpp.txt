@@ -90,7 +90,7 @@ auto list = client.create(notes, "milk\neggs\n", "text/plain", {.slug = "shoppin
 lws::CreateOptions todo_options;
 todo_options.slug = "todo.json";
 todo_options.types = {"https://schema.org/Action"};                                            // extra rel="type"
-todo_options.links = {lws::Link{.href = "https://example.org/shapes/todo", .rel = "describedby"}};  // user metadata
+todo_options.links = {lws::Link{.href = "https://example.org/shapes/todo", .rel = "http://www.w3.org/ns/ldp#constrainedBy"}};  // user metadata
 auto todo = client.create_json(notes, {{"task", "write docs"}}, todo_options);
 
 std::string png = "\x89PNG";                     // your image bytes
@@ -112,7 +112,7 @@ nlohmann::json json = client.read(url, {.accept = "application/json"}).json();
 // Headers and links only
 lws::ResourceMetadata meta = client.head(url);
 std::cout << meta.content_length.value_or(0) << ' ' << meta.allow.size() << ' '
-          << meta.accept_patch.size() << ' ' << meta.links_with("describedby").size() << '\n';
+          << meta.accept_patch.size() << ' ' << meta.links_with("http://www.w3.org/ns/ldp#constrainedBy").size() << '\n';
 @@@ stream
 // Bodies are buffered std::strings. Process large resources piecewise with range requests:
 const std::uint64_t total = client.head(url).content_length.value_or(0);
@@ -192,7 +192,7 @@ lws::LinksetDocument doc = client.read_linkset(url);     // HEAD for rel="linkse
 std::cout << doc.url << ' ' << doc.etag.value_or("") << ' ' << doc.allow.size() << '\n';
 
 for (const lws::Link& link : doc.linkset.links()) std::cout << link.rel << " -> " << link.href << '\n';
-std::vector<std::string> shapes = doc.linkset.targets("describedby");
+std::vector<std::string> shapes = doc.linkset.targets("http://www.w3.org/ns/ldp#constrainedBy");
 @@@ patch-linkset
 lws::LinksetDocument doc = client.read_linkset(url);
 const std::string rel = "https://example.org/rel/reviewer";     // extension relation types are URIs
@@ -211,6 +211,20 @@ lws::LinksetDocument doc = client.read_linkset(url);
 if (std::ranges::find(doc.allow, "PUT") != doc.allow.end()) {
     doc.linkset.add(url, "license", "https://creativecommons.org/licenses/by/4.0/");
     client.update_linkset(doc.url, doc.linkset, {.if_match = doc.etag});
+}
+@@@ description
+std::string description = client.description_url(url);  // HEAD for rel="describedby"
+std::string turtle = "<" + url + "> <http://purl.org/dc/terms/title> \"Shopping list\" .";
+client.update(description, turtle, std::string(lws::media::turtle));
+lws::Resource rdf = client.read_description(url);         // GET, Accept: text/turtle
+std::cout << rdf.content_type.value_or("") << ' ' << rdf.text() << '\n';
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const std::string title = "http://purl.org/dc/terms/title";
+if (auto capability = storage.exposed_metadata_capability(); capability && capability->exposes(title)) {
+    for (const lws::ContainedResource& item : client.list_container(container)) {
+        std::cout << item.id << ' ' << item.property(title).value_or(nullptr).dump() << '\n';
+    }
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -401,7 +415,7 @@ for (const auto& hit : client.search_all(search, events)) std::cout << hit.id <<
 
 // Indexed descriptive relations use the same grammar.
 lws::TypeQuery shaped;
-shaped.relation_all_of("describedby", {"https://example.org/shapes/person"});
+shaped.relation_all_of("http://www.w3.org/ns/ldp#constrainedBy", {"https://example.org/shapes/person"});
 std::cout << client.search_types(search, shaped).items.size() << '\n';
 
 for (const auto& format : client.accepted_query_formats(search)) std::cout << format << '\n';

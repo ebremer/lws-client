@@ -105,7 +105,7 @@ exactly that:</p>
 <tr><td><code>allOf(A, B)</code></td><td><code>{"type": ["A", "B"]}</code></td><td>A AND B</td></tr>
 <tr><td><code>anyOf(A, B)</code></td><td><code>{"type": [["A", "B"]]}</code></td><td>A OR B</td></tr>
 <tr><td><code>anyOf(A, B)</code> then <code>allOf(C)</code></td><td><code>{"type": [["A", "B"], "C"]}</code></td><td>(A OR B) AND C</td></tr>
-<tr><td><code>relation("describedby").allOf(S)</code></td><td><code>{"describedby": ["S"]}</code></td><td>has a <code>describedby</code> link to S</td></tr>
+<tr><td><code>relation("http://www.w3.org/ns/ldp#constrainedBy").allOf(S)</code></td><td><code>{"http://www.w3.org/ns/ldp#constrainedBy": ["S"]}</code></td><td>has a <code>constrainedBy</code> link to S (lws10-index's example uses <code>describedby</code>, which core now reserves for the description resource)</td></tr>
 <tr><td>(nothing)</td><td><code>{}</code></td><td>every resource you can see</td></tr>
 </tbody></table></div>
 <div class="code-tabs">
@@ -123,7 +123,7 @@ client.searchAll(search, TypeQuery.allOf(&quot;https://schema.org/Event&quot;))
         .forEach(hit -&gt; System.out.println(hit.id() + &quot; &quot; + hit.types()));
 
 // Indexed descriptive relations use the same grammar.
-TypeQuery shaped = TypeQuery.builder().relationAllOf(&quot;describedby&quot;, &quot;https://example.org/shapes/person&quot;).build();
+TypeQuery shaped = TypeQuery.builder().relationAllOf(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;, &quot;https://example.org/shapes/person&quot;).build();
 System.out.println(client.searchTypes(search, shaped).items().size());
 
 System.out.println(client.acceptedQueryFormats(search));        // [application/lws-query+json, …]</code></pre>
@@ -142,7 +142,7 @@ for await (const hit of client.searchAll(search, TypeQuery.allOf(&quot;https://s
 }
 
 // Indexed descriptive relations use the same grammar.
-const shaped = new TypeQuery().relation(&quot;describedby&quot;).allOf(&quot;https://example.org/shapes/person&quot;);
+const shaped = new TypeQuery().relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).allOf(&quot;https://example.org/shapes/person&quot;);
 console.log((await client.searchTypes(search, shaped)).items.length);
 
 console.log(await client.acceptedQueryFormats(search));      // [&quot;application/lws-query+json&quot;, …]</code></pre>
@@ -160,7 +160,7 @@ for (const auto&amp; hit : client.search_all(search, events)) std::cout &lt;&lt;
 
 // Indexed descriptive relations use the same grammar.
 lws::TypeQuery shaped;
-shaped.relation_all_of(&quot;describedby&quot;, {&quot;https://example.org/shapes/person&quot;});
+shaped.relation_all_of(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;, {&quot;https://example.org/shapes/person&quot;});
 std::cout &lt;&lt; client.search_types(search, shaped).items.size() &lt;&lt; '\n';
 
 for (const auto&amp; format : client.accepted_query_formats(search)) std::cout &lt;&lt; format &lt;&lt; '\n';</code></pre>
@@ -180,7 +180,7 @@ while let Some(hit) = hits.try_next().await? {
 }
 
 // Indexed descriptive relations use the same grammar.
-let shaped = TypeQuery::new().relation(&quot;describedby&quot;).all_of([&quot;https://example.org/shapes/person&quot;]);
+let shaped = TypeQuery::new().relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).all_of([&quot;https://example.org/shapes/person&quot;]);
 println!(&quot;{}&quot;, client.search_types(search, &amp;shaped).await?.items.len());
 
 println!(&quot;{:?}&quot;, client.accepted_query_formats(search).await?);   // [&quot;application/lws-query+json&quot;, …]</code></pre>
@@ -207,7 +207,7 @@ for hit, err := range client.SearchAll(ctx, svc.ServiceEndpoint, lws.NewTypeQuer
 }
 
 // Indexed descriptive relations use the same grammar.
-shaped := lws.NewTypeQuery().RelationAllOf(&quot;describedby&quot;, &quot;https://example.org/shapes/person&quot;)
+shaped := lws.NewTypeQuery().RelationAllOf(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;, &quot;https://example.org/shapes/person&quot;)
 page, err := client.SearchTypes(ctx, svc.ServiceEndpoint, shaped)
 if err != nil {
 	return err
@@ -233,7 +233,7 @@ for hit in client.search_all(search, TypeQuery.of_types(&quot;https://schema.org
     print(hit.id, hit.types)
 
 # Indexed descriptive relations use the same grammar.
-shaped = TypeQuery().relation(&quot;describedby&quot;).all_of(&quot;https://example.org/shapes/person&quot;)
+shaped = TypeQuery().relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).all_of(&quot;https://example.org/shapes/person&quot;)
 print(len(client.search_types(search, shaped).items))
 
 print(client.accepted_query_formats(search))             # ['application/lws-query+json', …]</code></pre>
@@ -250,7 +250,7 @@ await foreach (ContainedResource hit in client.SearchAllAsync(search, new TypeQu
     Console.WriteLine($&quot;{hit.Id} {string.Join(&quot;, &quot;, hit.Types)}&quot;);
 
 // Indexed descriptive relations use the same grammar.
-TypeQuery shaped = new TypeQuery().Relation(&quot;describedby&quot;).AllOf(&quot;https://example.org/shapes/person&quot;);
+TypeQuery shaped = new TypeQuery().Relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).AllOf(&quot;https://example.org/shapes/person&quot;);
 Console.WriteLine((await client.SearchTypesAsync(search, shaped)).Items.Count);
 
 Console.WriteLine(string.Join(&quot;, &quot;, await client.AcceptedQueryFormatsAsync(search)));   // application/lws-query+json, …</code></pre>
@@ -268,7 +268,7 @@ for try await hit in client.searchAll(search, query: try TypeQuery().allOf(&quot
 }
 
 // Indexed descriptive relations use the same grammar.
-let shaped = try TypeQuery().relation(&quot;describedby&quot;).allOf(&quot;https://example.org/shapes/person&quot;)
+let shaped = try TypeQuery().relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).allOf(&quot;https://example.org/shapes/person&quot;)
 print(try await client.searchTypes(search, query: shaped).items.count)
 
 print(try await client.acceptedQueryFormats(search))               // [&quot;application/lws-query+json&quot;, …]</code></pre>
@@ -286,7 +286,7 @@ foreach ($client-&gt;searchAll($search, TypeQuery::create()-&gt;allOf('https://s
 }
 
 // Indexed descriptive relations use the same grammar.
-$shaped = TypeQuery::create()-&gt;relation('describedby')-&gt;allOf('https://example.org/shapes/person');
+$shaped = TypeQuery::create()-&gt;relation('http://www.w3.org/ns/ldp#constrainedBy')-&gt;allOf('https://example.org/shapes/person');
 echo count($client-&gt;searchTypes($search, $shaped)-&gt;items), &quot;\n&quot;;
 
 echo implode(', ', $client-&gt;acceptedQueryFormats($search)), &quot;\n&quot;;   // application/lws-query+json, …</code></pre>
@@ -303,7 +303,7 @@ client.searchAll(search, TypeQuery().allOf(&quot;https://schema.org/Event&quot;)
     .collect { hit -&gt; println(&quot;${hit.id} ${hit.types}&quot;) }
 
 // Indexed descriptive relations use the same grammar.
-val shaped = TypeQuery().relation(&quot;describedby&quot;).allOf(&quot;https://example.org/shapes/person&quot;)
+val shaped = TypeQuery().relation(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).allOf(&quot;https://example.org/shapes/person&quot;)
 println(client.searchTypes(search, shaped).items.size)
 
 println(client.acceptedQueryFormats(search))           // [application/lws-query+json, …]</code></pre>
@@ -333,7 +333,7 @@ per-client result set, not a container.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

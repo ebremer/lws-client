@@ -28,7 +28,7 @@ ${table(
     ["<code>allOf(A, B)</code>", "<code>{\"type\": [\"A\", \"B\"]}</code>", "A AND B"],
     ["<code>anyOf(A, B)</code>", "<code>{\"type\": [[\"A\", \"B\"]]}</code>", "A OR B"],
     ["<code>anyOf(A, B)</code> then <code>allOf(C)</code>", "<code>{\"type\": [[\"A\", \"B\"], \"C\"]}</code>", "(A OR B) AND C"],
-    ["<code>relation(\"describedby\").allOf(S)</code>", "<code>{\"describedby\": [\"S\"]}</code>", "has a <code>describedby</code> link to S"],
+    ["<code>relation(\"http://www.w3.org/ns/ldp#constrainedBy\").allOf(S)</code>", "<code>{\"http://www.w3.org/ns/ldp#constrainedBy\": [\"S\"]}</code>", "has a <code>constrainedBy</code> link to S (lws10-index's example uses <code>describedby</code>, which core now reserves for the description resource)"],
     ["(nothing)", "<code>{}</code>", "every resource you can see"],
   ],
 )}

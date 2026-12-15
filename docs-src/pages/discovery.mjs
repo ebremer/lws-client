@@ -63,6 +63,16 @@ send a non-baseline format.</p>
 containers, which kinds (<code>appliesTo</code>) and whether they keep their URLs (<code>preservesIdentifier</code>).
 <code>moveCapability()</code> returns it, or nothing when the storage describes none, and then resources cannot be
 moved. See <a href="metadata.html#move">Moving resources</a>.</p>
+<p>The other is <code>ExposedMetadata</code> (since 14 December 2026). It says that container listings carry, for
+each member, the values of some properties from the member's <a href="metadata.html#description">description
+resource</a>. Its <code>properties</code> lists those properties' IRIs. <code>exposedMetadataCapability()</code> returns
+it, or nothing when the storage describes none, and <code>exposes(iri)</code> checks a property. See
+<a href="containers.html#exposed">Exposed metadata</a>.</p>
+${code("json", `
+"capability": [
+  { "type": "MoveResource", "appliesTo": ["DataResource", "Container"], "preservesIdentifier": true },
+  { "type": "ExposedMetadata", "properties": ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"] }
+]`, { title: "In the storage description" })}
 
 <h2 id="keys">Signing keys</h2>
 <p>A storage that signs webhooks publishes its keys as <code>verificationMethod</code> entries referenced from

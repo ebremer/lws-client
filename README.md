@@ -4,7 +4,7 @@
 WebAssembly component.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b7a6d.svg)](LICENSE)
-![Spec baseline](https://img.shields.io/badge/LWS%20spec-2026--12--03-0a6c94.svg)
+![Spec baseline](https://img.shields.io/badge/LWS%20spec-2026--12--14-0a6c94.svg)
 [![Docs](https://img.shields.io/badge/docs-ebremer.github.io%2Flws--client-555.svg)](https://ebremer.github.io/lws-client/)
 
 [Linked Web Storage](https://w3c.github.io/lws-protocol/lws10-core/) is the W3C Working Group's protocol
@@ -18,15 +18,17 @@ can host components.
 
 ## Features
 
-Every client implements the full client side of the LWS drafts as of **2026-12-03**:
+Every client implements the full client side of the LWS drafts as of **2026-12-14**:
 
 - **Discovery:** `rel="https://www.w3.org/ns/lws#storage"`, storage descriptions (`application/cid`),
-  services and capabilities.
+  services and capabilities (`MoveResource`, `ExposedMetadata`).
 - **Resources:** create (including containers and `Slug` hints), read, `HEAD`, ranges, conditional requests,
   `PUT` with `If-Match`, JSON Patch (the baseline `PATCH` format), recursive delete.
 - **Containers:** listings in JSON-LD in the LWS profile (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`) with lazy, link-based
-  pagination, each member's representations (media type and size).
-- **Metadata:** linkset resources (RFC 9264), read, replace and patch, plus `Prefer: set-linkset`.
+  pagination, each member's representations (media type and size) and exposed metadata.
+- **Metadata:** linkset resources (RFC 9264), read, replace and patch, plus `Prefer: set-linkset`; description
+  resources (`rel="describedby"`, `text/turtle`); a resource's own `Link` headers told apart from links anchored
+  elsewhere.
 - **Moving resources:** `move` changes a resource's `up` link, where the storage describes a
   `MoveResource` capability, and reports its identifier after the move.
 - **Authorization:** automatic `401` → protected resource metadata (RFC 9728) → the discovery checks →
@@ -285,10 +287,11 @@ docs/              GitHub Pages site (generated from docs-src/ with `node docs-s
 
 ## Spec baseline
 
-The clients target the W3C LWS Working Group documents as of 2026-12-03
-([w3c/lws-protocol@c301ba4](https://github.com/w3c/lws-protocol/commit/c301ba4)):
-LWS Protocol 1.0 and the OpenID Connect authentication suite (Working Drafts of 3 December 2026), the LWS OAuth
-Profile, the LWS Access Requests and Grants and the LWS ODRL Access Profile (editor's drafts; the last two were
+The clients target the W3C LWS Working Group documents as of 2026-12-14
+([w3c/lws-protocol@dee55cc](https://github.com/w3c/lws-protocol/commit/dee55cc)):
+LWS Protocol 1.0 (the editor's draft of 14 December 2026, which gives metadata a section of its own: linkset and
+description resources, exposed metadata), the OpenID Connect authentication suite (Working Draft of 3 December
+2026), the LWS OAuth Profile, the LWS Access Requests and Grants and the LWS ODRL Access Profile (editor's drafts; the last two were
 core's Access Requests and Grants until 3 December), the SAML 2.0 and self-signed (CID) authentication suites
 (Working Drafts of 16 November 2026), the Webhook notification suite, the Search and Type Index services, and the
 LWS vocabulary. They still read what servers of the earlier

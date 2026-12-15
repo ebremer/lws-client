@@ -74,7 +74,7 @@ const list = await client.createText(notes, "milk\neggs\n", { slug: "shopping.tx
 const todo = await client.createJson(notes, { task: "write docs" }, {
   slug: "todo.json",
   types: ["https://schema.org/Action"],                                    // extra rel="type"
-  links: [{ href: "https://example.org/shapes/todo", rel: "describedby" }], // user metadata
+  links: [{ href: "https://example.org/shapes/todo", rel: "http://www.w3.org/ns/ldp#constrainedBy" }], // user metadata
 });
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);                      // your image bytes
 const photo = await client.create(notes, png, "image/png", { slug: "photo.png" });
@@ -94,7 +94,7 @@ console.log(data);
 
 // Headers and links only
 const meta = await client.head(url);
-console.log(meta.contentLength, meta.allow, meta.acceptPatch, meta.links("describedby"));
+console.log(meta.contentLength, meta.allow, meta.acceptPatch, meta.links("http://www.w3.org/ns/ldp#constrainedBy"));
 @@@ stream
 const resource = await client.read(url);
 const reader = resource.body!.getReader();   // ReadableStream<Uint8Array>, nothing buffered
@@ -189,7 +189,7 @@ const doc = await client.readLinkset(url);       // HEAD for rel="linkset", then
 console.log(doc.url, doc.etag, doc.allow, doc.acceptPatch);
 
 for (const link of doc.linkset.links()) console.log(link.rel, "→", link.href);
-const shapes = doc.linkset.targets("describedby").map((target) => target.href);
+const shapes = doc.linkset.targets("http://www.w3.org/ns/ldp#constrainedBy").map((target) => target.href);
 console.log(shapes);
 @@@ patch-linkset
 const doc = await client.readLinkset(url);
@@ -209,6 +209,18 @@ if (doc.allow.includes("PUT")) {
   const linkset = doc.linkset.clone();
   linkset.add(url, "license", "https://creativecommons.org/licenses/by/4.0/");
   await client.updateLinkset(doc.url, linkset, { ifMatch: doc.etag! });
+}
+@@@ description
+const description = await client.descriptionUrl(url);   // HEAD for rel="describedby"
+const turtle = `<${url}> <http://purl.org/dc/terms/title> "Shopping list" .`;
+await client.update(description, turtle, MediaType.TURTLE);
+const rdf = await client.readDescription(url);           // GET, Accept: text/turtle
+console.log(rdf.contentType, await rdf.text());
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const title = "http://purl.org/dc/terms/title";
+if (storage.exposedMetadataCapability()?.exposes(title)) {
+  for await (const item of client.listContainer(container)) console.log(item.id, item.property(title));
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -380,7 +392,7 @@ for await (const hit of client.searchAll(search, TypeQuery.allOf("https://schema
 }
 
 // Indexed descriptive relations use the same grammar.
-const shaped = new TypeQuery().relation("describedby").allOf("https://example.org/shapes/person");
+const shaped = new TypeQuery().relation("http://www.w3.org/ns/ldp#constrainedBy").allOf("https://example.org/shapes/person");
 console.log((await client.searchTypes(search, shaped)).items.length);
 
 console.log(await client.acceptedQueryFormats(search));      // ["application/lws-query+json", …]

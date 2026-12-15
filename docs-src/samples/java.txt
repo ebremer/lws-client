@@ -96,7 +96,7 @@ CreateResult list = client.create(notes, Body.of("milk\neggs\n"), "text/plain", 
 CreateResult todo = client.createJson(notes, Map.of("task", "write docs"), CreateOptions.builder()
         .slug("todo.json")
         .type("https://schema.org/Action")                                // extra rel="type"
-        .link(Link.of("https://example.org/shapes/todo", "describedby"))  // user metadata
+        .link(Link.of("https://example.org/shapes/todo", "http://www.w3.org/ns/ldp#constrainedBy"))  // user metadata
         .build());
 CreateResult photo = client.create(notes, Body.ofFile(Path.of("photo.png")), "image/png",
         CreateOptions.slug("photo.png"));
@@ -117,7 +117,7 @@ Person person = client.read(url).json(Person.class);   // Jackson data binding
 
 // Headers and links only
 ResourceMetadata head = client.head(url);
-System.out.println(head.contentLength() + " " + head.allow() + " " + head.acceptPatch() + " " + head.links("describedby"));
+System.out.println(head.contentLength() + " " + head.allow() + " " + head.acceptPatch() + " " + head.links("http://www.w3.org/ns/ldp#constrainedBy"));
 @@@ stream
 try (ResourceStream stream = client.readStream(url)) {    // nothing is buffered
     long received = stream.body().transferTo(OutputStream.nullOutputStream());
@@ -200,7 +200,7 @@ LinksetDocument doc = client.readLinkset(url);      // HEAD for rel="linkset", t
 System.out.println(doc.url() + " " + doc.etag() + " " + doc.allow() + " " + doc.acceptPatch());
 
 for (Link link : doc.linkset().links()) System.out.println(link.rel() + " → " + link.href());
-List<String> shapes = doc.linkset().targets("describedby").stream().map(Linkset.LinkTarget::href).toList();
+List<String> shapes = doc.linkset().targets("http://www.w3.org/ns/ldp#constrainedBy").stream().map(Linkset.LinkTarget::href).toList();
 @@@ patch-linkset
 LinksetDocument doc = client.readLinkset(url);
 String rel = "https://example.org/rel/reviewer";          // extension relation types are URIs
@@ -218,6 +218,18 @@ if (doc.supportsPut()) {                              // Allow lists PUT
     Linkset updated = doc.linkset()                   // Linkset is immutable: add returns a copy
             .add(url.toString(), "license", URI.create("https://creativecommons.org/licenses/by/4.0/"));
     client.updateLinkset(doc.url(), updated, UpdateOptions.ifMatch(doc.etag().orElseThrow()));
+}
+@@@ description
+URI description = client.descriptionUrl(url);           // HEAD for rel="describedby"
+String turtle = "<" + url + "> <http://purl.org/dc/terms/title> \"Shopping list\" .";
+client.update(description, Body.of(turtle), Lws.MediaType.TURTLE);
+Resource rdf = client.readDescription(url);              // GET, Accept: text/turtle
+System.out.println(rdf.contentType().orElse("") + " " + rdf.text());
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+String title = "http://purl.org/dc/terms/title";
+if (storage.exposedMetadataCapability().filter(capability -> capability.exposes(title)).isPresent()) {
+    client.listContainer(container).forEach(item -> System.out.println(item.id() + " " + item.property(title).orElse(null)));
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -391,7 +403,7 @@ client.searchAll(search, TypeQuery.allOf("https://schema.org/Event"))
         .forEach(hit -> System.out.println(hit.id() + " " + hit.types()));
 
 // Indexed descriptive relations use the same grammar.
-TypeQuery shaped = TypeQuery.builder().relationAllOf("describedby", "https://example.org/shapes/person").build();
+TypeQuery shaped = TypeQuery.builder().relationAllOf("http://www.w3.org/ns/ldp#constrainedBy", "https://example.org/shapes/person").build();
 System.out.println(client.searchTypes(search, shaped).items().size());
 
 System.out.println(client.acceptedQueryFormats(search));        // [application/lws-query+json, …]

@@ -23,7 +23,8 @@ ${code("json", `
   "items": [
     { "type": "DataResource", "id": "/alice/photos/vacation.jpg",
       "representations": [{ "format": "image/jpeg", "size": 248392 }],
-      "modified": "2025-11-20T10:30:00Z" },
+      "modified": "2025-11-20T10:30:00Z",
+      "http://purl.org/dc/terms/title": "Vacation" },
     { "type": "Container", "id": "albums/" }
   ]
 }`, { title: 'GET /alice/photos/  (Accept: application/ld+json; profile="https://www.w3.org/ns/lws/v1")' })}
@@ -37,8 +38,23 @@ ${table(
     ["<code>representations</code>", "<code>representations</code>", "Required for data resources: each with a <code>format</code> (media type) and, usually, a <code>size</code>. One is in the media type the resource was last created or replaced with. An entry without a <code>format</code> is skipped; a member of the earlier drafts, with its own <code>format</code> and <code>size</code>, reads as one representation"],
     ["(first representation)", "<code>format</code> / <code>size</code>", "The first representation's media type and size, for convenience"],
     ["<code>modified</code>", "<code>modified</code>", "Optional. An unparseable date never fails the listing (the raw string is kept)"],
+    ["Members named by full IRIs", "<code>properties</code>, <code>property(iri)</code>", "Exposed metadata (below), with JSON-LD values as received"],
   ],
 )}
+
+<h2 id="exposed">Exposed metadata</h2>
+<p>A storage that describes an <code>ExposedMetadata</code> capability (see <a href="discovery.html#capabilities">capabilities</a>)
+copies some properties of each member's <a href="metadata.html#description">description resource</a> into its listing.
+It copies the triples whose subject is the member and whose predicate is one of the capability's <code>properties</code>.
+Each predicate becomes a member named by its full IRI, and each value is written in JSON-LD: a string, an object
+with <code>@value</code> and <code>@language</code> or <code>@type</code>, an <code>{"@id": …}</code> for an IRI, or an
+array of several. <code>item.properties</code> holds every member whose name is an absolute IRI, and
+<code>item.property(iri)</code> gives one. The values stay JSON, as the clients do not interpret RDF.</p>
+${code("json", `
+{ "type": "DataResource", "id": "/alice/photos/vacation.jpg",
+  "representations": [{ "format": "image/jpeg", "size": 248392 }],
+  "http://purl.org/dc/terms/title": "Vacation",
+  "http://www.w3.org/ns/dcat#keyword": ["beach", { "@value": "plage", "@language": "fr" }] }`, { title: "A listed item with exposed metadata" })}
 ${callout("tip", "Relative identifiers", " Servers may return path-relative ids such as <code>/alice/photos/</code> or <code>albums/</code>. The clients always resolve them against the response URL, so every id you receive is absolute and can be passed straight to <code>read</code>.")}
 
 <h2 id="pages">Reading one page</h2>

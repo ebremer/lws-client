@@ -94,7 +94,7 @@ let todo = client
     .create_json(&notes, &serde_json::json!({"task": "write docs"}))
     .slug("todo.json")
     .resource_type("https://schema.org/Action")      // extra rel="type"
-    .link(Link::new(shape, "describedby"))           // user metadata
+    .link(Link::new(shape, "http://www.w3.org/ns/ldp#constrainedBy"))           // user metadata
     .await?;
 let png: Vec<u8> = vec![0x89, b'P', b'N', b'G'];     // your image bytes
 let photo = client.create(&notes, png, "image/png").slug("photo.png").await?;
@@ -113,7 +113,7 @@ let profile: serde_json::Value = client.read(url).accept("application/json").awa
 
 // Headers and links only
 let head = client.head(url).await?;
-println!("{:?} {:?} {:?} {:?}", head.content_length, head.allow, head.accept_patch, head.link("describedby"));
+println!("{:?} {:?} {:?} {:?}", head.content_length, head.allow, head.accept_patch, head.link("http://www.w3.org/ns/ldp#constrainedBy"));
 @@@ stream
 let mut resource = client.read(url).send_streaming().await?;   // nothing is buffered
 let mut received = 0;
@@ -207,7 +207,7 @@ println!("{} {:?} {:?} {:?}", doc.url, doc.etag, doc.allow, doc.accept_patch);
 for link in doc.linkset.links() {
     println!("{} → {}", link.rel, link.href);
 }
-let shapes: Vec<&str> = doc.linkset.targets("describedby");
+let shapes: Vec<&str> = doc.linkset.targets("http://www.w3.org/ns/ldp#constrainedBy");
 @@@ patch-linkset
 let doc = client.read_linkset(url).await?;
 let rel = "https://example.org/rel/reviewer";       // extension relation types are URIs
@@ -232,6 +232,21 @@ if doc.allow.iter().any(|m| m == "PUT") {
         .update_linkset(&doc.url, &doc.linkset)
         .if_match(doc.etag.as_deref().unwrap_or("*"))
         .await?;
+}
+@@@ description
+let description = client.description_url(url).await?;   // HEAD for rel="describedby"
+let turtle = format!("<{url}> <http://purl.org/dc/terms/title> \"Shopping list\" .");
+client.update(description, turtle, constants::media_type::TURTLE).await?;
+let rdf = client.read_description(url).await?;           // GET, Accept: text/turtle
+println!("{:?} {}", rdf.metadata.content_type, rdf.text()?);
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+let title = "http://purl.org/dc/terms/title";
+if storage.exposed_metadata_capability().is_some_and(|capability| capability.exposes(title)) {
+    let mut items = client.list_container(container);
+    while let Some(item) = items.try_next().await? {
+        println!("{} {:?}", item.id, item.property(title));
+    }
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -437,7 +452,7 @@ while let Some(hit) = hits.try_next().await? {
 }
 
 // Indexed descriptive relations use the same grammar.
-let shaped = TypeQuery::new().relation("describedby").all_of(["https://example.org/shapes/person"]);
+let shaped = TypeQuery::new().relation("http://www.w3.org/ns/ldp#constrainedBy").all_of(["https://example.org/shapes/person"]);
 println!("{}", client.search_types(search, &shaped).await?.items.len());
 
 println!("{:?}", client.accepted_query_formats(search).await?);   // ["application/lws-query+json", …]

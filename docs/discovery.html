@@ -260,6 +260,15 @@ send a non-baseline format.</p>
 containers, which kinds (<code>appliesTo</code>) and whether they keep their URLs (<code>preservesIdentifier</code>).
 <code>moveCapability()</code> returns it, or nothing when the storage describes none, and then resources cannot be
 moved. See <a href="metadata.html#move">Moving resources</a>.</p>
+<p>The other is <code>ExposedMetadata</code> (since 14 December 2026). It says that container listings carry, for
+each member, the values of some properties from the member's <a href="metadata.html#description">description
+resource</a>. Its <code>properties</code> lists those properties' IRIs. <code>exposedMetadataCapability()</code> returns
+it, or nothing when the storage describes none, and <code>exposes(iri)</code> checks a property. See
+<a href="containers.html#exposed">Exposed metadata</a>.</p>
+<pre data-lang="json" data-title="In the storage description"><code class="language-json">&quot;capability&quot;: [
+  { &quot;type&quot;: &quot;MoveResource&quot;, &quot;appliesTo&quot;: [&quot;DataResource&quot;, &quot;Container&quot;], &quot;preservesIdentifier&quot;: true },
+  { &quot;type&quot;: &quot;ExposedMetadata&quot;, &quot;properties&quot;: [&quot;http://purl.org/dc/terms/title&quot;, &quot;http://www.w3.org/ns/dcat#keyword&quot;] }
+]</code></pre>
 
 <h2 id="keys">Signing keys</h2>
 <p>A storage that signs webhooks publishes its keys as <code>verificationMethod</code> entries referenced from
@@ -268,7 +277,7 @@ for you; see <a href="notifications.html#verify">verifying deliveries</a>.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

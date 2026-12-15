@@ -5,31 +5,46 @@ import { S } from "../samples.mjs";
 export default {
   path: "metadata.html",
   title: "Metadata & linksets",
-  description: "Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, and move resources between containers by changing their up link.",
+  description: "Read, patch and replace Linked Web Storage metadata stored in RFC 9264 linkset resources, including JSON Pointer escaping for URI relation types, read description resources, and move resources between containers by changing their up link.",
   body: `
 <h1>Metadata &amp; linksets</h1>
-<p class="lead">LWS keeps a resource's metadata as typed links in a dedicated <em>linkset resource</em>
-(<code>application/linkset+json</code>, RFC 9264). You find it through <code>rel="linkset"</code> and change it with JSON Patch.</p>
+<p class="lead">LWS keeps a resource's metadata in two auxiliary resources, created and deleted with it: its typed links
+in a <em>linkset resource</em> (<code>application/linkset+json</code>, RFC 9264), found through <code>rel="linkset"</code> and
+changed with JSON Patch, and arbitrary RDF about it in a <em>description resource</em> (<code>text/turtle</code>), found
+through <code>rel="describedby"</code>.</p>
 <div id="toc" class="toc"></div>
 
 <h2 id="kinds">Kinds of metadata</h2>
+<p>Since 14 December 2026 (#323) every link context object has an explicit <code>anchor</code>, and the kind of a
+link follows from its relation type:</p>
 ${table(
-  ["Kind", "Examples", "Who changes it"],
+  ["Kind", "Relations", "Who changes it"],
   [
-    ["System managed", "<code>linkset</code>, <code>type</code> (Container/DataResource), <code>format</code>, <code>size</code>, <code>modified</code>", "Server only"],
-    ["Core", "<code>items</code>, <code>title</code>, <code>creator</code>", "Client, subject to server restrictions"],
+    ["Read-only, server managed", "<code>linkset</code> (the linkset itself), <code>describedby</code> (the description resource), <code>https://www.w3.org/ns/lws#storage</code>: one each, anchored at the resource", "Nobody: the server rejects any change"],
+    ["Type", "<code>type</code>: <code>lws:Container</code> or <code>lws:DataResource</code>, then the user's types", "Client, for the extra types (the server may restrict them)"],
     ["Containment", "<code>up</code>", "Client, only where the storage describes a <code>MoveResource</code> capability: changing it moves the resource (see <a href=\"#move\">Moving resources</a>)"],
-    ["User-defined", "<code>describedby</code>, <code>license</code>, extension relation URIs", "Client"],
+    ["User-defined", "every other relation: <code>license</code>, extension relation URIs…, with any anchor", "Client"],
   ],
 )}
 ${code("json", `
 {
   "linkset": [{
     "anchor": "https://storage.example/alice/personalinfo.json",
-    "describedby": [{ "href": "https://storage.example/schemas/personal-info.json" }],
+    "linkset": [{ "href": "https://storage.example/alice/personalinfo.json.meta", "type": "application/linkset+json" }],
+    "describedby": [{ "href": "https://storage.example/alice/personalinfo.json.desc", "type": "text/turtle" }],
+    "https://www.w3.org/ns/lws#storage": [{ "href": "https://storage.example/" }],
+    "type": [{ "href": "https://www.w3.org/ns/lws#DataResource" }],
+    "up": [{ "href": "https://storage.example/alice/" }],
     "license": [{ "href": "https://creativecommons.org/licenses/by/4.0/" }]
+  }, {
+    "anchor": "https://storage.example/alice/personalinfo.json#address",
+    "type": [{ "href": "https://schema.org/PostalAddress" }]
   }]
 }`, { title: "GET /alice/personalinfo.json.meta  (application/linkset+json)" })}
+<p>A read of the resource answers with all of these as <code>Link</code> headers. The links anchored elsewhere carry
+their <code>anchor</code>, and they say nothing about the resource itself. So <code>link(rel)</code>, <code>links(rel)</code>
+and the accessors (<code>linkset</code>, <code>describedBy</code>, <code>parent</code>, <code>storage</code>, <code>types</code>)
+take only the resource's own links, while the list of all links keeps every one.</p>
 
 <h2 id="read">Reading a linkset</h2>
 <p><code>readLinkset(resourceUrl)</code> discovers the linkset URL with <code>HEAD</code>, fetches it and returns a document
@@ -93,13 +108,34 @@ ${callout("warn", "Refused moves", " A storage that does not allow the move answ
 
 <h2 id="put">Replacing a linkset</h2>
 <p>Servers may also accept <code>PUT</code> of a complete linkset, and advertise it in <code>Allow</code>. Check before
-you use it. Servers without <code>PUT</code> support answer <code>405 Method Not Allowed</code>.</p>
+you use it. Servers without <code>PUT</code> support answer <code>405 Method Not Allowed</code>. Read the linkset, change
+the copy and send it back, so that the read-only links go back unchanged: a server rejects a change to them.</p>
 ${tabs(S["put-linkset"])}
+
+<h2 id="description">Description resources</h2>
+<p>Every container and data resource has a description resource for arbitrary RDF about it, such as a title or
+keywords. It is available as <code>text/turtle</code>, and in other RDF media types where the server negotiates them.
+<code>descriptionUrl(resourceUrl)</code> finds it through the resource's <code>describedby</code> link (also
+<code>describedBy</code> on any response metadata), and <code>readDescription(resourceUrl)</code> reads it as
+<code>text/turtle</code>, or in the media type you ask for. The clients do not parse RDF, so you get the body as it is.
+Where the storage allows <code>PUT</code> on it, replace its content with <code>update(descriptionUrl, turtle, "text/turtle")</code>,
+with <code>ifMatch</code>.</p>
+${code("http", `
+GET /alice/notes/shoppinglist.txt.desc HTTP/1.1
+Accept: text/turtle
+
+HTTP/1.1 200 OK
+Content-Type: text/turtle
+
+<https://storage.example/alice/notes/shoppinglist.txt> <http://purl.org/dc/terms/title> "Shopping list" .`, { title: "Reading a description resource" })}
+${tabs(S["description"])}
+<p>A storage with an <code>ExposedMetadata</code> capability copies some of these properties into container listings;
+see <a href="containers.html#exposed">Exposed metadata</a>.</p>
 
 <h2 id="combined">Content and links together</h2>
 <p>To change a resource's content and its links in one atomic request, pass <code>links</code> with
 <code>setLinkset</code> to <code>update</code> or <code>patch</code>. See <a href="resources.html#update">Replace (PUT)</a>.
-Server-managed relations such as <code>linkset</code> and the LWS type are never overridden by client-supplied
-links, and neither is <code>up</code>, which only a <a href="#move">move</a> changes.</p>
+Server-managed relations such as <code>linkset</code>, <code>describedby</code> and the LWS type are never overridden by
+client-supplied links, and neither is <code>up</code>, which only a <a href="#move">move</a> changes.</p>
 `,
 };

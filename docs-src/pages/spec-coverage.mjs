@@ -10,11 +10,18 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>3 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/c301ba4">w3c/lws-protocol@c301ba4</a>,
-the Working Drafts of 3 December 2026 of the core and of the OpenID Connect suite, the SAML 2.0 and controlled
-identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile, the LWS Access
-Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the 30 November
-baseline, access requests and grants left the core, unchanged, for the LWS Access Requests and Grants and the LWS ODRL
+<strong>14 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/dee55cc">w3c/lws-protocol@dee55cc</a>,
+the core's editor's draft of 14 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
+and controlled identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile,
+the LWS Access Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the
+3 December baseline, the core gives metadata a section of its own (#323). Every container and data resource has a
+linkset resource and a <em>description resource</em> (<code>rel="describedby"</code>, RDF as <code>text/turtle</code>).
+The linkset's <code>linkset</code>, <code>describedby</code> and storage links are read-only. A read answers with the
+whole linkset as <code>Link</code> headers, including links anchored at other resources. A storage with an
+<code>ExposedMetadata</code> capability copies properties from members' descriptions into container listings. The
+clients read all of it: <code>describedBy</code>, <code>descriptionUrl</code> and <code>readDescription</code>,
+<code>exposedMetadataCapability()</code>, a listed item's <code>properties</code>, and lookups by relation that take only
+a resource's own links. Since the 30 November baseline, access requests and grants left the core, unchanged, for the LWS Access Requests and Grants and the LWS ODRL
 Access Profile; an OpenID Connect ID token's <code>aud</code> must include the client; and an authorization server's
 <code>subject_identifier_types_supported</code> lists scheme names and must include <code>"https"</code>. None of the
 three changes what a client sends or reads. The 30 November baseline brought JSON-LD in the LWS profile,
@@ -32,11 +39,11 @@ through protected resource metadata (RFC 9728), and resources move between conta
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Working Draft 2026-12-03", "Full client side"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Editor's Draft 2026-12-14 (the Working Draft of 3 December with its Metadata section, #323)", "Full client side"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (core's authentication and authorization, moved)", "<code>TokenExchangeAuthenticator</code>: the discovery checks and the token exchange"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a>', "Editor's Draft (core's access requests and grants, moved)", "Request, list, read, cancel; grant, list, read, revoke"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a>', "Editor's Draft (core's access profile, moved)", "<code>AccessPolicy</code> and <code>Constraint</code>, with factories for every constraint"],
-    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (adds <code>Representation</code>, <code>representations</code>)", "Constants for all terms"],
+    ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (adds <code>Representation</code>, <code>representations</code>, <code>ExposedMetadata</code>, <code>properties</code>)", "Constants for all terms"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-12-03", "<code>OpenIdCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-16", "<code>SamlCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-11-16", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
@@ -60,6 +67,9 @@ ${table(
     ["Delete, recursive delete (<code>Depth: infinity</code>)", "core §Delete resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Container listing and lazy pagination", "core §Containers, §Pagination", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Linkset read / replace / patch", "core §Metadata", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["Description resource (<code>describedby</code>, <code>text/turtle</code>)", "core §Metadata", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["Exposed metadata in listings (<code>ExposedMetadata</code> capability)", "core §Metadata, §Discovery", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["A resource's own links among the <code>Link</code> headers (<code>anchor</code>)", "core §Read resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Moving resources (<code>MoveResource</code> capability, <code>up</code> link patch)", "core §Moving Resources", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["401 challenge → protected resource metadata → discovery checks → AS metadata → token exchange → retry", "OAuth Profile §Authorization", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["OpenID Connect, SAML 2.0, self-signed (CID, did:key) credentials", "authn suites", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
@@ -122,6 +132,20 @@ new token request.</dd>
   <code>up</code> link's <code>href</code>, conditional on the linkset's ETag. It takes the resource's identifier after
   the move from the answer: the anchor of a <code>200</code>'s linkset, else the URL it had. Whether a storage
   allows moves is the application's to check, with <code>moveCapability()</code>.</dd>
+  <dt>A resource's own links</dt>
+  <dd>Since 14 December a read returns every link of the resource's linkset as a <code>Link</code> header, and a
+  user-defined link may be anchored at another resource or a fragment. A link with no <code>anchor</code>, or one that
+  resolves to the response URL, is the resource's own. <code>link(rel)</code>, <code>links(rel)</code> and every accessor by
+  relation take only those; the list of all links keeps them all.</dd>
+  <dt>The description link</dt>
+  <dd>The draft spells the read-only relation <code>decribedBy</code>. The clients use the registered
+  <code>describedby</code>, compared case-insensitively. They never send <code>describedby</code> as a user link, since
+  a server rejects any change to it. Core's own Update Resource example and lws10-index's example still do, and
+  the documentation here uses <code>http://www.w3.org/ns/ldp#constrainedBy</code> for a shape instead.</dd>
+  <dt>Exposed metadata</dt>
+  <dd>A listed item's <code>properties</code> are its members whose names are absolute IRIs, with their JSON-LD values as
+  received. The clients do not interpret RDF. <code>ExposedMetadata</code>'s <code>properties</code> is read as the core text
+  says, a set of IRIs, although the vocabulary gives its range as <code>xsd:boolean</code>.</dd>
   <dt>Transport security for tokens</dt>
   <dd>Authorization servers and token endpoints must use HTTPS, except on loopback hosts or when
   explicitly allowed for testing.</dd>

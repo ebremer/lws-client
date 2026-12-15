@@ -74,7 +74,7 @@ todo = client.create_json(
     {"task": "write docs"},
     slug="todo.json",
     types=["https://schema.org/Action"],                            # extra rel="type"
-    links=[Link("https://example.org/shapes/todo", "describedby")],  # user metadata
+    links=[Link("https://example.org/shapes/todo", "http://www.w3.org/ns/ldp#constrainedBy")],  # user metadata
 )
 png = b"\x89PNG\r\n\x1a\n"                                           # your image bytes
 photo = client.create(notes, png, "image/png", slug="photo.png")
@@ -92,7 +92,7 @@ profile = client.read_json(url)   # GET with Accept: application/json, parsed
 
 # Headers and links only
 meta = client.head(url)
-print(meta.content_length, meta.allow, meta.accept_patch, meta.links_for("describedby"))
+print(meta.content_length, meta.allow, meta.accept_patch, meta.links_for("http://www.w3.org/ns/ldp#constrainedBy"))
 @@@ stream
 from collections.abc import Iterator
 
@@ -188,7 +188,7 @@ print(doc.url, doc.etag, doc.allow, doc.accept_patch)
 
 for link in doc.linkset.links():
     print(link.rel, "→", link.href)
-shapes = doc.linkset.targets("describedby")   # list of hrefs
+shapes = doc.linkset.targets("http://www.w3.org/ns/ldp#constrainedBy")   # list of hrefs
 @@@ patch-linkset
 doc = client.read_linkset(url)
 rel = "https://example.org/rel/reviewer"      # extension relation types are URIs
@@ -207,6 +207,19 @@ if "PUT" in doc.allow:
     linkset = doc.linkset.copy()
     linkset.add(url, "license", "https://creativecommons.org/licenses/by/4.0/")
     client.update_linkset(doc.url, linkset, if_match=doc.etag)
+@@@ description
+description = client.description_url(url)          # HEAD for rel="describedby"
+turtle = f'<{url}> <http://purl.org/dc/terms/title> "Shopping list" .'
+client.update(description, turtle, MediaType.TURTLE)
+rdf = client.read_description(url)                  # GET, Accept: text/turtle
+print(rdf.content_type, rdf.text)
+
+# A storage with an ExposedMetadata capability copies such properties into its listings.
+title = "http://purl.org/dc/terms/title"
+capability = storage.exposed_metadata_capability()
+if capability is not None and capability.exposes(title):
+    for item in client.list_container(container):
+        print(item.id, item.property(title))
 @@@ move
 # Only a storage that describes a MoveResource capability moves resources.
 capability = storage.move_capability()
@@ -391,7 +404,7 @@ for hit in client.search_all(search, TypeQuery.of_types("https://schema.org/Even
     print(hit.id, hit.types)
 
 # Indexed descriptive relations use the same grammar.
-shaped = TypeQuery().relation("describedby").all_of("https://example.org/shapes/person")
+shaped = TypeQuery().relation("http://www.w3.org/ns/ldp#constrainedBy").all_of("https://example.org/shapes/person")
 print(len(client.search_types(search, shaped).items))
 
 print(client.accepted_query_formats(search))             # ['application/lws-query+json', …]

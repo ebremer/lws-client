@@ -137,7 +137,7 @@ if err != nil {
 todo, err := client.CreateJSON(ctx, notes.Location, map[string]any{"task": "write docs"},
 	lws.Slug("todo.json"),
 	lws.Types("https://schema.org/Action"),                                   // extra rel="type"
-	lws.Links(lws.NewLink("https://example.org/shapes/todo", "describedby")), // user metadata
+	lws.Links(lws.NewLink("https://example.org/shapes/todo", "http://www.w3.org/ns/ldp#constrainedBy")), // user metadata
 )
 if err != nil {
 	return err
@@ -167,7 +167,7 @@ meta, err := client.Head(ctx, url)
 if err != nil {
 	return err
 }
-fmt.Println(meta.ContentLength, meta.Allow, meta.AcceptPatch, meta.LinksWithRel("describedby"))
+fmt.Println(meta.ContentLength, meta.Allow, meta.AcceptPatch, meta.LinksWithRel("http://www.w3.org/ns/ldp#constrainedBy"))
 @@@ stream
 s, err := client.ReadStream(ctx, url) // nothing is buffered
 if err != nil {
@@ -303,7 +303,7 @@ fmt.Println(doc.URL, doc.ETag, doc.Allow, doc.AcceptPatch)
 for _, link := range doc.Linkset.Links() {
 	fmt.Println(link.Rel, "→", link.Href)
 }
-for _, target := range doc.Linkset.Targets("describedby") {
+for _, target := range doc.Linkset.Targets("http://www.w3.org/ns/ldp#constrainedBy") {
 	fmt.Println(target.Href)
 }
 @@@ patch-linkset
@@ -334,6 +334,32 @@ if slices.Contains(doc.Allow, "PUT") {
 	_, err = client.UpdateLinkset(ctx, doc.URL, doc.Linkset, lws.IfMatch(doc.ETag))
 }
 return err
+@@@ description
+description, err := client.DescriptionURL(ctx, url) // HEAD for rel="describedby"
+if err != nil {
+	return err
+}
+turtle := "<" + url + `> <http://purl.org/dc/terms/title> "Shopping list" .`
+if _, err := client.Update(ctx, description, strings.NewReader(turtle), lws.MediaTurtle); err != nil {
+	return err
+}
+rdf, err := client.ReadDescription(ctx, url) // GET, Accept: text/turtle
+if err != nil {
+	return err
+}
+fmt.Println(rdf.ContentType, rdf.Text())
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const title = "http://purl.org/dc/terms/title"
+if capability, ok := storage.ExposedMetadataCapability(); ok && capability.Exposes(title) {
+	for item, err := range client.ListContainer(ctx, container) {
+		if err != nil {
+			return err
+		}
+		value, _ := item.Property(title)
+		fmt.Println(item.ID, string(value))
+	}
+}
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
 if capability, ok := storage.MoveCapability(); ok && capability.MovesDataResources() {
@@ -602,7 +628,7 @@ for hit, err := range client.SearchAll(ctx, svc.ServiceEndpoint, lws.NewTypeQuer
 }
 
 // Indexed descriptive relations use the same grammar.
-shaped := lws.NewTypeQuery().RelationAllOf("describedby", "https://example.org/shapes/person")
+shaped := lws.NewTypeQuery().RelationAllOf("http://www.w3.org/ns/ldp#constrainedBy", "https://example.org/shapes/person")
 page, err := client.SearchTypes(ctx, svc.ServiceEndpoint, shaped)
 if err != nil {
 	return err

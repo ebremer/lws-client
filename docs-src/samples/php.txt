@@ -82,7 +82,7 @@ $notes = $client->createContainer($container, slug: 'notes')->location;
 $list = $client->createText($notes, "milk\neggs\n", slug: 'shopping.txt');
 $todo = $client->createJson($notes, ['task' => 'write docs'],
     slug: 'todo.json',
-    links: [new Link('https://example.org/shapes/todo', 'describedby')],   // user metadata
+    links: [new Link('https://example.org/shapes/todo', 'http://www.w3.org/ns/ldp#constrainedBy')],   // user metadata
     types: ['https://schema.org/Action'],                                  // extra rel="type"
 );
 $png = file_get_contents('photo.png') ?: throw new RuntimeException('cannot read photo.png');
@@ -102,7 +102,7 @@ $json = $client->read($url, accept: 'application/json')->json();   // objects as
 // Headers and links only
 $head = $client->head($url);
 echo $head->contentLength ?? 0, ' ', implode(', ', $head->allow), ' ', implode(', ', $head->acceptPatch), "\n";
-foreach ($head->links('describedby') as $shape) {
+foreach ($head->links('http://www.w3.org/ns/ldp#constrainedBy') as $shape) {
     echo $shape->href, "\n";
 }
 @@@ conditional
@@ -185,7 +185,7 @@ echo $doc->url, ' ', $doc->etag ?? '', ' ', implode(', ', $doc->allow), ' ', imp
 foreach ($doc->linkset->links() as $link) {
     echo $link->rel, ' → ', $link->href, "\n";
 }
-$shapes = $doc->linkset->hrefs('describedby');
+$shapes = $doc->linkset->hrefs('http://www.w3.org/ns/ldp#constrainedBy');
 @@@ patch-linkset
 $doc = $client->readLinkset($url);
 $rel = 'https://example.org/rel/reviewer';           // extension relation types are URIs
@@ -202,6 +202,20 @@ $doc = $client->readLinkset($url);
 if ($doc->supportsPut()) {                           // Allow lists PUT
     $doc->linkset->add($url, 'license', 'https://creativecommons.org/licenses/by/4.0/');   // changes it in place
     $client->updateLinkset($doc->url, $doc->linkset, ifMatch: $doc->etag);
+}
+@@@ description
+$description = $client->descriptionUrl($url);              // HEAD for rel="describedby"
+$turtle = "<{$url}> <http://purl.org/dc/terms/title> \"Shopping list\" .";
+$client->update($description, $turtle, MediaType::TURTLE);
+$rdf = $client->readDescription($url);                     // GET, Accept: text/turtle
+echo $rdf->contentType ?? '', ' ', $rdf->text(), "\n";
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+$title = 'http://purl.org/dc/terms/title';
+if ($storage->exposedMetadataCapability()?->exposes($title) === true) {
+    foreach ($client->listContainer($container) as $item) {
+        echo $item->id, ' ', Json::encode($item->property($title)), "\n";
+    }
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -391,7 +405,7 @@ foreach ($client->searchAll($search, TypeQuery::create()->allOf('https://schema.
 }
 
 // Indexed descriptive relations use the same grammar.
-$shaped = TypeQuery::create()->relation('describedby')->allOf('https://example.org/shapes/person');
+$shaped = TypeQuery::create()->relation('http://www.w3.org/ns/ldp#constrainedBy')->allOf('https://example.org/shapes/person');
 echo count($client->searchTypes($search, $shaped)->items), "\n";
 
 echo implode(', ', $client->acceptedQueryFormats($search)), "\n";   // application/lws-query+json, …

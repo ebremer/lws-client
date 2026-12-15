@@ -84,7 +84,7 @@ CreateResult todo = await client.CreateJsonAsync(notes, new { task = "write docs
 {
     Slug = "todo.json",
     Types = ["https://schema.org/Action"],                                // extra rel="type"
-    Links = [new Link("https://example.org/shapes/todo", "describedby")],  // user metadata
+    Links = [new Link("https://example.org/shapes/todo", "http://www.w3.org/ns/ldp#constrainedBy")],  // user metadata
 });
 CreateResult photo = await client.CreateAsync(notes, await File.ReadAllBytesAsync("photo.png"), "image/png",
     new CreateOptions { Slug = "photo.png" });
@@ -104,7 +104,7 @@ Person? person = (await client.ReadAsync(url)).GetJson<Person>(JsonSerializerOpt
 // Headers and links only
 ResourceMetadata head = await client.HeadAsync(url);
 Console.WriteLine($"{head.ContentLength} {string.Join(", ", head.Allow)} {string.Join(", ", head.AcceptPatch)}");
-foreach (Link shape in head.GetLinks("describedby")) Console.WriteLine(shape.Href);
+foreach (Link shape in head.GetLinks("http://www.w3.org/ns/ldp#constrainedBy")) Console.WriteLine(shape.Href);
 
 record Person(string Name, int Age);
 @@@ stream
@@ -202,7 +202,7 @@ LinksetDocument doc = await client.ReadLinksetAsync(url);      // HEAD for rel="
 Console.WriteLine($"{doc.Url} {doc.ETag} {string.Join(", ", doc.Allow)} {string.Join(", ", doc.AcceptPatch)}");
 
 foreach (Link link in doc.Linkset.GetLinks()) Console.WriteLine($"{link.Rel} → {link.Href}");
-List<string> shapes = doc.Linkset.GetTargets("describedby").Select(target => target.Href).ToList();
+List<string> shapes = doc.Linkset.GetTargets("http://www.w3.org/ns/ldp#constrainedBy").Select(target => target.Href).ToList();
 @@@ patch-linkset
 LinksetDocument doc = await client.ReadLinksetAsync(url);
 string rel = "https://example.org/rel/reviewer";             // extension relation types are URIs
@@ -221,6 +221,19 @@ if (doc.SupportsPut)                                   // Allow lists PUT
     Linkset updated = doc.Linkset                      // Linkset is immutable: Add returns a copy
         .Add(url.AbsoluteUri, "license", "https://creativecommons.org/licenses/by/4.0/");
     await client.UpdateLinksetAsync(doc.Url, updated, new UpdateOptions { IfMatch = doc.ETag });
+}
+@@@ description
+Uri description = await client.DescriptionUrlAsync(url);          // HEAD for rel="describedby"
+string turtle = $"<{url}> <http://purl.org/dc/terms/title> \"Shopping list\" .";
+await client.UpdateAsync(description, System.Text.Encoding.UTF8.GetBytes(turtle), Lws.MediaType.Turtle);
+Resource rdf = await client.ReadDescriptionAsync(url);            // GET, Accept: text/turtle
+Console.WriteLine($"{rdf.ContentType} {rdf.GetText()}");
+
+// A storage with an ExposedMetadata capability copies such properties into its listings.
+const string title = "http://purl.org/dc/terms/title";
+if (storage.ExposedMetadataCapability?.Exposes(title) == true)
+{
+    await foreach (ContainedResource item in client.ListContainerAsync(container)) Console.WriteLine($"{item.Id} {item.Property(title)}");
 }
 @@@ move
 // Only a storage that describes a MoveResource capability moves resources.
@@ -404,7 +417,7 @@ await foreach (ContainedResource hit in client.SearchAllAsync(search, new TypeQu
     Console.WriteLine($"{hit.Id} {string.Join(", ", hit.Types)}");
 
 // Indexed descriptive relations use the same grammar.
-TypeQuery shaped = new TypeQuery().Relation("describedby").AllOf("https://example.org/shapes/person");
+TypeQuery shaped = new TypeQuery().Relation("http://www.w3.org/ns/ldp#constrainedBy").AllOf("https://example.org/shapes/person");
 Console.WriteLine((await client.SearchTypesAsync(search, shaped)).Items.Count);
 
 Console.WriteLine(string.Join(", ", await client.AcceptedQueryFormatsAsync(search)));   // application/lws-query+json, …

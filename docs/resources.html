@@ -58,7 +58,7 @@ CreateResult list = client.create(notes, Body.of(&quot;milk\neggs\n&quot;), &quo
 CreateResult todo = client.createJson(notes, Map.of(&quot;task&quot;, &quot;write docs&quot;), CreateOptions.builder()
         .slug(&quot;todo.json&quot;)
         .type(&quot;https://schema.org/Action&quot;)                                // extra rel=&quot;type&quot;
-        .link(Link.of(&quot;https://example.org/shapes/todo&quot;, &quot;describedby&quot;))  // user metadata
+        .link(Link.of(&quot;https://example.org/shapes/todo&quot;, &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;))  // user metadata
         .build());
 CreateResult photo = client.create(notes, Body.ofFile(Path.of(&quot;photo.png&quot;)), &quot;image/png&quot;,
         CreateOptions.slug(&quot;photo.png&quot;));
@@ -72,7 +72,7 @@ const list = await client.createText(notes, &quot;milk\neggs\n&quot;, { slug: &q
 const todo = await client.createJson(notes, { task: &quot;write docs&quot; }, {
   slug: &quot;todo.json&quot;,
   types: [&quot;https://schema.org/Action&quot;],                                    // extra rel=&quot;type&quot;
-  links: [{ href: &quot;https://example.org/shapes/todo&quot;, rel: &quot;describedby&quot; }], // user metadata
+  links: [{ href: &quot;https://example.org/shapes/todo&quot;, rel: &quot;http://www.w3.org/ns/ldp#constrainedBy&quot; }], // user metadata
 });
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);                      // your image bytes
 const photo = await client.create(notes, png, &quot;image/png&quot;, { slug: &quot;photo.png&quot; });
@@ -87,7 +87,7 @@ auto list = client.create(notes, &quot;milk\neggs\n&quot;, &quot;text/plain&quot
 lws::CreateOptions todo_options;
 todo_options.slug = &quot;todo.json&quot;;
 todo_options.types = {&quot;https://schema.org/Action&quot;};                                            // extra rel=&quot;type&quot;
-todo_options.links = {lws::Link{.href = &quot;https://example.org/shapes/todo&quot;, .rel = &quot;describedby&quot;}};  // user metadata
+todo_options.links = {lws::Link{.href = &quot;https://example.org/shapes/todo&quot;, .rel = &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;}};  // user metadata
 auto todo = client.create_json(notes, {{&quot;task&quot;, &quot;write docs&quot;}}, todo_options);
 
 std::string png = &quot;\x89PNG&quot;;                     // your image bytes
@@ -105,7 +105,7 @@ let todo = client
     .create_json(&amp;notes, &amp;serde_json::json!({&quot;task&quot;: &quot;write docs&quot;}))
     .slug(&quot;todo.json&quot;)
     .resource_type(&quot;https://schema.org/Action&quot;)      // extra rel=&quot;type&quot;
-    .link(Link::new(shape, &quot;describedby&quot;))           // user metadata
+    .link(Link::new(shape, &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;))           // user metadata
     .await?;
 let png: Vec&lt;u8&gt; = vec![0x89, b'P', b'N', b'G'];     // your image bytes
 let photo = client.create(&amp;notes, png, &quot;image/png&quot;).slug(&quot;photo.png&quot;).await?;
@@ -125,7 +125,7 @@ if err != nil {
 todo, err := client.CreateJSON(ctx, notes.Location, map[string]any{&quot;task&quot;: &quot;write docs&quot;},
 	lws.Slug(&quot;todo.json&quot;),
 	lws.Types(&quot;https://schema.org/Action&quot;),                                   // extra rel=&quot;type&quot;
-	lws.Links(lws.NewLink(&quot;https://example.org/shapes/todo&quot;, &quot;describedby&quot;)), // user metadata
+	lws.Links(lws.NewLink(&quot;https://example.org/shapes/todo&quot;, &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)), // user metadata
 )
 if err != nil {
 	return err
@@ -146,7 +146,7 @@ todo = client.create_json(
     {&quot;task&quot;: &quot;write docs&quot;},
     slug=&quot;todo.json&quot;,
     types=[&quot;https://schema.org/Action&quot;],                            # extra rel=&quot;type&quot;
-    links=[Link(&quot;https://example.org/shapes/todo&quot;, &quot;describedby&quot;)],  # user metadata
+    links=[Link(&quot;https://example.org/shapes/todo&quot;, &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)],  # user metadata
 )
 png = b&quot;\x89PNG\r\n\x1a\n&quot;                                           # your image bytes
 photo = client.create(notes, png, &quot;image/png&quot;, slug=&quot;photo.png&quot;)
@@ -161,7 +161,7 @@ CreateResult todo = await client.CreateJsonAsync(notes, new { task = &quot;write
 {
     Slug = &quot;todo.json&quot;,
     Types = [&quot;https://schema.org/Action&quot;],                                // extra rel=&quot;type&quot;
-    Links = [new Link(&quot;https://example.org/shapes/todo&quot;, &quot;describedby&quot;)],  // user metadata
+    Links = [new Link(&quot;https://example.org/shapes/todo&quot;, &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)],  // user metadata
 });
 CreateResult photo = await client.CreateAsync(notes, await File.ReadAllBytesAsync(&quot;photo.png&quot;), &quot;image/png&quot;,
     new CreateOptions { Slug = &quot;photo.png&quot; });
@@ -174,7 +174,7 @@ let notes = try await client.createContainer(in: container, options: CreateOptio
 let list = try await client.createText(in: notes, text: &quot;milk\neggs\n&quot;, options: CreateOptions(slug: &quot;shopping.txt&quot;))
 let todo = try await client.createJSON(in: notes, json: [&quot;task&quot;: &quot;write docs&quot;], options: CreateOptions(
     slug: &quot;todo.json&quot;,
-    links: [Link(href: URL(string: &quot;https://example.org/shapes/todo&quot;)!, rel: &quot;describedby&quot;)],   // user metadata
+    links: [Link(href: URL(string: &quot;https://example.org/shapes/todo&quot;)!, rel: &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)],   // user metadata
     types: [&quot;https://schema.org/Action&quot;]                                                        // extra rel=&quot;type&quot;
 ))
 let photo = try await client.create(in: notes, body: try Data(contentsOf: URL(fileURLWithPath: &quot;photo.png&quot;)),
@@ -188,7 +188,7 @@ $notes = $client-&gt;createContainer($container, slug: 'notes')-&gt;location;
 $list = $client-&gt;createText($notes, &quot;milk\neggs\n&quot;, slug: 'shopping.txt');
 $todo = $client-&gt;createJson($notes, ['task' =&gt; 'write docs'],
     slug: 'todo.json',
-    links: [new Link('https://example.org/shapes/todo', 'describedby')],   // user metadata
+    links: [new Link('https://example.org/shapes/todo', 'http://www.w3.org/ns/ldp#constrainedBy')],   // user metadata
     types: ['https://schema.org/Action'],                                  // extra rel=&quot;type&quot;
 );
 $png = file_get_contents('photo.png') ?: throw new RuntimeException('cannot read photo.png');
@@ -204,7 +204,7 @@ val todo = client.createJson(
     notes, buildJsonObject { put(&quot;task&quot;, &quot;write docs&quot;) },
     slug = &quot;todo.json&quot;,
     types = listOf(URI(&quot;https://schema.org/Action&quot;)),                             // extra rel=&quot;type&quot;
-    links = listOf(Link(URI(&quot;https://example.org/shapes/todo&quot;), &quot;describedby&quot;)),  // user metadata
+    links = listOf(Link(URI(&quot;https://example.org/shapes/todo&quot;), &quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)),  // user metadata
 )
 val photo = client.create(notes, File(&quot;photo.png&quot;).readBytes(), &quot;image/png&quot;, slug = &quot;photo.png&quot;)
 
@@ -236,7 +236,7 @@ Person person = client.read(url).json(Person.class);   // Jackson data binding
 
 // Headers and links only
 ResourceMetadata head = client.head(url);
-System.out.println(head.contentLength() + &quot; &quot; + head.allow() + &quot; &quot; + head.acceptPatch() + &quot; &quot; + head.links(&quot;describedby&quot;));</code></pre>
+System.out.println(head.contentLength() + &quot; &quot; + head.allow() + &quot; &quot; + head.acceptPatch() + &quot; &quot; + head.links(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;));</code></pre>
 <pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">const resource = await client.read(url);
 console.log(resource.status, resource.contentType, resource.etag, resource.lastModified);
 console.log(resource.types, resource.isDataResource(), resource.parent, resource.linkset);
@@ -250,7 +250,7 @@ console.log(data);
 
 // Headers and links only
 const meta = await client.head(url);
-console.log(meta.contentLength, meta.allow, meta.acceptPatch, meta.links(&quot;describedby&quot;));</code></pre>
+console.log(meta.contentLength, meta.allow, meta.acceptPatch, meta.links(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;));</code></pre>
 <pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">lws::Resource resource = client.read(url);
 std::cout &lt;&lt; resource.status &lt;&lt; ' ' &lt;&lt; resource.content_type.value_or(&quot;&quot;) &lt;&lt; ' '
           &lt;&lt; resource.etag.value_or(&quot;&quot;) &lt;&lt; ' ' &lt;&lt; resource.last_modified.value_or(&quot;&quot;) &lt;&lt; '\n';
@@ -264,7 +264,7 @@ nlohmann::json json = client.read(url, {.accept = &quot;application/json&quot;})
 // Headers and links only
 lws::ResourceMetadata meta = client.head(url);
 std::cout &lt;&lt; meta.content_length.value_or(0) &lt;&lt; ' ' &lt;&lt; meta.allow.size() &lt;&lt; ' '
-          &lt;&lt; meta.accept_patch.size() &lt;&lt; ' ' &lt;&lt; meta.links_with(&quot;describedby&quot;).size() &lt;&lt; '\n';</code></pre>
+          &lt;&lt; meta.accept_patch.size() &lt;&lt; ' ' &lt;&lt; meta.links_with(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;).size() &lt;&lt; '\n';</code></pre>
 <pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">let resource = client.read(url).await?;
 let meta = &amp;resource.metadata;
 println!(&quot;{} {:?} {:?} {:?}&quot;, meta.status, meta.content_type, meta.etag, meta.last_modified);
@@ -277,7 +277,7 @@ let profile: serde_json::Value = client.read(url).accept(&quot;application/json&
 
 // Headers and links only
 let head = client.head(url).await?;
-println!(&quot;{:?} {:?} {:?} {:?}&quot;, head.content_length, head.allow, head.accept_patch, head.link(&quot;describedby&quot;));</code></pre>
+println!(&quot;{:?} {:?} {:?} {:?}&quot;, head.content_length, head.allow, head.accept_patch, head.link(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;));</code></pre>
 <pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">res, err := client.Read(ctx, url)
 if err != nil {
 	return err
@@ -296,7 +296,7 @@ meta, err := client.Head(ctx, url)
 if err != nil {
 	return err
 }
-fmt.Println(meta.ContentLength, meta.Allow, meta.AcceptPatch, meta.LinksWithRel(&quot;describedby&quot;))</code></pre>
+fmt.Println(meta.ContentLength, meta.Allow, meta.AcceptPatch, meta.LinksWithRel(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;))</code></pre>
 <pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python">resource = client.read(url)
 print(resource.status, resource.content_type, resource.etag, resource.last_modified)
 print(resource.types, resource.is_data_resource, resource.parent, resource.linkset)
@@ -308,7 +308,7 @@ profile = client.read_json(url)   # GET with Accept: application/json, parsed
 
 # Headers and links only
 meta = client.head(url)
-print(meta.content_length, meta.allow, meta.accept_patch, meta.links_for(&quot;describedby&quot;))</code></pre>
+print(meta.content_length, meta.allow, meta.accept_patch, meta.links_for(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;))</code></pre>
 <pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">Resource resource = await client.ReadAsync(url);
 ResourceMetadata meta = resource.Metadata;
 Console.WriteLine($&quot;{resource.Status} {resource.ContentType} {resource.ETag} {meta.LastModified}&quot;);
@@ -322,7 +322,7 @@ Person? person = (await client.ReadAsync(url)).GetJson&lt;Person&gt;(JsonSeriali
 // Headers and links only
 ResourceMetadata head = await client.HeadAsync(url);
 Console.WriteLine($&quot;{head.ContentLength} {string.Join(&quot;, &quot;, head.Allow)} {string.Join(&quot;, &quot;, head.AcceptPatch)}&quot;);
-foreach (Link shape in head.GetLinks(&quot;describedby&quot;)) Console.WriteLine(shape.Href);
+foreach (Link shape in head.GetLinks(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)) Console.WriteLine(shape.Href);
 
 record Person(string Name, int Age);</code></pre>
 <pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">let resource = try await client.read(url)
@@ -343,7 +343,7 @@ let person = try await client.read(url).decode(Person.self)          // Codable 
 // Headers and links only
 let head = try await client.head(url)
 print(head.contentLength ?? 0, head.allow, head.acceptPatch)
-for shape in head.links(&quot;describedby&quot;) { print(shape.href) }</code></pre>
+for shape in head.links(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;) { print(shape.href) }</code></pre>
 <pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">$resource = $client-&gt;read($url);
 $meta = $resource-&gt;metadata;
 echo $resource-&gt;status, ' ', $resource-&gt;contentType ?? '', ' ', $resource-&gt;etag ?? '', ' ', $meta-&gt;lastModified ?? '', &quot;\n&quot;;
@@ -356,7 +356,7 @@ $json = $client-&gt;read($url, accept: 'application/json')-&gt;json();   // obje
 // Headers and links only
 $head = $client-&gt;head($url);
 echo $head-&gt;contentLength ?? 0, ' ', implode(', ', $head-&gt;allow), ' ', implode(', ', $head-&gt;acceptPatch), &quot;\n&quot;;
-foreach ($head-&gt;links('describedby') as $shape) {
+foreach ($head-&gt;links('http://www.w3.org/ns/ldp#constrainedBy') as $shape) {
     echo $shape-&gt;href, &quot;\n&quot;;
 }</code></pre>
 <pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">val resource = client.read(url)
@@ -371,7 +371,7 @@ val json = client.read(url, accept = &quot;application/json&quot;).json()   // a
 
 // Headers and links only
 val head = client.head(url)
-println(&quot;${head.contentLength} ${head.allow} ${head.acceptPatch} ${head.links(&quot;describedby&quot;)}&quot;)</code></pre>
+println(&quot;${head.contentLength} ${head.allow} ${head.acceptPatch} ${head.links(&quot;http://www.w3.org/ns/ldp#constrainedBy&quot;)}&quot;)</code></pre>
 </div>
 
 <h3 id="streaming">Streaming large bodies</h3>
@@ -1044,7 +1044,7 @@ Link: &lt;https://www.w3.org/ns/lws#DataResource&gt;; rel=&quot;type&quot;</code
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-03; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>
