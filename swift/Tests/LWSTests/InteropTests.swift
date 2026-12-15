@@ -120,16 +120,21 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
         #expect(try await client.listSubscriptions(notifications.serviceEndpoint).collect().map(\.id).contains(subscription.url))
         try await client.unsubscribe(subscription.url)
 
-        // 12. Access requests and grants.
-        let policy = try AccessPolicy(actions: [AccessAction.read], assignee: credentials.agent, target: .storageResources(c),
-                                      constraints: [.purpose(url("https://purpose.example/interop"))])
-        let request = try await client.requestAccess(requests.serviceEndpoint, request: AccessRequest(storage: storage.id, access: [policy]))
+        // 12. Access requests and grants: ODRL policies of the LWS ODRL Access Profile.
+        let permission = try Permission(actions: [AccessAction.read], assignee: credentials.agent, targets: [.collection(c)],
+                                        constraints: [.purpose(url("https://purpose.example/interop"))])
+        let request = try await client.requestAccess(requests.serviceEndpoint,
+                                                     request: AccessRequest(storage: storage.id, access: [AccessPolicy(permissions: [permission])]))
         let gotRequest = try await client.getAccessRequest(request)
-        #expect(gotRequest.access[0].assignee == credentials.agent)
-        #expect(gotRequest.access[0].target?.values == [c.absoluteString])
+        #expect(gotRequest.access[0].profile == Vocabulary.odrlProfile)
+        #expect(gotRequest.access[0].permissions[0].assignee == credentials.agent)
+        #expect(gotRequest.access[0].permissions[0].targets.first?.source == c)
         #expect(try await client.listAccessRequests(requests.serviceEndpoint).collect().map(\.id).contains(request))
-        let grant = try await client.grantAccess(grants.serviceEndpoint, grant: AccessGrant(storage: storage.id, access: [policy]))
-        #expect(try await client.getAccessGrant(grant).access[0].actions == [AccessAction.read])
+        let agreement = try AccessPolicy(permissions: [permission.assigned(by: credentials.agent)])
+        let grant = try await client.grantAccess(grants.serviceEndpoint, grant: AccessGrant(storage: storage.id, access: [agreement]))
+        let gotGrant = try await client.getAccessGrant(grant)
+        #expect(gotGrant.access[0].types == [ResourceType.agreement])
+        #expect(gotGrant.access[0].permissions[0].actions == [AccessAction.read])
         try await client.revokeAccessGrant(grant)
         try await client.cancelAccessRequest(request)
         #expect(kind(await error { try await client.getAccessRequest(request) }) == "notFound")

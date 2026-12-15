@@ -25,8 +25,15 @@ public enum Vocabulary {
     public static let wellKnownOAuthProtectedResource = "/.well-known/oauth-protected-resource"
     /// The service type of an OpenID provider in a controlled identifier document.
     public static let openIDProviderService = namespace + "OpenIdProvider"
-    /// The LWS ODRL-based access profile.
+    /// The LWS ODRL Access Profile (`lws10-odrl-profile`): an access policy's `profile`, and the `conformsTo` of the
+    /// access request and grant services.
+    public static let odrlProfile = "https://www.w3.org/TR/lws10-odrl-profile/"
+    /// The JSON-LD context of the LWS ODRL Access Profile, which access requests and grants include beside ``context``.
+    public static let odrlContext = "https://www.w3.org/ns/lws/odrl/v1"
+    /// The access profile of the drafts before 15 December 2026 (deprecated, still recognised; now ``odrlProfile``).
     public static let accessProfile = namespace + "AccessProfile"
+    /// The datatype of a `dateTime` constraint's right operand.
+    public static let xsdDateTime = "xsd:dateTime"
     /// The public access assignee (`foaf:Agent`).
     public static let publicAgent = "http://xmlns.com/foaf/0.1/Agent"
 
@@ -91,7 +98,14 @@ public enum ResourceType {
     public static let accessRequest = "AccessRequest"
     /// An access grant.
     public static let accessGrant = "AccessGrant"
-    /// An access policy.
+    /// An access policy of an access request: an ODRL `Request`.
+    public static let odrlRequest = "Request"
+    /// An access policy of an access grant: an ODRL `Agreement`.
+    public static let agreement = "Agreement"
+    /// A target that is a container with everything in it: an ODRL `AssetCollection`.
+    public static let assetCollection = "AssetCollection"
+    /// The access policy type of the drafts before 15 December 2026 (deprecated, still read; policies are now ODRL
+    /// ``odrlRequest`` and ``agreement`` policies).
     public static let accessPolicy = "AccessPolicy"
 }
 

@@ -5,8 +5,9 @@ import Foundation
 public struct TokenExchangeOptions: Sendable {
     /// Allow plain-HTTP authorization servers beyond loopback hosts (testing only).
     public var allowInsecureHttp: Bool
-    /// Decides whether to trust an authorization server (its issuer, first argument) for a storage (second argument)
-    /// before any credential is sent to it. Default: trust every server that passes the discovery and HTTPS checks.
+    /// Decides whether to trust an authorization server (its issuer, first argument) for a token whose audience is the
+    /// second argument (the challenge's realm URI, or the storage of the drafts before 15 December 2026) before any
+    /// credential is sent to it. Default: trust every server that passes the discovery and HTTPS checks.
     ///
     /// A malicious storage can name any authorization server. Self-signed tokens are audience-bound to that
     /// server, but static OpenID or SAML tokens may not be: use this filter or audience-restricted tokens.
@@ -38,39 +39,54 @@ public struct TokenExchangeOptions: Sendable {
 }
 
 /// The LWS authorization flow of the LWS OAuth Profile (`lws10-oauth`: OAuth 2.0 protected resource metadata, RFC 9728,
-/// and token exchange, RFC 8693):
+/// and token exchange, RFC 8693), as it stands since 15 December 2026:
 ///
-/// 1. a request is answered `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage
-///    that holds the resource;
-/// 2. the metadata URL must be on the requested origin; the metadata (read without following a redirect) must name
-///    the requested URL as its `resource`; the storage's description must put its root on the requested origin;
+/// 1. a request is answered `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"`; the realm, an
+///    absolute URI, is the protection space of the resource and the audience of a token for it;
+/// 2. the metadata URL must be on the requested origin, and the metadata (read without following a redirect) must
+///    name the requested URL as its `resource`;
 /// 3. the first of the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted) and passes the
 ///    optional filter is the issuer; its metadata is read from `/.well-known/lws-configuration` (never following a
 ///    redirect) and its `issuer` checked;
-/// 4. the ``CredentialProvider``'s subject token is exchanged for an access token with `resource` = the storage;
+/// 4. the ``CredentialProvider``'s subject token is exchanged for an access token with `resource` = the requested URL
+///    (RFC 8707), and the token's `aud` must include the realm: a token for another realm is neither presented nor
+///    cached;
 /// 5. the request is sent again with the token, even where its URL lies outside the token's scope, as it has just
 ///    passed the checks; later the token is sent ahead (until 30 seconds before it expires) to every URL inside the
-///    storage or its root, and nowhere else: a `401` elsewhere runs the checks again and reuses it.
+///    realm, taken as a directory, and nowhere else: a `401` elsewhere runs the checks and asks for a token again,
+///    since the authorization server's mapping of that URL to the realm is half of the realm binding.
 ///
-/// A challenge with `as_uri` and `realm` instead, as in the drafts before 19 October 2026, is still followed: the
-/// realm must contain the request URL, `as_uri` is the issuer, and the realm the storage and the token's only scope.
-/// A challenge that fails a check is not acted on: a token the request carried stays cached.
+/// A challenge with `resource_metadata` and no `realm`, as in the drafts from 19 October to 14 December 2026, is still
+/// followed: the `401` must also link to the storage, whose description must put its root on the requested origin,
+/// and the token is for the storage, sent ahead to URLs inside the storage or its root (a `401` elsewhere reuses it).
+/// So is a challenge with `as_uri` and `realm` instead, as in the drafts before 19 October 2026: the realm must contain
+/// the request URL, `as_uri` is the issuer, and the realm the token's audience and only scope. A challenge that fails
+/// a check is not acted on: a token the request carried stays cached.
 ///
-/// Concurrent requests share a single in-flight exchange per issuer and storage.
+/// Concurrent requests share a single in-flight exchange per issuer, audience and requested resource.
 public actor TokenExchangeAuthenticator: Authenticator {
     /// The credential provider.
     public nonisolated let credentials: any CredentialProvider
     private let options: TokenExchangeOptions
     private let transport: any HTTPTransport
 
-    /// Where a challenge leads: the authorization server, the storage the token is for, and the URLs it is sent to.
+    /// Where a challenge leads: the authorization server, the token's audience, what the token request names, and
+    /// the URLs the token is sent to.
     private struct Target: Sendable {
         let issuerText: String
         let issuer: URL
+        /// The token's audience: the realm URI, or the storage of the drafts before 15 December 2026 (the cache key,
+        /// the filter's and the credential context's).
         let storage: URL
+        /// The token request's `resource`: the requested URL in the realm flow, else the storage (or the realm).
+        let resource: URL
+        /// The realm URI whose presence in the token's `aud` is checked (the realm flow only).
+        let realm: URL?
         let scopes: [URL]
 
         var key: String { issuerText + " " + storage.absoluteString }
+        /// One exchange at a time per audience and requested resource.
+        var exchangeKey: String { key + " " + resource.absoluteString }
     }
 
     private struct Entry: Sendable {
@@ -109,15 +125,20 @@ public actor TokenExchangeAuthenticator: Authenticator {
         return r
     }
 
-    /// - Throws: ``LWSError/authentication(_:)`` when a discovery check fails (the metadata is on another origin or
-    ///   describes another resource, the storage root is on another origin, …), the request URL is outside the realm
-    ///   of a challenge of the drafts before 19 October 2026, no authorization server is secure and accepted, or the
-    ///   token exchange failed. A cached token stays in use when the challenge is refused.
+    /// - Throws: ``LWSError/authentication(_:)`` when a discovery check fails (the realm is not an absolute URI, the
+    ///   metadata is on another origin or describes another resource, the storage root is on another origin, …), the
+    ///   request URL is outside the realm of a challenge of the drafts before 19 October 2026, no authorization server
+    ///   is secure and accepted, the token exchange failed, or the token's `aud` does not include the realm. A cached
+    ///   token stays in use when the challenge is refused.
     public func handleChallenge(_ request: AuthRequest, response: AuthResponse) async throws -> Bool {
         let challenges = response.challenges
         let target: Target
         if let c = challenges.first(where: { $0.isScheme("Bearer") && $0.resourceMetadata != nil }) {
-            target = try await discover(request.url, c.resourceMetadata!, response.headers)
+            if let realm = c.realm {
+                target = try await realmTarget(request.url, c.resourceMetadata!, realm)
+            } else {
+                target = try await discover(request.url, c.resourceMetadata!, response.headers)
+            }
         } else if let c = challenges.first(where: { $0.isScheme("Bearer") && $0.asURI != nil && $0.realm != nil }) {
             target = try legacyTarget(request.url, c.asURI!, c.realm!)
         } else {
@@ -128,8 +149,11 @@ public actor TokenExchangeAuthenticator: Authenticator {
         if let sent = request.headers.first("Authorization"), let cached = tokens[target.key], "Bearer " + cached.token.value == sent {
             tokens[target.key] = nil
         }
+        // A token for a realm is reused only inside its scope: elsewhere the authorization server's mapping of the URL
+        // to the realm, half of the realm binding, needs a token request of its own.
+        let reusable = target.realm == nil || target.scopes.contains { URLs.contains(realm: $0, request.url) }
         let token: AccessToken
-        if let cached = tokens[target.key], cached.token.isValid(at: options.now(), margin: options.refreshMargin) {
+        if reusable, let cached = tokens[target.key], cached.token.isValid(at: options.now(), margin: options.refreshMargin) {
             token = cached.token  // obtained concurrently, or for another URL of the storage: reuse it
         } else {
             token = try await obtain(target).token
@@ -156,7 +180,7 @@ public actor TokenExchangeAuthenticator: Authenticator {
     public func accessToken(issuer: String, storage: String) async throws -> AccessToken {
         guard let issuerURL = URLs.resolve(issuer, against: nil) else { throw LWSError.invalidArgument("Not an absolute URL: \(issuer)") }
         guard let storageURL = URLs.resolve(storage, against: nil) else { throw LWSError.invalidArgument("Not an absolute URL: \(storage)") }
-        let target = Target(issuerText: issuer, issuer: issuerURL, storage: storageURL, scopes: [storageURL])
+        let target = Target(issuerText: issuer, issuer: issuerURL, storage: storageURL, resource: storageURL, realm: nil, scopes: [storageURL])
         if let e = tokens[target.key], e.token.isValid(at: options.now(), margin: options.refreshMargin) { return e.token }
         try requireSecure(issuerURL, "authorization server")
         return try await obtain(target).token
@@ -172,8 +196,36 @@ public actor TokenExchangeAuthenticator: Authenticator {
 
     // MARK: - Discovery
 
-    /// The checks of a challenge with `resource_metadata` (LWS OAuth Profile, `lws10-oauth`, "Discovery Validation by a Client"), in order,
-    /// and the authorization server it leads to.
+    /// The checks of a challenge with `realm` and `resource_metadata` (LWS OAuth Profile since 15 December 2026,
+    /// "Discovery Validation by a Client"), in order, and the authorization server it leads to. No storage
+    /// description is read; the token request names the requested URL, and the token's audience is checked against
+    /// the realm once it is issued.
+    private func realmTarget(_ requestURL: URL, _ metadataText: String, _ realmText: String) async throws -> Target {
+        guard URLs.hasScheme(realmText.trimmingCharacters(in: .whitespaces)), let realm = URLs.resolve(realmText, against: nil) else {
+            throw LWSError.authFailure("The challenge realm of \(requestURL.absoluteString) is not an absolute URI: \(realmText)")
+        }
+        guard let metadataURL = URLs.resolve(metadataText, against: requestURL), URLs.isHTTP(metadataURL) else {
+            throw LWSError.authFailure("The challenge resource_metadata is not an http(s) URL: \(metadataText)")
+        }
+        guard URLs.sameOrigin(metadataURL, requestURL) else {
+            throw LWSError.authFailure("The protected resource metadata \(metadataURL.absoluteString) is not on the origin of \(requestURL.absoluteString)")
+        }
+        let resourceMetadata = try await protectedResourceMetadata(metadataURL)
+        guard URLs.isSameResource(resourceMetadata.resource, requestURL) else {
+            throw LWSError.authFailure("The protected resource metadata \(metadataURL.absoluteString) describes \(resourceMetadata.resource), "
+                + "not \(requestURL.absoluteString)")
+        }
+        for issuerText in resourceMetadata.authorizationServers {
+            guard let issuer = URLs.resolve(issuerText, against: nil), URLs.isHTTP(issuer), isSecure(issuer) else { continue }
+            if let filter = options.authorizationServerFilter, !filter(issuer, realm) { continue }
+            return Target(issuerText: issuerText, issuer: issuer, storage: realm, resource: requestURL, realm: realm, scopes: [realm])
+        }
+        throw LWSError.authFailure("None of the authorization servers of \(metadataURL.absoluteString) "
+            + "(\(resourceMetadata.authorizationServers.joined(separator: ", "))) uses HTTPS and passes the authorization server filter")
+    }
+
+    /// The checks of a challenge with `resource_metadata` and no `realm` (the LWS OAuth Profile from 19 October to
+    /// 14 December 2026, "Discovery Validation by a Client"), in order, and the authorization server it leads to.
     private func discover(_ requestURL: URL, _ metadataText: String, _ headers: HTTPHeaders) async throws -> Target {
         guard let metadataURL = URLs.resolve(metadataText, against: requestURL), URLs.isHTTP(metadataURL) else {
             throw LWSError.authFailure("The challenge resource_metadata is not an http(s) URL: \(metadataText)")
@@ -201,7 +253,7 @@ public actor TokenExchangeAuthenticator: Authenticator {
         for issuerText in resourceMetadata.authorizationServers {
             guard let issuer = URLs.resolve(issuerText, against: nil), URLs.isHTTP(issuer), isSecure(issuer) else { continue }
             if let filter = options.authorizationServerFilter, !filter(issuer, storage) { continue }
-            return Target(issuerText: issuerText, issuer: issuer, storage: storage, scopes: [storage, root])
+            return Target(issuerText: issuerText, issuer: issuer, storage: storage, resource: storage, realm: nil, scopes: [storage, root])
         }
         throw LWSError.authFailure("None of the authorization servers of \(metadataURL.absoluteString) "
             + "(\(resourceMetadata.authorizationServers.joined(separator: ", "))) uses HTTPS and passes the authorization server filter")
@@ -223,7 +275,7 @@ public actor TokenExchangeAuthenticator: Authenticator {
         if let filter = options.authorizationServerFilter, !filter(issuer, realm) {
             throw LWSError.authFailure("Authorization server \(asText) was rejected by the authorization server filter")
         }
-        return Target(issuerText: asText, issuer: issuer, storage: realm, scopes: [realm])
+        return Target(issuerText: asText, issuer: issuer, storage: realm, resource: realm, realm: nil, scopes: [realm])
     }
 
     /// Reads protected resource metadata, without credentials or redirects. It is not cached: it describes one
@@ -260,14 +312,15 @@ public actor TokenExchangeAuthenticator: Authenticator {
 
     private func obtain(_ target: Target) async throws -> Entry {
         let key = target.key
-        if let running = inflight[key] { return try await running.value }
+        let exchangeKey = target.exchangeKey
+        if let running = inflight[exchangeKey] { return try await running.value }
         let task = Task<Entry, any Error> {
-            defer { self.inflight[key] = nil }
+            defer { self.inflight[exchangeKey] = nil }
             let entry = Entry(scopes: target.scopes, token: try await self.exchange(target))
             self.tokens[key] = entry
             return entry
         }
-        inflight[key] = task
+        inflight[exchangeKey] = task
         return try await task.value
     }
 
@@ -285,7 +338,7 @@ public actor TokenExchangeAuthenticator: Authenticator {
         }
         let form = [
             ("grant_type", Vocabulary.grantTypeTokenExchange),
-            ("resource", target.storage.absoluteString),
+            ("resource", target.resource.absoluteString),
             ("subject_token", subjectToken),
             ("subject_token_type", self.credentials.tokenType),
         ].map { Self.formEncode($0.0) + "=" + Self.formEncode($0.1) }.joined(separator: "&")
@@ -299,7 +352,27 @@ public actor TokenExchangeAuthenticator: Authenticator {
                 error: error, errorDescription: description, status: r.status)
         }
         guard let json else { throw LWSError.authFailure("The token endpoint returned no JSON object", status: r.status) }
-        return try AccessToken.fromTokenResponse(json, now: options.now())
+        let token = try AccessToken.fromTokenResponse(json, now: options.now())
+        // The audience check (client MUST): a token whose aud does not include the realm is not presented.
+        if let realm = target.realm, !Self.audienceIncludes(token.value, realm) {
+            throw LWSError.authFailure("The access token from \(target.issuerText) for \(target.resource.absoluteString) is not for the realm "
+                + "\(realm.absoluteString): its aud does not include it")
+        }
+        return token
+    }
+
+    /// Whether a JWT access token's `aud` (a string or an array of strings) includes `realm`, compared as a protected
+    /// resource metadata `resource` is (scheme and host case-insensitively, a default port dropped). A token that is not
+    /// a JWT, or has no `aud`, does not.
+    static func audienceIncludes(_ token: String, _ realm: URL) -> Bool {
+        guard let claims = try? JWT.decodeClaims(token) else { return false }
+        let audiences: [String]
+        switch claims["aud"] {
+        case .string(let s)?: audiences = [s]
+        case .array(let a)?: audiences = a.compactMap(\.stringValue)
+        default: audiences = []
+        }
+        return audiences.contains { URLs.isSameResource($0, realm) }
     }
 
     private func serverMetadata(_ issuerText: String, _ issuer: URL) async throws -> AuthorizationServerMetadata {

@@ -1,12 +1,13 @@
 # LWS Client for Swift
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as of the drafts of 14 December 2026 (`w3c/lws-protocol` dee55cc: the core editor's draft of
-14 December 2026, which is the Working Draft of 3 December with its new Metadata section, and the LWS OAuth Profile):
+specifications, as of the drafts of 15 December 2026 (`w3c/lws-protocol` c7e94f0: the core editor's draft of
+15 December 2026, which is the Working Draft of 3 December with its new Metadata section, the LWS OAuth Profile, whose
+token audience is the realm of a `401`, and the LWS ODRL Access Profile, an ODRL profile):
 discovery, resources and containers, linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and
 OAuth 2.0 token exchange (the LWS OAuth Profile, `lws10-oauth`) with the OpenID Connect / SAML 2.0 / self-signed
 (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature verification,
-access requests and grants, and the type index / type search services.
+access requests and grants (ODRL `Request` and `Agreement` policies), and the type index / type search services.
 
 * Swift 6 (language mode 6, strict concurrency); macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, and Linux
 * `async throws` operations that honour task cancellation; listings are lazy `AsyncSequence`s; options and models are
@@ -82,7 +83,7 @@ Runnable versions live in [`Examples/`](Examples): `Quickstart`, `SelfSignedAuth
 | Auth | `Authenticator` (`authorize`, `handleChallenge`, `authorizeRetry`); `TokenExchangeAuthenticator` (`TokenExchangeOptions`: `allowInsecureHttp`, `authorizationServerFilter`, `transport`, `refreshMargin`, `timeout`; `accessToken(issuer:storage:)`, `clear()`); `BearerTokenAuthenticator` (a token or a supplier, optional realm); `ProtectedResourceMetadata`, `AuthorizationServerMetadata` |
 | Auth suites | `OpenIDCredentials`, `SAMLCredentials`, `SelfSignedCredentials.forAgent(_:key:keyID:)` / `.didKey(_:)` (ES256, EdDSA); `SigningKey` / `VerificationKey` (generate, JWK import and export), `DIDKey`, `ControlledIdentifierDocument`, `JWT` |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `Notification.parse`; `WebhookVerifier` (RFC 9421 + RFC 9530) |
-| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; `AccessRequest`, `AccessGrant`, `AccessPolicy`, `AccessTarget`, `Constraint` factories |
+| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; `AccessRequest`, `AccessGrant` (`approving(_:assigner:)`), `AccessPolicy` (`permissions`, `uid`, `profile`), `Permission`, `AccessTarget` (`.resource`, `.collection`), `Constraint` factories |
 | Type index / search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`; `TypeQuery` value (`allOf`, `anyOf`, `relation(_:)`) |
 | HTTP primitives | `LinkHeader`/`Link` (RFC 8288), `WWWAuthenticate`/`AuthChallenge`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457), `Slug`, `HTTPHeaders` |
 | JSON | `JSONValue` (with literals) and `JSONObject`, which keeps member order, so documents round-trip unchanged |
@@ -130,7 +131,7 @@ Every error the client throws is an `LWSError`:
 |---|---|
 | `.badRequest`, `.unauthorized`, `.forbidden`, `.notFound`, `.methodNotAllowed`, `.notAcceptable`, `.conflict`, `.gone`, `.preconditionFailed`, `.unsupportedMediaType`, `.unprocessableContent`, `.notImplemented`, `.insufficientStorage` | the status of the same name; each carries the `HTTPError` (`status`, `method`, `url`, `headers`, `problem`, `body`, `challenges`, `allow`, `acceptPatch`, `acceptQuery`) |
 | `.http(HTTPError)` | any other error status (5xx: the LWS "unknown error") |
-| `.authentication(AuthenticationError)` (`message`, `error`, `errorDescription`, `status`) | a discovery check (protected resource metadata, storage root), the realm, HTTPS, filter or issuer checks failed, or the token exchange was refused |
+| `.authentication(AuthenticationError)` (`message`, `error`, `errorDescription`, `status`) | a discovery check (protected resource metadata, storage root), the realm, HTTPS, filter or issuer checks failed, the token exchange was refused, or the token's `aud` does not include the realm |
 | `.protocolError(String)` | the server response violates the specification |
 | `.signatureVerification(String)` | a webhook delivery failed verification |
 | `.transport(TransportError)` (`message`, `isTimeout`, `underlying`) | no response: connection failure or timeout |
@@ -168,18 +169,26 @@ let bot = TokenExchangeAuthenticator(
 // Keep an identity across runs: persist key.jwk (secret) and reload it with SigningKey(jwk:).
 ```
 
-The flow: a `401` names the resource's protected resource metadata (`WWW-Authenticate: Bearer
-resource_metadata="…"`, RFC 9728) and links to its storage (`rel="https://www.w3.org/ns/lws#storage"`). Before it
-asks for a token the authenticator checks, in this order, that the metadata URL is on the requested origin, that the
-metadata's `resource` is the requested URL itself, and that the storage description puts the storage root on the
-requested origin; the first of the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted, or
-`allowInsecureHttp` for tests) and passes the filter is the issuer, whose `issuer` metadata must match. The token is
-requested for the storage (`resource=<storage>`), cached per issuer and storage, and sent ahead to URLs inside the
-storage and its root (the longest scope wins). The retry of the request that drew the `401` carries it even outside
-that scope, as its URL has just passed the checks; a later `401` outside the scope runs the checks again and reuses
-the cached token without a second exchange. Storage descriptions are kept until `clear()`; protected resource
-metadata, which describes one resource, is read each time. The `as_uri`/`realm` challenge of the drafts before
-19 October 2026 is still followed: the realm must contain the request URL, and is the token's resource and scope.
+The flow (the LWS OAuth Profile since 15 December 2026): a `401` names the resource's realm, an absolute URI that
+is the token's audience, and its protected resource metadata (`WWW-Authenticate: Bearer realm="…",
+resource_metadata="…"`, RFC 9728). Before it asks for a token the authenticator checks, in this order, that the realm
+is an absolute URI, that the metadata URL is on the requested origin and that the metadata's `resource` is the
+requested URL itself; the first of the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted, or
+`allowInsecureHttp` for tests) and passes the filter (asked with the realm) is the issuer, whose `issuer` metadata must
+match. The token is requested for the URL that drew the `401` (`resource=<request URL>`, RFC 8707), and its `aud`
+must include the realm: a token for another realm is neither presented nor cached. It is cached per issuer and realm
+and sent ahead to URLs inside the realm, taken as a directory. The retry of the request that drew the `401` carries it
+even outside that scope, as its URL has just passed the checks; a later `401` outside the scope runs the checks and
+asks for a token again, as the authorization server's mapping of that URL to the realm is half of the realm binding.
+Protected resource metadata, which describes one resource, is read each time.
+
+Earlier challenges are still followed. One with `resource_metadata` and no `realm` (the drafts from 19 October to
+14 December 2026) also links to its storage (`rel="https://www.w3.org/ns/lws#storage"`), whose description must put
+the storage root on the requested origin; the token is requested for the storage (`resource=<storage>`), cached per
+issuer and storage, sent ahead to URLs inside the storage and its root (the longest scope wins), and reused by a later
+`401` outside them without a second exchange. Storage descriptions are kept until `clear()`. The `as_uri`/`realm`
+challenge of the drafts before 19 October 2026 is followed too: the realm must contain the request URL, and is the
+token's resource and scope.
 
 Security behaviour: every check comes before a cached token is touched, so a decoy `401` cannot evict a working
 token. Discovery and metadata requests carry no credentials, and they and the token request never follow
@@ -187,7 +196,28 @@ redirects: a `3xx`, or a response from another URL than the one requested, is an
 requests follow redirects in the client (at most 10), authorizing each hop for its own URL, so a token never leaves
 its scope but in that retry; an explicit `Authorization` header survives same-origin redirects only. `POST` is never sent twice except
 for the one retry after a handled `401`. `TokenExchangeAuthenticator` is an actor: concurrent requests share one
-in-flight exchange per issuer and storage.
+in-flight exchange per issuer, realm (or storage) and requested resource.
+
+## Access requests and grants
+
+```swift
+let permission = try Permission(actions: [AccessAction.read], assignee: "https://id.example/agent",
+                                targets: [.collection(photos, refinements: [.formatAnyOf(["image/jpeg", "image/png"])])],
+                                constraints: [.purpose(URL(string: "https://purpose.example/research")!)])
+let request = try await client.requestAccess(requests, request: AccessRequest(storage: storage.id,
+                                                                             access: [AccessPolicy(permissions: [permission])]))
+let got = try await client.getAccessRequest(request)
+let grant = try await client.grantAccess(grants, grant: AccessGrant.approving(got, assigner: "https://id.example/owner"))
+```
+
+Each policy follows the LWS ODRL Access Profile (`Vocabulary.odrlProfile`): a request's policies are written as ODRL
+`Request`s and a grant's as `Agreement`s, each with the profile and its permissions; a grant's permissions name their
+assigner. A target is a single resource (`.resource`; a container this way does not cover its members) or the asset
+collection of a container (`.collection`), narrowed by refinements (`format`, `type`). Constraints are `purpose`,
+`client` and `dateTime` (`notBefore`, `notAfter`); a URI right operand is written as a node object `{"id": …}` and a
+time as `{"@value": …, "type": "xsd:dateTime"}`. Documents carry both contexts (`Vocabulary.context`,
+`Vocabulary.odrlContext`). A policy of the drafts before 15 December 2026 still parses, as one permission whose targets
+are its target's values, and is written again in the new shape.
 
 ## Moving resources
 

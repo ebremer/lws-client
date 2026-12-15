@@ -621,6 +621,18 @@ import Testing
         s.replacingOccurrences(of: "{A}", with: originA).replacingOccurrences(of: "{B}", with: originB)
     }
 
+    /// The access token a case's authorization server issues: its `accessToken`; else the JWT of its
+    /// `accessTokenClaims` ({A} and {B} replaced), with the header `{"alg":"ES256","typ":"at+jwt"}` and the signature
+    /// segment `c2ln`, which clients do not verify; else `token-1`, the fixture's shared token response.
+    private static func accessToken(_ c: JSONValue) -> String {
+        if let token = c["accessToken"]?.stringValue { return token }
+        if let claims = c["accessTokenClaims"], !claims.isNull {
+            let header = Base64URL.encode(Data(#"{"alg":"ES256","typ":"at+jwt"}"#.utf8))
+            return header + "." + Base64URL.encode(Data(expand(claims.serialized()).utf8)) + ".c2ln"
+        }
+        return Fixtures.load("discovery.json")["tokenResponse"]!["access_token"]!.str
+    }
+
     /// `conformance/fixtures/discovery.json`, each case through the authenticator against a fake server that answers
     /// as the fixture describes.
     @Test(arguments: Fixtures.names("discovery.json"))
@@ -628,9 +640,10 @@ import Testing
         let c = Fixtures.case("discovery.json", name)
         let server = FakeServer()
         let request = Self.expand(c["request"]!.str)
+        let bearer = "Bearer " + Self.accessToken(c)
         let challenge = HTTPHeaders(c["challenge"]!.object.map { ($0.key, Self.expand($0.value.str)) })
         server.on("GET", request) { r in
-            r.header("Authorization") == "Bearer token-1" ? Respond.text(200, "ok") : HTTPResponse(url: url("about:blank"), status: 401, headers: challenge)
+            r.header("Authorization") == bearer ? Respond.text(200, "ok") : HTTPResponse(url: url("about:blank"), status: 401, headers: challenge)
         }
         for d in c["documents"]!.object {
             let status = Int(d.value["status"]!.intValue!)
@@ -638,7 +651,9 @@ import Testing
             let body = d.value["body"]!.isNull ? Data() : Data(Self.expand(d.value["body"]!.serialized()).utf8)
             server.on("GET", Self.expand(d.key)) { _ in HTTPResponse(url: url("about:blank"), status: status, headers: headers, body: body) }
         }
-        let tokenResponse = Fixtures.load("discovery.json")["tokenResponse"]!.serialized()
+        var tokenBody = Fixtures.load("discovery.json")["tokenResponse"]!.object
+        tokenBody["access_token"] = .string(Self.accessToken(c))
+        let tokenResponse = JSONValue.object(tokenBody).serialized()
         server.on("POST", Self.originA + "/as/token") { _ in Respond.json(200, tokenResponse) }
         let auth = TokenExchangeAuthenticator(credentials: OpenIDCredentials(idToken: "id-token"), options: TokenExchangeOptions(transport: server))
         let client = LWSClient(options: LWSClientOptions(transport: server, authenticator: auth))
@@ -647,7 +662,7 @@ import Testing
         let failure = await error { try await client.read(url(request)) }
         let outcomes = ["ok": "none", "AuthenticationError": "authentication", "UnauthorizedError": "unauthorized"]
         #expect(kind(failure) == outcomes[e["outcome"]!.str], "\(String(describing: failure))")
-        if failure == nil { #expect(server.requests.last?.header("Authorization") == "Bearer token-1") }
+        if failure == nil { #expect(server.requests.last?.header("Authorization") == bearer) }
         let posts = server.requests.filter { $0.method == "POST" }
         if let t = e["tokenRequest"], !t.isNull {
             #expect(posts.map(\.url.absoluteString) == [Self.expand(t["endpoint"]!.str)])
@@ -663,7 +678,7 @@ import Testing
             let target = Self.expand(t["request"]!.str)
             server.on("GET", target) { _ in Respond.text(200, "ok") }
             _ = try await client.read(url(target))
-            #expect(server.requests.last?.header("Authorization") == (t["sendsToken"]!.boolValue! ? "Bearer token-1" : nil), "\(target)")
+            #expect(server.requests.last?.header("Authorization") == (t["sendsToken"]!.boolValue! ? bearer : nil), "\(target)")
         }
     }
 

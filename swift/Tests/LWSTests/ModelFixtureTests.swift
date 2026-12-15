@@ -128,7 +128,7 @@ import Testing
         let sharing = try #require(s.service(custom["type"]!.str))
         #expect(sharing.id?.absoluteString == custom["id"]!.str)
         #expect(sharing.serviceEndpoint.absoluteString == custom["serviceEndpoint"]!.str)
-        #expect(s.accessGrantService?.conformsTo == [Vocabulary.accessProfile])
+        #expect(s.accessGrantService?.conformsTo == [Vocabulary.odrlProfile])
         #expect(s.capability("https://feature.example/PatchSupport")?.property("format") != nil)
         #expect(s.services(ServiceType.storageRoot).count == 1)
 
@@ -348,68 +348,121 @@ import Testing
         #expect(results.items[0].hasType("https://schema.org/Person"))
     }
 
+    /// The first policy and its first permission of an access document, in the shape of `access.json`'s
+    /// expectations.
+    private func describeAccess(_ doc: some AccessDocument) -> JSONValue {
+        func optional(_ s: String?) -> JSONValue {
+            guard let s else { return .null }
+            return .string(s)
+        }
+        func pairs(_ list: [Constraint]) -> JSONValue {
+            .array(list.map { c -> JSONValue in .array([.string(c.leftOperand), .string(c.operator)]) })
+        }
+        let policy = doc.access[0]
+        let permission = policy.permissions[0]
+        var targets: [JSONValue] = []
+        for t in permission.targets {
+            var o = JSONObject()
+            o["collection"] = .bool(t.isCollection)
+            o["resource"] = optional(t.resource?.absoluteString)
+            o["source"] = optional(t.source?.absoluteString)
+            o["refinements"] = pairs(t.refinements)
+            targets.append(.object(o))
+        }
+        var o = JSONObject()
+        o["id"] = optional(doc.id?.absoluteString)
+        o["types"] = LWSJSON.strings(doc.types)
+        o["storage"] = .string(doc.storage.absoluteString)
+        o["inbox"] = optional(doc.inbox?.absoluteString)
+        o["policyTypes"] = LWSJSON.strings(policy.types)
+        o["uid"] = optional(policy.uid)
+        o["profile"] = optional(policy.profile)
+        o["actions"] = LWSJSON.strings(permission.actions)
+        o["assignee"] = .string(permission.assignee)
+        o["assigner"] = optional(permission.assigner)
+        o["targets"] = .array(targets)
+        o["constraints"] = pairs(permission.constraints)
+        return .object(o)
+    }
+
     @Test func accessFixture() throws {
         let f = Fixtures.load("responses/access.json")
         let request = try AccessRequest.parse(f["request"]!)
-        #expect(request.storage.absoluteString == "https://storage.example/")
-        #expect(request.inbox?.absoluteString == "https://id.example/agent/inbox/")
-        #expect(request.access.count == 1)
-        let policy = request.access[0]
-        #expect(policy.actions == ["read", "create"])
-        #expect(policy.assignee == "https://id.example/agent")
-        #expect(policy.target?.type == "StorageResource")
-        #expect(policy.target?.values == ["https://storage.example/root/projects/"])
-        #expect(policy.constraints.count == 2)
-        #expect(policy.constraints[0].leftOperand == "purpose")
-        #expect(policy.constraints[1].operator == "lteq")
+        #expect(describeAccess(request) == f["expected"]!["request"]!)
         #expect(request.raw.map { JSONValue.object($0) } == f["request"]!)
-        #expect(JSONValue.object(request.json) == f["request"]!)
+        #expect(JSONValue.object(request.json) == f["request"]!, "\(request.json)")
 
         let grant = try AccessGrant.parse(f["grant"]!)
-        #expect(grant.access[0].constraints[0].rightOperand.strings == ["image/jpeg", "image/png"])
-        #expect(JSONValue.object(grant.json) == f["grant"]!)
+        #expect(describeAccess(grant) == f["expected"]!["grant"]!)
+        #expect(JSONValue.object(grant.json) == f["grant"]!, "\(grant.json)")
+        #expect(grant.access[0].permissions[0].targets[1].refinements[0].rightOperand.strings == ["image/jpeg", "image/png"])
         #expect(kind(syncError { try AccessGrant.parse(f["request"]!) }) == "protocolError")
         #expect(kind(syncError { try AccessRequest.parse(f["grant"]!) }) == "protocolError")
+
+        // A request of the drafts before 15 December 2026: one permission; written again in the new shape.
+        let earlier = try AccessRequest.parse(f["earlierDrafts"]!["request"]!)
+        #expect(describeAccess(earlier) == f["earlierDrafts"]!["expected"]!)
+        let rewritten = JSONValue.object(earlier.json)
+        #expect(rewritten["access"]?[0]?["type"] == LWSJSON.strings([ResourceType.odrlRequest]))
+        #expect(rewritten["access"]?[0]?["profile"]?.stringValue == Vocabulary.odrlProfile)
+        #expect(rewritten["access"]?[0]?["permission"]?.arrayValue?.count == 1)
 
         // The builder expectation: the same request built from parts.
         let built = try AccessRequest(
             storage: url("https://storage.example/"),
-            access: [AccessPolicy(actions: ["read", "create"], assignee: "https://id.example/agent",
-                                  target: .storageResources(url("https://storage.example/root/projects/")),
-                                  constraints: [.purpose(url("https://purpose.example/collaboration")), .notAfter(iso("2026-06-09T10:00:00Z"))])],
+            access: [AccessPolicy(permissions: [
+                Permission(actions: ["read", "create"], assignee: "https://id.example/agent",
+                           targets: [.collection(url("https://storage.example/root/projects/"))],
+                           constraints: [.purpose(url("https://purpose.example/collaboration")), .notAfter(iso("2026-06-09T10:00:00Z"))]),
+            ], uid: "https://id.example/agent/requests/1#policy")],
             inbox: url("https://id.example/agent/inbox/"))
         #expect(JSONValue.object(built.json) == f["request"]!, "\(built.json)")
         #expect(built.raw == nil)
 
-        let approving = AccessGrant.approving(built)
+        let approving = try AccessGrant.approving(built, assigner: "https://id.example/owner")
         #expect(approving.types == ["AccessGrant"])
-        #expect(approving.access == built.access)
+        #expect(approving.access[0].permissions[0].assigner == "https://id.example/owner")
+        #expect(approving.access[0].permissions[0].targets == built.access[0].permissions[0].targets)
+        #expect(JSONValue.object(approving.json)["access"]?[0]?["type"] == LWSJSON.strings([ResourceType.agreement]))
 
-        // Builders validate the required fields.
-        #expect(kind(syncError { try AccessPolicy(actions: [], assignee: "https://id.example/agent") }) == "invalidArgument")
-        #expect(kind(syncError { try AccessPolicy(actions: ["read"], assignee: "agent") }) == "invalidArgument")
+        // Builders validate the required fields; a grant's permissions name their assigner.
+        let target = [AccessTarget.resource(url("https://s.example/a"))]
+        #expect(kind(syncError { try Permission(actions: [], assignee: "https://id.example/agent", targets: target) }) == "invalidArgument")
+        #expect(kind(syncError { try Permission(actions: ["read"], assignee: "agent", targets: target) }) == "invalidArgument")
+        #expect(kind(syncError { try Permission(actions: ["read"], assignee: "https://id.example/agent", targets: []) }) == "invalidArgument")
+        #expect(kind(syncError { try AccessPolicy(permissions: []) }) == "invalidArgument")
         #expect(kind(syncError { try AccessRequest(storage: url("https://s.example/"), access: []) }) == "invalidArgument")
-        #expect(kind(syncError { try AccessTarget(type: "Container", values: []) }) == "invalidArgument")
+        let unassigned = try AccessPolicy(permissions: [Permission(actions: ["read"], assignee: "https://id.example/agent", targets: target)])
+        #expect(kind(syncError { try AccessGrant(storage: url("https://s.example/"), access: [unassigned]) }) == "invalidArgument")
+        #expect(try AccessRequest(storage: url("https://s.example/"), access: [unassigned]).access.count == 1)
         #expect(kind(syncError { try AccessRequest.parse(try JSONValue(parsing: #"{"type":"AccessRequest","storage":"https://s.example/","access":[]}"#)) })
             == "protocolError")
         #expect(kind(syncError { try AccessRequest.parse(try JSONValue(parsing: #"{"type":"AccessRequest","access":[{}]}"#)) }) == "protocolError")
     }
 
     @Test func constraintFactories() throws {
-        func text(_ c: Constraint) -> String { "\(c.leftOperand) \(c.operator) \(c.rightOperand.serialized())" }
-        #expect(text(.purpose(url("https://p.example/x"))) == #"purpose eq "https://p.example/x""#)
-        #expect(text(.purposeAnyOf([url("https://p.example/a"), url("https://p.example/b")]))
-            == #"purpose isAnyOf ["https://p.example/a","https://p.example/b"]"#)
-        #expect(text(.client(url("https://app.example/id"))) == #"client eq "https://app.example/id""#)
-        #expect(text(.format("image/png")) == #"format eq "image/png""#)
-        #expect(text(.formatAnyOf(["image/png", "image/jpeg"])) == #"format isAnyOf ["image/png","image/jpeg"]"#)
-        #expect(text(.type(url("https://schema.org/Person"))) == #"type eq "https://schema.org/Person""#)
-        #expect(text(.typeAnyOf([url("https://schema.org/Person")])) == #"type isAnyOf ["https://schema.org/Person"]"#)
-        #expect(text(.notBefore(iso("2026-01-02T03:04:05Z"))) == #"dateTime gteq "2026-01-02T03:04:05Z""#)
-        #expect(text(.notAfter(iso("2026-01-02T04:04:05.500+01:00"))) == #"dateTime lteq "2026-01-02T03:04:05.5Z""#)
-        #expect(try AccessTarget.storageResources(url("https://s.example/a")).type == "StorageResource")
-        #expect(try AccessTarget.containers(url("https://s.example/a/")).type == "Container")
-        #expect(try AccessTarget.dataResources(url("https://s.example/a")).type == "DataResource")
+        // The factories' outputs of access.json (a dateTime argument given as a string).
+        for f in Fixtures.load("responses/access.json")["factories"]!.array {
+            let arg = f["args"]![0]!
+            let c: Constraint
+            switch f["factory"]!.str {
+            case "purpose": c = .purpose(url(arg.str))
+            case "purposeAnyOf": c = .purposeAnyOf(arg.strings.map(url))
+            case "client": c = .client(url(arg.str))
+            case "notBefore": c = .notBefore(iso(arg.str))
+            case "notAfter": c = .notAfter(iso(arg.str))
+            case "format": c = .format(arg.str)
+            case "formatAnyOf": c = .formatAnyOf(arg.strings)
+            case "type": c = .type(url(arg.str))
+            case "typeAnyOf": c = .typeAnyOf(arg.strings.map(url))
+            default: Issue.record("unknown factory \(f["factory"]!.str)"); continue
+            }
+            #expect(JSONValue.object(c.json) == f["json"]!, "\(f["factory"]!.str)")
+        }
+        #expect(Constraint.notAfter(iso("2026-01-02T04:04:05.500+01:00")).rightOperand["@value"]?.stringValue == "2026-01-02T03:04:05.5Z")
+        let collection = AccessTarget.collection(url("https://s.example/c/"), refinements: [.format("image/png")])
+        #expect(collection.isCollection && collection.source?.absoluteString == "https://s.example/c/" && collection.resource == nil)
+        #expect(!AccessTarget.resource(url("https://s.example/a")).isCollection)
     }
 
     @Test func oauthFixture() throws {
