@@ -8,6 +8,7 @@ use Ebremer\Lws\Access\AccessGrant;
 use Ebremer\Lws\Access\AccessPolicy;
 use Ebremer\Lws\Access\AccessRequest;
 use Ebremer\Lws\Access\AccessTarget;
+use Ebremer\Lws\Access\Permission;
 use Ebremer\Lws\Exception\BadRequestException;
 use Ebremer\Lws\Exception\ConflictException;
 use Ebremer\Lws\Exception\ForbiddenException;
@@ -429,14 +430,18 @@ final class ClientHttpTest extends TestCase
             'GET' => FakeTransport::response($r, 200, ['Content-Type' => MediaType::LWS_JSONLD], str_contains($r->url, 'grants') ? $fx['grant'] : $fx['request']),
             default => FakeTransport::response($r, 204),
         });
-        $policy = new AccessPolicy(['read'], 'did:key:zDnae', AccessTarget::containers(self::S . 'c/'));
-        $location = $client->requestAccess(self::S . 'access/requests/', AccessRequest::create(self::S, [$policy]));
+        $permission = new Permission(['read'], 'did:key:zDnae', [AccessTarget::collection(self::S . 'c/')]);
+        $location = $client->requestAccess(self::S . 'access/requests/', AccessRequest::create(self::S, [new AccessPolicy([$permission])]));
         self::assertSame(self::S . 'access/requests/r1', $location);
         self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1"', $this->t->last()->headers->first('content-type'));
-        self::assertSame('{"@context":["https://www.w3.org/ns/lws/v1"],"type":["AccessRequest"],"storage":"https://storage.example/","access":[{"type":["AccessPolicy"],"action":["read"],"assignee":"did:key:zDnae","target":{"type":"Container","value":["https://storage.example/c/"]}}]}', $this->t->last()->body);
+        self::assertSame('{"@context":["https://www.w3.org/ns/lws/v1","https://www.w3.org/ns/lws/odrl/v1"],"type":["AccessRequest"],"storage":"https://storage.example/",'
+            . '"access":[{"type":["Request"],"profile":"https://www.w3.org/TR/lws10-odrl-profile/","permission":[{"action":["read"],"assignee":"did:key:zDnae",'
+            . '"target":{"type":"AssetCollection","source":"https://storage.example/c/"}}]}]}', $this->t->last()->body);
         self::assertEquals($fx['request'], $client->getAccessRequest($location)->raw);
         self::assertSame('application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9', $this->t->last()->headers->first('accept'));
-        self::assertSame(self::S . 'access/grants/r1', $client->grantAccess(self::S . 'access/grants/', AccessGrant::create(self::S, [$policy])));
+        $granted = new Permission(['read'], 'did:key:zDnae', [AccessTarget::collection(self::S . 'c/')], [], 'did:key:zDnaeOwner');
+        self::assertSame(self::S . 'access/grants/r1', $client->grantAccess(self::S . 'access/grants/', AccessGrant::create(self::S, [new AccessPolicy([$granted])])));
+        self::assertStringContainsString('"type":["Agreement"]', (string) $this->t->last()->body);
         self::assertSame('AccessGrant', $client->getAccessGrant(self::S . 'access/grants/r1')->types[0]);
         $client->revokeAccessGrant(self::S . 'access/grants/r1');
         $client->cancelAccessRequest($location);

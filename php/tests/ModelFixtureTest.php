@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Ebremer\Lws\Tests;
 
+use Ebremer\Lws\Access\AccessDocument;
 use Ebremer\Lws\Access\AccessGrant;
 use Ebremer\Lws\Access\AccessPolicy;
 use Ebremer\Lws\Access\AccessRequest;
 use Ebremer\Lws\Access\AccessTarget;
 use Ebremer\Lws\Access\Constraint;
+use Ebremer\Lws\Access\Permission;
 use Ebremer\Lws\Auth\AccessToken;
 use Ebremer\Lws\Auth\AuthorizationServerMetadata;
 use Ebremer\Lws\Auth\ProtectedResourceMetadata;
@@ -33,6 +35,7 @@ use Ebremer\Lws\Notification\Notification;
 use Ebremer\Lws\Notification\Subscription;
 use Ebremer\Lws\Notification\WebhookSubscriptionRequest;
 use Ebremer\Lws\Tests\Support\Fixtures;
+use Ebremer\Lws\Vocabulary;
 use PHPUnit\Framework\TestCase;
 
 /** The shared fixtures for response models. */
@@ -303,29 +306,71 @@ final class ModelFixtureTest extends TestCase
         Notification::parse(self::wire($f['invalid']));
     }
 
+    /**
+     * The first policy and its first permission, in the shape of the fixture's expectations.
+     *
+     * @return array<string, mixed>
+     */
+    private static function describeAccess(AccessDocument $doc): array
+    {
+        $policy = $doc->access[0];
+        $permission = $policy->permissions[0];
+        return [
+            'id' => $doc->id,
+            'types' => $doc->types,
+            'storage' => $doc->storage,
+            'inbox' => $doc->inbox,
+            'policyTypes' => $policy->types,
+            'uid' => $policy->uid,
+            'profile' => $policy->profile,
+            'actions' => $permission->actions,
+            'assignee' => $permission->assignee,
+            'assigner' => $permission->assigner,
+            'targets' => array_map(static fn (AccessTarget $t): array => [
+                'collection' => $t->isCollection(),
+                'resource' => $t->resource,
+                'source' => $t->source,
+                'refinements' => array_map(static fn (Constraint $r): array => [$r->leftOperand, $r->operator], $t->refinements),
+            ], $permission->targets),
+            'constraints' => array_map(static fn (Constraint $c): array => [$c->leftOperand, $c->operator], $permission->constraints),
+        ];
+    }
+
     public function testAccessFixture(): void
     {
         $f = Fixtures::load('responses/access.json');
         $request = AccessRequest::parse(self::wire($f['request']));
-        self::assertSame('https://storage.example/', $request->storage);
-        self::assertSame(['read', 'create'], $request->access[0]->actions);
+        self::assertSame($f['expected']['request'], self::describeAccess($request));
         self::assertEquals($f['request'], $request->toJson());
         self::assertSame(Json::encode(self::wire($f['request'])), Json::encode($request->document()));
         $grant = AccessGrant::parse(Json::encode($f['grant']));
+        self::assertSame($f['expected']['grant'], self::describeAccess($grant));
         self::assertEquals($f['grant'], $grant->toJson());
-        self::assertSame(['image/jpeg', 'image/png'], $grant->access[0]->constraints[0]->rightOperand);
+        self::assertSame(['image/jpeg', 'image/png'], $grant->access[0]->permissions[0]->targets[1]->refinements[0]->rightOperand);
+
+        // A request of the drafts before 15 December 2026, read as one permission, and written again in the new shape.
+        $earlier = AccessRequest::parse(self::wire($f['earlierDrafts']['request']));
+        self::assertSame($f['earlierDrafts']['expected'], self::describeAccess($earlier));
+        $written = $earlier->toJson();
+        self::assertSame(['Request'], $written['access'][0]['type']);
+        self::assertSame(Vocabulary::ODRL_PROFILE, $written['access'][0]['profile']);
+        self::assertCount(1, $written['access'][0]['permission']);
+
         $built = AccessRequest::create('https://storage.example/', [
-            new AccessPolicy(['read', 'create'], 'https://id.example/agent', AccessTarget::storageResources('https://storage.example/root/projects/'), [
-                Constraint::purpose('https://purpose.example/collaboration'),
-                Constraint::notAfter('2026-06-09T10:00:00Z'),
-            ]),
+            new AccessPolicy([
+                new Permission(['read', 'create'], 'https://id.example/agent', [AccessTarget::collection('https://storage.example/root/projects/')], [
+                    Constraint::purpose('https://purpose.example/collaboration'),
+                    Constraint::notAfter('2026-06-09T10:00:00Z'),
+                ]),
+            ], 'https://id.example/agent/requests/1#policy'),
         ], 'https://id.example/agent/inbox/');
-        self::assertSame(Json::encode($f['request']), Json::encode($built->toJson()));
+        self::assertEquals($f['request'], $built->toJson());
         self::assertNull($built->raw);
         foreach ([
             static fn () => AccessGrant::parse(self::wire($f['request'])),
             static fn () => AccessRequest::parse(['type' => 'AccessRequest', 'storage' => 'https://s.example/']),
             static fn () => AccessRequest::parse(['type' => 'AccessRequest', 'storage' => 'https://s.example/', 'access' => [['action' => ['read']]]]),
+            static fn () => AccessRequest::parse(['type' => 'AccessRequest', 'storage' => 'https://s.example/', 'access' => [['type' => ['Request'], 'permission' => []]]]),
         ] as $bad) {
             try {
                 $bad();
@@ -334,11 +379,17 @@ final class ModelFixtureTest extends TestCase
                 self::addToAssertionCount(1);
             }
         }
+        $target = [AccessTarget::resource('https://s.example/a')];
         foreach ([
-            static fn () => new AccessPolicy([], 'https://id.example/agent'),
-            static fn () => new AccessPolicy(['read'], 'agent'),
+            static fn () => new Permission([], 'https://id.example/agent', $target),
+            static fn () => new Permission(['read'], 'agent', $target),
+            static fn () => new AccessPolicy([]),
             static fn () => AccessRequest::create('https://storage.example/', []),
-            static fn () => new AccessTarget('Container', []),
+            static fn () => AccessRequest::create('https://s.example/', [new AccessPolicy([new Permission(['read'], 'https://id.example/agent')])]),
+            static fn () => AccessGrant::create('https://s.example/', [new AccessPolicy([new Permission(['read'], 'https://id.example/agent', $target)])]),
+            static fn () => new AccessTarget(),
+            static fn () => new AccessTarget('https://s.example/a', 'https://s.example/'),
+            static fn () => AccessTarget::resource('relative/path'),
         ] as $bad) {
             try {
                 $bad();
@@ -347,18 +398,34 @@ final class ModelFixtureTest extends TestCase
                 self::addToAssertionCount(1);
             }
         }
+        $grantBuilt = AccessGrant::create('https://s.example/', [
+            new AccessPolicy([new Permission(['read'], 'https://id.example/agent', $target, [], 'https://id.example/owner')]),
+        ]);
+        self::assertSame(['Agreement'], $grantBuilt->toJson()['access'][0]['type']);
+        self::assertSame('https://s.example/a', $grantBuilt->toJson()['access'][0]['permission'][0]['target']);
     }
 
     public function testConstraintFactories(): void
     {
-        self::assertSame(['leftOperand' => 'dateTime', 'operator' => 'gteq', 'rightOperand' => '2026-03-09T12:00:00Z'],
-            Constraint::notBefore(new \DateTimeImmutable('2026-03-09T12:00:00Z'))->toJson());
-        self::assertSame(['image/png'], Constraint::formatAnyOf('image/png')->rightOperand);
-        self::assertSame('type', Constraint::type('https://type.example/Song')->leftOperand);
-        self::assertSame('isAnyOf', Constraint::typeAnyOf('https://type.example/Song')->operator);
-        self::assertSame('eq', Constraint::client('https://app.example/id')->operator);
-        self::assertSame(['a:1', 'b:2'], Constraint::purposeAnyOf('a:1', 'b:2')->rightOperand);
-        self::assertSame('image/png', Constraint::format('image/png')->rightOperand);
+        $f = Fixtures::load('responses/access.json');
+        foreach ($f['factories'] as $case) {
+            $arg = $case['args'][0];
+            $constraint = match ($case['factory']) {
+                'purpose' => Constraint::purpose($arg),
+                'purposeAnyOf' => Constraint::purposeAnyOf(...$arg),
+                'client' => Constraint::client($arg),
+                'notBefore' => Constraint::notBefore($arg),
+                'notAfter' => Constraint::notAfter($arg),
+                'format' => Constraint::format($arg),
+                'formatAnyOf' => Constraint::formatAnyOf(...$arg),
+                'type' => Constraint::type($arg),
+                'typeAnyOf' => Constraint::typeAnyOf(...$arg),
+                default => self::fail("Unknown factory {$case['factory']}"),
+            };
+            self::assertSame($case['json'], $constraint->toJson(), $case['factory']);
+        }
+        self::assertSame(['@value' => '2026-03-09T12:00:00Z', 'type' => 'xsd:dateTime'],
+            Constraint::notBefore(new \DateTimeImmutable('2026-03-09T12:00:00Z'))->rightOperand);
         $this->expectException(\InvalidArgumentException::class);
         Constraint::notAfter('tomorrow');
     }

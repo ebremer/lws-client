@@ -1,12 +1,13 @@
 # LWS Client for PHP
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-12-14 (`w3c/lws-protocol` dee55cc: the core editor's draft of 14 December
+specifications, as they stood on 2026-12-15 (`w3c/lws-protocol` c7e94f0: the core editor's draft of 15 December
 2026, which is the Working Draft of 3 December 2026 with its new Metadata section): discovery, resources and
 containers, linkset metadata and description resources, moving resources between containers, OAuth 2.0 token
-exchange after RFC 9728 discovery as the LWS OAuth Profile describes it, with the OpenID Connect / SAML 2.0 /
-self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature
-verification (and signing, for servers), access requests and grants, and the type index / type search services.
+exchange after RFC 9728 discovery as the LWS OAuth Profile describes it (the token's audience the realm of the
+`401`), with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites,
+webhook notifications with RFC 9421 signature verification (and signing, for servers), access requests and grants
+with the LWS ODRL Access Profile, and the type index / type search services.
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
 (`MediaType::LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`), and a storage description is
@@ -107,7 +108,7 @@ notifications).
 | Description resources | `descriptionUrl`, `readDescription` (`accept:`, `ifNoneMatch:`); replace one with `update($url, $turtle, MediaType::TURTLE)` |
 | Moving | `move` (`ifMatch:`), where `getStorageDescription(...)->moveCapability()` allows it |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `WebhookVerifier`, and `WebhookSigner` for servers |
-| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant` |
+| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; ODRL policies: `AccessPolicy`, `Permission`, `AccessTarget`, `Constraint` |
 | Type index and search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats` |
 | Anything else | `request($method, $url, body:, contentType:)` through the same authentication and redirect pipeline |
 
@@ -209,18 +210,25 @@ is sent.
 
 ## Authentication
 
-`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile. A `401` carries `WWW-Authenticate: Bearer resource_metadata="…"` and
-a `Link` to the storage that holds the resource. Before it asks for a token, the authenticator checks what the `401`
-said against the URL it requested: the metadata URL is on that origin, the protected resource metadata (RFC 9728)
-describes that very URL, and the storage's description (read without credentials, and cached until `clear()`) puts
-the storage root on that origin too. A `401` that fails a check gets no token, and does not cost the client the
-token it has. The first authorization server of the metadata that uses HTTPS (loopback hosts excepted) and passes
-the filter is used: its metadata is read and its `issuer` checked, a subject token is exchanged for an access token
-with `resource` = the storage, and the request is sent once more with it. None of these requests follows a redirect.
-Tokens are cached per authorization server and storage, and sent at once to every URL inside the storage or its root
-until 30 seconds before they expire, never anywhere else, redirects included: a URL outside them gets the token only
-after its own `401` passes the checks. A server still on the drafts before 19 October 2026 (`Bearer as_uri="…",
-realm="…"`) is followed too: the request must lie inside the realm, which is then the token's storage and scope.
+`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile (as it stands since 15 December 2026). A `401`
+carries `WWW-Authenticate: Bearer realm="…", resource_metadata="…"`: the realm, an absolute URI, is the protection
+space the resource belongs to and the audience of a token for it. Before it asks for a token, the authenticator checks
+what the `401` said against the URL it requested: the realm is an absolute URI, the metadata URL is on that origin,
+and the protected resource metadata (RFC 9728) describes that very URL. A `401` that fails a check gets no token, and
+does not cost the client the token it has. The first authorization server of the metadata that uses HTTPS (loopback
+hosts excepted) and passes the filter is used: its metadata is read and its `issuer` checked, a subject token is
+exchanged for an access token with `resource` = the URL requested (RFC 8707), and the token's `aud` must include the
+realm, or it is neither presented nor kept. The request is then sent once more with it. None of these requests
+follows a redirect. Tokens are cached per authorization server and realm, and sent at once to every URL inside the
+realm until 30 seconds before they expire, never anywhere else, redirects included: a URL outside it gets a token
+only after its own `401` passes the checks and its own token request.
+
+Servers of earlier drafts are followed too. A challenge with `resource_metadata` and no `realm` (the drafts from
+19 October to 14 December 2026) comes with a `Link` to the storage that holds the resource: its description (read
+without credentials, and cached until `clear()`) must put the storage root on the requested origin, the token is
+asked for with `resource` = the storage, and it is sent to every URL inside the storage or its root (a URL outside
+them reuses it once its own `401` passes the checks). A challenge of the drafts before 19 October 2026 (`Bearer
+as_uri="…", realm="…"`) needs the request inside the realm, which is then the token's storage and scope.
 
 | Suite | Credentials |
 |---|---|
@@ -231,10 +239,34 @@ realm="…"`) is followed too: the request must lie inside the realm, which is t
 | A known token | `new BearerTokenAuthenticator($token, realm: 'https://storage.example/')` |
 
 Keys round-trip as JWKs: `$key->jwk()` and `SigningKey::fromJwk($jwk)`. Options of the flow:
-`allowInsecureHttp:` (testing only), `authorizationServerFilter:` (a `fn (string $issuer, string $storage): bool`
-that decides which servers may receive your credentials), `refreshMargin:`, `timeout:`, `transport:`.
+`allowInsecureHttp:` (testing only), `authorizationServerFilter:` (a `fn (string $issuer, string $realm): bool`
+that decides which servers may receive your credentials; its second argument is the token's audience, the realm, or
+the storage of the earlier drafts), `refreshMargin:`, `timeout:`, `transport:`.
 `accessToken($issuer, $storage)` gets a token without a request first. Keys, tokens and credentials are kept out of
 `var_dump()` and `print_r()`, and are `#[\SensitiveParameter]`s.
+
+## Access requests and grants
+
+Since 15 December 2026 the access profile is an ODRL profile (lws10-odrl-profile): each policy of an access request
+is an ODRL `Request`, each policy of a grant an `Agreement`, with the profile's URL (`Vocabulary::ODRL_PROFILE`) and
+one or more permissions. A permission's target is a single resource, or the asset collection of a container (the
+container and everything in it), narrowed by refinements; constraints limit the access by purpose, client and time.
+
+```php
+$request = AccessRequest::create($storage->id, [
+    new AccessPolicy([
+        new Permission([AccessAction::READ], $me, [
+            AccessTarget::collection($photos, Constraint::formatAnyOf('image/jpeg', 'image/png')),
+        ], [Constraint::purpose('https://purpose.example/research'), Constraint::notAfter('2027-06-01T00:00:00Z')]),
+    ], uid: 'https://id.example/agent/requests/1#policy'),
+]);
+$url = $client->requestAccess($storage->accessRequestService()?->serviceEndpoint ?? '', $request);
+```
+
+Every permission of a grant built here names its `assigner` (`new Permission(..., assigner: $owner)`). `Constraint`'s
+factories write a URI `rightOperand` as a node object (`['id' => …]`) and a time as an `xsd:dateTime` value object.
+Policies of the drafts before 15 December 2026 still parse, as one permission whose targets are single resources;
+written again (`toJson()`), they take the new shape.
 
 ## Webhooks
 

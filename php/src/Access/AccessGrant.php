@@ -6,7 +6,10 @@ namespace Ebremer\Lws\Access;
 
 use Ebremer\Lws\ResourceType;
 
-/** An access grant: a storage controller grants an agent access. */
+/**
+ * An access grant: a storage controller grants an agent access. Its policies are ODRL `Agreement`s, and every
+ * permission of one built here names its assigner.
+ */
 final class AccessGrant extends AccessDocument
 {
     protected static function documentType(): string

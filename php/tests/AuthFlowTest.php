@@ -17,6 +17,8 @@ use Ebremer\Lws\Exception\AuthenticationException;
 use Ebremer\Lws\Exception\UnauthorizedException;
 use Ebremer\Lws\Http\HttpRequest;
 use Ebremer\Lws\Http\HttpResponse;
+use Ebremer\Lws\Internal\Base64Url;
+use Ebremer\Lws\Json\Json;
 use Ebremer\Lws\LwsClient;
 use Ebremer\Lws\Tests\Support\FakeTransport;
 use Ebremer\Lws\Tests\Support\Fixtures;
@@ -222,18 +224,20 @@ final class AuthFlowTest extends TestCase
         $expected = $case['expected'];
         $then = $expected['then'] ?? [];
         $tokenRequests = [];
-        $transport = new FakeTransport(function (HttpRequest $r) use ($case, $then, &$tokenRequests): HttpResponse {
+        $token = self::caseToken($case);
+        $transport = new FakeTransport(function (HttpRequest $r) use ($case, $then, $token, &$tokenRequests): HttpResponse {
             if ($r->method === 'POST') {
                 parse_str((string) $r->body, $form);
                 $tokenRequests[] = ['endpoint' => $r->url, 'resource' => $form['resource'] ?? null];
                 return $r->url === 'https://storage.example/as/token'
-                    ? FakeTransport::response($r, 200, ['Content-Type' => 'application/json'], $case['tokenResponse']) : FakeTransport::response($r, 404);
+                    ? FakeTransport::response($r, 200, ['Content-Type' => 'application/json'], ['access_token' => $token] + $case['tokenResponse'])
+                    : FakeTransport::response($r, 404);
             }
             if ($this->later && in_array($r->url, array_column($then, 'request'), true)) {
                 return FakeTransport::response($r, 200, ['Content-Type' => 'text/plain'], 'ok');
             }
             if ($r->url === $case['request']) {
-                return $r->headers->first('authorization') === 'Bearer token-1'
+                return $r->headers->first('authorization') === "Bearer $token"
                     ? FakeTransport::response($r, 200, ['Content-Type' => 'text/plain'], 'ok') : FakeTransport::response($r, 401, $case['challenge']);
             }
             $document = $case['documents'][$r->url] ?? null;
@@ -260,8 +264,95 @@ final class AuthFlowTest extends TestCase
             $transport->requests = [];
             self::assertSame('ok', $client->read($t['request'])->body);
             self::assertCount(1, $transport->requests);
-            self::assertSame($t['sendsToken'] ? 'Bearer token-1' : null, $transport->last()->headers->first('authorization'), $t['request']);
+            self::assertSame($t['sendsToken'] ? "Bearer $token" : null, $transport->last()->headers->first('authorization'), $t['request']);
         }
+    }
+
+    /**
+     * A discovery case's access token: its `accessToken`, else a JWT of its `accessTokenClaims` (header
+     * `{"alg":"ES256","typ":"at+jwt"}`, signature segment `c2ln`, which no client verifies), else the shared `token-1`.
+     *
+     * @param array<string, mixed> $case
+     */
+    private static function caseToken(array $case): string
+    {
+        if (isset($case['accessToken']) && is_string($case['accessToken'])) {
+            return $case['accessToken'];
+        }
+        if (isset($case['accessTokenClaims']) && is_array($case['accessTokenClaims'])) {
+            return self::jwt($case['accessTokenClaims']);
+        }
+        return (string) $case['tokenResponse']['access_token'];
+    }
+
+    /** @param array<array-key, mixed> $claims */
+    private static function jwt(array $claims): string
+    {
+        return Base64Url::encode(Json::encode(['alg' => 'ES256', 'typ' => 'at+jwt'])) . '.' . Base64Url::encode(Json::encode($claims)) . '.c2ln';
+    }
+
+    public function testARealmTokenIsSentInsideItsRealmButNotReusedOutsideItWithoutATokenRequest(): void
+    {
+        // The realm flow (since 15 December 2026): the 401s of the services and of the realm name the realm /storage_1.
+        $realm = self::STORAGE . 'storage_1';
+        $issuedTokens = [];
+        $this->override = function (HttpRequest $r) use ($realm, &$issuedTokens): ?HttpResponse {
+            if ($r->url === self::AS . '/token') {
+                parse_str((string) $r->body, $form);
+                /** @var array<string, string> $form */
+                $this->exchanges[] = $form;
+                $token = self::jwt(['iss' => self::AS, 'aud' => [$realm], 'jti' => 'tok-' . ++$this->issued]);
+                $issuedTokens[] = $token;
+                return FakeTransport::response($r, 200, ['Content-Type' => 'application/json'], ['access_token' => $token, 'token_type' => 'Bearer', 'expires_in' => 3600]);
+            }
+            if (!str_starts_with($r->url, self::STORAGE . 'services/') && !str_starts_with($r->url, $realm . '/')) {
+                return null;
+            }
+            $auth = $r->headers->first('authorization');
+            if ($auth !== null && in_array(substr($auth, strlen('Bearer ')), $issuedTokens, true)) {
+                return FakeTransport::response($r, 200, [], 'ok');
+            }
+            return FakeTransport::response($r, 401, ['WWW-Authenticate' => "Bearer realm=\"$realm\", resource_metadata=\"" . self::PRM . substr($r->url, strlen(self::STORAGE)) . '"']);
+        };
+        $client = $this->client();
+        self::assertSame('ok', $client->read(self::STORAGE . 'services/inbox')->body);
+        self::assertSame('ok', $client->read(self::STORAGE . 'services/other')->body);
+        self::assertSame([self::STORAGE . 'services/inbox', self::STORAGE . 'services/other'], array_column($this->exchanges, 'resource'),
+            'a URL outside the realm gets a token request of its own, for itself');
+        self::assertNotContains(self::STORAGE, array_map(static fn (HttpRequest $r): string => $r->url, $this->transport->requests),
+            'no storage description is read');
+        $this->transport->requests = [];
+        self::assertSame('ok', $client->read($realm . '/notes/a.txt')->body);
+        self::assertCount(1, $this->transport->requests, 'inside the realm the cached token goes at once');
+        self::assertSame('Bearer ' . $issuedTokens[1], $this->transport->last()->headers->first('authorization'));
+        self::assertCount(2, $this->exchanges);
+    }
+
+    public function testARealmTokenWhoseAudienceIsAnotherRealmIsNotPresented(): void
+    {
+        $this->override = function (HttpRequest $r): ?HttpResponse {
+            if ($r->url === self::AS . '/token') {
+                parse_str((string) $r->body, $form);
+                /** @var array<string, string> $form */
+                $this->exchanges[] = $form;
+                return FakeTransport::response($r, 200, ['Content-Type' => 'application/json'],
+                    ['access_token' => self::jwt(['aud' => self::STORAGE . 'storage_2']), 'token_type' => 'Bearer', 'expires_in' => 3600]);
+            }
+            if (!str_starts_with($r->url, self::STORAGE . 'storage_1/')) {
+                return null;
+            }
+            return FakeTransport::response($r, 401, ['WWW-Authenticate' => 'Bearer realm="' . self::STORAGE . 'storage_1", resource_metadata="'
+                . self::PRM . substr($r->url, strlen(self::STORAGE)) . '"']);
+        };
+        try {
+            $this->client()->read(self::STORAGE . 'storage_1/a.txt');
+            self::fail('The token was presented');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('not for the realm', $e->getMessage());
+        }
+        self::assertCount(1, $this->exchanges);
+        $presented = array_filter($this->transport->requests, static fn (HttpRequest $r): bool => $r->headers->first('authorization') !== null);
+        self::assertSame([], array_values($presented));
     }
 
     public function testAUrlOutsideTheScopeGetsTheTokenAfterItsOwn401(): void

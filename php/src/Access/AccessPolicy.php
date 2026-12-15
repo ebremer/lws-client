@@ -6,45 +6,61 @@ namespace Ebremer\Lws\Access;
 
 use Ebremer\Lws\Exception\ProtocolException;
 use Ebremer\Lws\Internal\JsonAccess;
-use Ebremer\Lws\Internal\Url;
 use Ebremer\Lws\Json\Json;
 use Ebremer\Lws\ResourceType;
+use Ebremer\Lws\Vocabulary;
 
-/** An access policy: the actions an assignee may take on a target, under constraints. */
+/**
+ * An access policy of the LWS ODRL Access Profile (lws10-odrl-profile, an ODRL profile since 15 December 2026): an
+ * ODRL `Request` in an access request, an `Agreement` in a grant, made of permissions.
+ *
+ * A policy of the drafts before (`type` `AccessPolicy`, with its own `action`, `assignee`, `target` and `constraint`)
+ * is read as a policy of one permission, whose targets are its `target.value` URIs (single resources) and whose
+ * profile is null; written again, it takes the new shape.
+ *
+ * ```php
+ * new AccessPolicy([new Permission(['read'], $me, [AccessTarget::collection($folder)], [Constraint::purpose($why)])]);
+ * ```
+ */
 final class AccessPolicy
 {
     /**
-     * @param list<string> $actions `read`, `modify`, `create`, `delete` (see {@see \Ebremer\Lws\AccessAction})
-     * @param string $assignee the agent (an absolute IRI)
-     * @param list<Constraint> $constraints
-     * @param list<string> $types
-     * @throws \InvalidArgumentException without actions, or with an assignee that is not an absolute IRI
+     * @param list<Permission> $permissions at least one
+     * @param ?string $uid the policy's identifier
+     * @param ?string $profile the ODRL profile ({@see Vocabulary::ODRL_PROFILE}; null for a policy of the earlier drafts)
+     * @param list<string> $types the policy types (empty: `Request` or `Agreement`, after the document)
+     * @throws \InvalidArgumentException without permissions
      */
     public function __construct(
-        public readonly array $actions,
-        public readonly string $assignee,
-        public readonly ?AccessTarget $target = null,
-        public readonly array $constraints = [],
-        public readonly array $types = [ResourceType::ACCESS_POLICY],
+        public readonly array $permissions,
+        public readonly ?string $uid = null,
+        public readonly ?string $profile = Vocabulary::ODRL_PROFILE,
+        public readonly array $types = [],
     ) {
-        if ($actions === []) {
-            throw new \InvalidArgumentException('An access policy needs at least one action');
-        }
-        if (!Url::hasScheme($assignee)) {
-            throw new \InvalidArgumentException("The assignee must be an absolute IRI: $assignee");
+        if ($permissions === []) {
+            throw new \InvalidArgumentException('An access policy needs at least one permission');
         }
     }
 
-    /** @return array<string, mixed> */
-    public function toJson(): array
+    /**
+     * The policy as written in a document of the given type: typed `Request` (in a request) or `Agreement` (in a
+     * grant), the `AccessPolicy` type of the earlier drafts left out, with the profile.
+     *
+     * @return array<string, mixed>
+     */
+    public function toJson(string $documentType = ResourceType::ACCESS_REQUEST): array
     {
-        $o = ['type' => $this->types, 'action' => $this->actions, 'assignee' => $this->assignee];
-        if ($this->target !== null) {
-            $o['target'] = $this->target->toJson();
+        $type = $documentType === ResourceType::ACCESS_GRANT ? ResourceType::AGREEMENT : ResourceType::REQUEST;
+        $types = array_values(array_filter($this->types, static fn (string $t): bool => !Vocabulary::typeMatches($t, ResourceType::ACCESS_POLICY)));
+        if (!in_array($type, $types, true)) {
+            array_unshift($types, $type);
         }
-        if ($this->constraints !== []) {
-            $o['constraint'] = array_map(static fn (Constraint $c): array => $c->toJson(), $this->constraints);
+        $o = ['type' => $types];
+        if ($this->uid !== null) {
+            $o['uid'] = $this->uid;
         }
+        $o['profile'] = $this->profile ?? Vocabulary::ODRL_PROFILE;
+        $o['permission'] = array_map(static fn (Permission $p): array => $p->toJson(), $this->permissions);
         return $o;
     }
 
@@ -55,12 +71,21 @@ final class AccessPolicy
     public static function parse(mixed $json): self
     {
         $o = JsonAccess::object($json, 'The access policy');
-        $assignee = JsonAccess::str($o, 'assignee') ?? throw new ProtocolException('The access policy has no assignee');
-        $constraints = array_values(array_map(Constraint::parse(...), Json::isList($o['constraint'] ?? null) ? $o['constraint'] : []));
-        $target = Json::members($o['target'] ?? null);
+        $types = JsonAccess::types($o);
         try {
-            return new self(JsonAccess::strings($o, 'action'), $assignee, $target === null ? null : AccessTarget::parse($target),
-                $constraints, JsonAccess::types($o));
+            if (array_key_exists('permission', $o)) {
+                $permissions = array_map(Permission::parse(...), JsonAccess::objects($o, 'permission'));
+                return new self(array_values($permissions), JsonAccess::str($o, 'uid'), JsonAccess::str($o, 'profile'), $types);
+            }
+            // The drafts before 15 December 2026: one policy with its own action, assignee, target and constraint.
+            $assignee = JsonAccess::str($o, 'assignee') ?? throw new ProtocolException('The access policy has no assignee');
+            $constraints = Json::isList($o['constraint'] ?? null) ? array_values(array_map(Constraint::parse(...), $o['constraint'])) : [];
+            $target = Json::members($o['target'] ?? null);
+            $targets = [];
+            foreach ($target === null ? [] : JsonAccess::strings($target, 'value') as $uri) {
+                $targets[] = AccessTarget::resource($uri);
+            }
+            return new self([new Permission(JsonAccess::strings($o, 'action'), $assignee, $targets, $constraints)], null, null, $types);
         } catch (\InvalidArgumentException $e) {
             throw new ProtocolException($e->getMessage(), 0, $e);
         }

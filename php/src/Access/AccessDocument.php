@@ -8,9 +8,13 @@ use Ebremer\Lws\Exception\ProtocolException;
 use Ebremer\Lws\Internal\JsonAccess;
 use Ebremer\Lws\Internal\Url;
 use Ebremer\Lws\Json\Json;
+use Ebremer\Lws\ResourceType;
 use Ebremer\Lws\Vocabulary;
 
-/** What access requests and grants share: the storage, an optional inbox and the access policies. */
+/**
+ * What access requests and grants share: the storage, an optional inbox and the access policies, and the document's
+ * `id` once a service has one. Documents are JSON-LD in the LWS profile with the LWS ODRL Access Profile's context.
+ */
 abstract class AccessDocument implements \JsonSerializable
 {
     /** @var list<string> the document types (`AccessRequest` or `AccessGrant` by default) */
@@ -22,7 +26,9 @@ abstract class AccessDocument implements \JsonSerializable
      * @param ?string $inbox where to send the answer
      * @param list<string> $types the document types (empty: the type of the class)
      * @param ?array<array-key, mixed> $raw the document as received (null for one built here)
-     * @throws \InvalidArgumentException without policies, or for URLs that are not absolute
+     * @param ?string $id the document's URL, when it has one (as read from a service)
+     * @throws \InvalidArgumentException without policies, for URLs that are not absolute, and, for a document built
+     *     here, for a permission without a target, or a permission of a grant without an assigner
      */
     final public function __construct(
         public readonly string $storage,
@@ -30,6 +36,7 @@ abstract class AccessDocument implements \JsonSerializable
         public readonly ?string $inbox = null,
         array $types = [],
         public readonly ?array $raw = null,
+        public readonly ?string $id = null,
     ) {
         $this->types = $types === [] ? [static::documentType()] : $types;
         if ($access === []) {
@@ -38,6 +45,19 @@ abstract class AccessDocument implements \JsonSerializable
         foreach ([$storage, $inbox] as $u) {
             if ($u !== null && !Url::hasScheme($u)) {
                 throw new \InvalidArgumentException("Not an absolute URL: $u");
+            }
+        }
+        if ($raw !== null) {
+            return; // a document as received is read leniently
+        }
+        foreach ($access as $policy) {
+            foreach ($policy->permissions as $permission) {
+                if ($permission->targets === []) {
+                    throw new \InvalidArgumentException('A permission needs at least one target');
+                }
+                if ($permission->assigner === null && static::documentType() === ResourceType::ACCESS_GRANT) {
+                    throw new \InvalidArgumentException('Every permission of an access grant needs an assigner');
+                }
             }
         }
     }
@@ -88,18 +108,28 @@ abstract class AccessDocument implements \JsonSerializable
         if ($policies === []) {
             throw new ProtocolException("$what has no access");
         }
-        return new static($storage, $policies, $inbox, $types, $o);
+        return new static($storage, $policies, $inbox, $types, $o, JsonAccess::str($o, 'id'));
     }
 
-    /** @return array<string, mixed> the document (built from the fields; see {@see $raw} for the one received) */
+    /**
+     * The document, built from the fields (see {@see $raw} for the one received): the policies in the shape of the
+     * LWS ODRL Access Profile, whatever shape they were read in.
+     *
+     * @return array<string, mixed>
+     */
     public function toJson(): array
     {
-        $o = ['@context' => [Vocabulary::LWS_CONTEXT], 'type' => $this->types];
+        $o = ['@context' => [Vocabulary::LWS_CONTEXT, Vocabulary::ODRL_CONTEXT]];
+        if ($this->id !== null) {
+            $o['id'] = $this->id;
+        }
+        $o['type'] = $this->types;
         if ($this->inbox !== null) {
             $o['inbox'] = $this->inbox;
         }
         $o['storage'] = $this->storage;
-        $o['access'] = array_map(static fn (AccessPolicy $p): array => $p->toJson(), $this->access);
+        $type = static::documentType();
+        $o['access'] = array_map(static fn (AccessPolicy $p): array => $p->toJson($type), $this->access);
         return $o;
     }
 

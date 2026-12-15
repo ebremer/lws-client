@@ -9,6 +9,7 @@ use Ebremer\Lws\Access\AccessPolicy;
 use Ebremer\Lws\Access\AccessRequest;
 use Ebremer\Lws\Access\AccessTarget;
 use Ebremer\Lws\Access\Constraint;
+use Ebremer\Lws\Access\Permission;
 use Ebremer\Lws\Auth\SelfSignedCredentials;
 use Ebremer\Lws\Auth\SigningKey;
 use Ebremer\Lws\Auth\TokenExchangeAuthenticator;
@@ -22,6 +23,7 @@ use Ebremer\Lws\LwsClient;
 use Ebremer\Lws\Model\TypeQuery;
 use Ebremer\Lws\Notification\WebhookSubscriptionRequest;
 use Ebremer\Lws\Notification\WebhookVerifier;
+use Ebremer\Lws\Vocabulary;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -141,16 +143,23 @@ final class InteropTest extends TestCase
         $client->unsubscribe($subscription->url);
 
         // 12. Access requests and grants.
-        $policy = new AccessPolicy(['read'], $me->agent, AccessTarget::containers($c), [Constraint::purpose('https://purpose.example/interop')]);
+        // ODRL policies (the LWS ODRL Access Profile): one permission on the asset collection of C.
+        $purpose = [Constraint::purpose('https://purpose.example/interop')];
+        $requested = new Permission(['read'], $me->agent, [AccessTarget::collection($c)], $purpose);
         $requests = $storage->accessRequestService()->serviceEndpoint ?? '';
         $grants = $storage->accessGrantService()->serviceEndpoint ?? '';
-        $requestUrl = $client->requestAccess($requests, AccessRequest::create("$base/", [$policy]));
+        $requestUrl = $client->requestAccess($requests, AccessRequest::create("$base/", [new AccessPolicy([$requested])]));
         $got = $client->getAccessRequest($requestUrl);
         self::assertSame("$base/", $got->storage);
-        self::assertSame($me->agent, $got->access[0]->assignee);
+        self::assertSame(Vocabulary::ODRL_PROFILE, $got->access[0]->profile);
+        self::assertSame($me->agent, $got->access[0]->permissions[0]->assignee);
+        self::assertSame($c, $got->access[0]->permissions[0]->targets[0]->source);
         self::assertContains($requestUrl, array_map(static fn ($item): string => $item->id, $client->listAccessRequests($requests)->toArray()));
-        $grantUrl = $client->grantAccess($grants, AccessGrant::create("$base/", [$policy]));
-        self::assertSame(['read'], $client->getAccessGrant($grantUrl)->access[0]->actions);
+        $granted = new Permission(['read'], $me->agent, [AccessTarget::collection($c)], $purpose, $me->agent);
+        $grantUrl = $client->grantAccess($grants, AccessGrant::create("$base/", [new AccessPolicy([$granted])]));
+        $grant = $client->getAccessGrant($grantUrl);
+        self::assertSame(['Agreement'], $grant->access[0]->types);
+        self::assertSame(['read'], $grant->access[0]->permissions[0]->actions);
         $client->revokeAccessGrant($grantUrl);
         $client->cancelAccessRequest($requestUrl);
 

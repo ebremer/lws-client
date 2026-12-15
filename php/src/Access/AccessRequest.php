@@ -11,7 +11,7 @@ use Ebremer\Lws\ResourceType;
  *
  * ```php
  * $request = AccessRequest::create('https://storage.example/', [
- *     new AccessPolicy(['read'], $me, AccessTarget::containers($folder), [Constraint::purpose('https://purpose.example/x')]),
+ *     new AccessPolicy([new Permission(['read'], $me, [AccessTarget::collection($folder)], [Constraint::purpose('https://purpose.example/x')])]),
  * ]);
  * ```
  */

@@ -16,6 +16,17 @@ final class ResourceType
     public const TYPE_INDEX = 'TypeIndex';
     public const ACCESS_REQUEST = 'AccessRequest';
     public const ACCESS_GRANT = 'AccessGrant';
+    /** An ODRL policy in an access request (the LWS ODRL Access Profile). */
+    public const REQUEST = 'Request';
+    /** An ODRL policy in an access grant. */
+    public const AGREEMENT = 'Agreement';
+    /** A container target with its members. */
+    public const ASSET_COLLECTION = 'AssetCollection';
+    /**
+     * The policy type of the drafts before 15 December 2026, still read.
+     *
+     * @deprecated policies are now ODRL `Request` and `Agreement` policies
+     */
     public const ACCESS_POLICY = 'AccessPolicy';
 
     private function __construct()

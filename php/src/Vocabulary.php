@@ -22,6 +22,19 @@ final class Vocabulary
     public const WELL_KNOWN_LWS_CONFIGURATION = '/.well-known/lws-configuration';
     public const WELL_KNOWN_OAUTH_PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource';
     public const OPENID_PROVIDER_SERVICE = 'https://www.w3.org/ns/lws#OpenIdProvider';
+    /** The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`. */
+    public const ODRL_PROFILE = 'https://www.w3.org/TR/lws10-odrl-profile/';
+    /** The JSON-LD context of the LWS ODRL Access Profile. */
+    public const ODRL_CONTEXT = 'https://www.w3.org/ns/lws/odrl/v1';
+    /** The ODRL vocabulary's namespace. */
+    public const ODRL_NS = 'http://www.w3.org/ns/odrl/2/';
+    /** The datatype of a `dateTime` constraint's right operand. */
+    public const XSD_DATE_TIME = 'xsd:dateTime';
+    /**
+     * The access profile of the drafts before 15 December 2026, still recognised.
+     *
+     * @deprecated use {@see ODRL_PROFILE}
+     */
     public const ACCESS_PROFILE = 'https://www.w3.org/ns/lws#AccessProfile';
     public const PUBLIC_AGENT = 'http://xmlns.com/foaf/0.1/Agent';
 

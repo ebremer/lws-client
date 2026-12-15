@@ -25,25 +25,29 @@ use Ebremer\Lws\Model\StorageDescription;
 use Ebremer\Lws\Vocabulary;
 
 /**
- * The LWS authorization flow of the LWS OAuth Profile (OAuth 2.0 token exchange, RFC 8693):
+ * The LWS authorization flow of the LWS OAuth Profile (OAuth 2.0 token exchange, RFC 8693), as it stands since
+ * 15 December 2026:
  *
- * 1. a request is answered `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the
- *    storage that holds the resource;
+ * 1. a request is answered `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"`; the realm, an
+ *    absolute URI, names the protection space the resource belongs to and is the token's audience;
  * 2. before asking for a token the client checks what the `401` told it against the URL requested: the metadata
- *    URL is on its origin, the protected resource metadata (RFC 9728) describes that very URL, and the storage's
- *    description puts its root on that origin too;
+ *    URL is on its origin, and the protected resource metadata (RFC 9728) describes that very URL;
  * 3. the first authorization server of the metadata that uses HTTPS (loopback hosts excepted) and passes the
  *    optional filter is the issuer; its metadata is read from `/.well-known/lws-configuration` and its `issuer`
  *    checked;
- * 4. the {@see CredentialProvider}'s subject token is exchanged for an access token with `resource = storage`;
- * 5. the request is sent again with the token, even when its URL lies outside the storage and its root, as it has
- *    just passed the checks; later the token is sent at once (until 30 seconds before it expires) to every URL
- *    inside the storage or its root, and nowhere else: a URL outside them gets it only after its own `401` passes
- *    the checks.
+ * 4. the {@see CredentialProvider}'s subject token is exchanged for an access token with `resource` the URL requested
+ *    (RFC 8707), and the token's `aud` must include the realm: a token that is not for the realm is not presented;
+ * 5. the request is sent again with the token, even when its URL lies outside the realm, as it has just passed the
+ *    checks; later the token is sent at once (until 30 seconds before it expires) to every URL inside the realm, and
+ *    nowhere else: a URL outside it gets a token only after its own `401` passes the checks and its own token request.
  *
- * None of the metadata, storage description and token requests follows a redirect. The challenge of the drafts
- * before 19 October 2026, `Bearer as_uri="…", realm="…"`, is still followed: the request URL must lie inside the
- * realm, which is then the token's storage and the one place it is sent to.
+ * None of the metadata, storage description and token requests follows a redirect. The challenges of earlier drafts
+ * are still followed. A challenge with `resource_metadata` and no `realm` (the drafts from 19 October to 14 December
+ * 2026) links to the storage that holds the resource: its description must put the storage root on the requested
+ * origin, the token is for the storage (`resource = storage`), and it is sent to URLs inside the storage and its root;
+ * a URL outside them that passes the checks reuses it. The challenge of the drafts before 19 October 2026,
+ * `Bearer as_uri="…", realm="…"`, needs the request URL inside the realm, which is then the token's storage and the one
+ * place it is sent to.
  *
  * ```php
  * $auth = new TokenExchangeAuthenticator(SelfSignedCredentials::didKey(SigningKey::generateP256()));
@@ -55,7 +59,7 @@ final class TokenExchangeAuthenticator implements Authenticator
     private readonly HttpTransport $transport;
     /** @var \Closure(): float */
     private readonly \Closure $clock;
-    /** @var array<string, array{storage: string, scopes: list<string>, token: AccessToken}> (issuer, storage) → token */
+    /** @var array<string, array{storage: string, scopes: list<string>, token: AccessToken}> (issuer, realm or storage) → token */
     private array $tokens = [];
     /** @var array<string, AuthorizationServerMetadata> issuer → metadata */
     private array $metadata = [];
@@ -67,7 +71,8 @@ final class TokenExchangeAuthenticator implements Authenticator
     /**
      * @param bool $allowInsecureHttp allow plain-HTTP authorization servers beyond loopback hosts (testing only)
      * @param ?\Closure(string, string): bool $authorizationServerFilter decides whether to trust an authorization server
-     *     (its issuer, first argument) for a storage (second) before any credential is sent to it. A malicious storage
+     *     (its issuer, first argument) for a token whose audience is the second argument, the challenge's realm (or the
+     *     storage of the drafts before 15 December 2026), before any credential is sent to it. A malicious storage
      *     can name any server: self-signed tokens are audience-bound to it, but static OpenID or SAML tokens may
      *     not be, so use this filter or audience-restricted tokens.
      * @param ?HttpTransport $transport for metadata, storage description and token requests (default: a
@@ -92,8 +97,8 @@ final class TokenExchangeAuthenticator implements Authenticator
     }
 
     /**
-     * Adds the cached token whose scope (its storage, and the storage root) contains the URL, the longest scope
-     * winning; the retry of a request whose challenge was just answered gets the token the challenge led to.
+     * Adds the cached token whose scope (its realm, or its storage and the storage root) contains the URL, the longest
+     * scope winning; the retry of a request whose challenge was just answered gets the token the challenge led to.
      */
     public function authorize(AuthRequest $request): AuthRequest
     {
@@ -123,10 +128,11 @@ final class TokenExchangeAuthenticator implements Authenticator
     }
 
     /**
-     * @throws AuthenticationException when a discovery check fails (the metadata is on another origin, cannot be read
-     *     or describes another URL; the 401 links to no storage; the storage root is on another origin), the request
-     *     URL is outside the realm of a challenge of the drafts before 19 October 2026, no authorization server is
-     *     usable, or the token exchange failed. A cached token stays in use when the challenge is refused.
+     * @throws AuthenticationException when a discovery check fails (the realm is not an absolute URI; the metadata is
+     *     on another origin, cannot be read or describes another URL; without a realm, the 401 links to no storage or
+     *     the storage root is on another origin), the request URL is outside the realm of a challenge of the drafts
+     *     before 19 October 2026, no authorization server is usable, the token exchange failed, or the token's
+     *     audience does not include the realm. A cached token stays in use when the challenge is refused.
      */
     public function handleChallenge(AuthRequest $request, AuthResponse $response): bool
     {
@@ -145,7 +151,11 @@ final class TokenExchangeAuthenticator implements Authenticator
                 $legacy = $c;
             }
         }
-        if ($current !== null) {
+        $realm = null;
+        if ($current !== null && $current->realm() !== null) {
+            [$issuer, $storage, $scopes] = $this->discoverRealm($url, $current);
+            $realm = $storage;
+        } elseif ($current !== null) {
             [$issuer, $storage, $scopes] = $this->discover($url, $current, $response);
         } elseif ($legacy !== null) {
             [$issuer, $storage, $scopes] = $this->discoverFromRealm($url, $legacy);
@@ -163,8 +173,13 @@ final class TokenExchangeAuthenticator implements Authenticator
             unset($this->tokens[$key]);
             $cached = null;
         }
+        // A token for a realm is reused only inside its scope: elsewhere the authorization server's mapping of the URL
+        // to the realm, half of the realm binding, needs a token request of its own (the new token replaces it).
+        if ($cached !== null && $realm !== null && !self::inScope($cached['scopes'], $url)) {
+            $cached = null;
+        }
         if ($cached === null) {
-            $this->exchange($issuer, $storage, $scopes, $md);
+            $this->exchange($issuer, $storage, $scopes, $md, $realm === null ? $storage : $url, $realm);
         } else {
             $this->tokens[$key]['scopes'] = array_values(array_unique([...$cached['scopes'], ...$scopes]));
         }
@@ -239,6 +254,39 @@ final class TokenExchangeAuthenticator implements Authenticator
     }
 
     /**
+     * The checks of a challenge with `resource_metadata` and `realm` (the LWS OAuth Profile since 15 December 2026), in
+     * order: the realm is an absolute URI, the metadata's origin and the resource it describes, then the first usable
+     * authorization server. No storage description is read.
+     *
+     * @return array{0: string, 1: string, 2: list<string>} the issuer, the realm and the token's scopes (the realm)
+     */
+    private function discoverRealm(string $url, AuthChallenge $challenge): array
+    {
+        $realm = (string) $challenge->realm();
+        if (!Url::hasScheme($realm)) {
+            throw new AuthenticationException("The realm $realm of the 401 of $url is not an absolute URI");
+        }
+        $text = (string) $challenge->resourceMetadata();
+        $metadataUrl = Url::resolve($text, $url);
+        if ($metadataUrl === null || !Url::isHttp($metadataUrl) || !Url::sameOrigin($metadataUrl, $url)) {
+            throw new AuthenticationException("The protected resource metadata $text is not on the origin of the request URL $url");
+        }
+        $prm = $this->protectedResourceMetadata($metadataUrl);
+        if (!$prm->describes($url)) {
+            throw new AuthenticationException("The protected resource metadata $metadataUrl describes {$prm->resource}, not the request URL $url");
+        }
+        $refused = [];
+        foreach ($prm->authorizationServers as $issuer) {
+            $reason = $this->refusal($issuer, $realm);
+            if ($reason === null) {
+                return [$issuer, $realm, [$realm]];
+            }
+            $refused[] = "$issuer ($reason)";
+        }
+        throw new AuthenticationException("No authorization server of $metadataUrl can be used: " . implode(', ', $refused));
+    }
+
+    /**
      * The checks of the challenge of the drafts before 19 October 2026: the realm contains the request URL, and
      * `as_uri` is usable.
      *
@@ -279,8 +327,13 @@ final class TokenExchangeAuthenticator implements Authenticator
         return null;
     }
 
-    /** @param list<string> $scopes */
-    private function exchange(string $issuer, string $storage, array $scopes, AuthorizationServerMetadata $md): AccessToken
+    /**
+     * @param list<string> $scopes
+     * @param ?string $resource the token request's `resource` (default: the storage)
+     * @param ?string $realm the realm the token's `aud` must include (the realm flow), or null
+     */
+    private function exchange(string $issuer, string $storage, array $scopes, AuthorizationServerMetadata $md,
+        ?string $resource = null, ?string $realm = null): AccessToken
     {
         $this->requireSecure($md->tokenEndpoint, 'token endpoint');
         $type = $this->credentials->tokenType();
@@ -291,7 +344,7 @@ final class TokenExchangeAuthenticator implements Authenticator
         $subjectToken = $this->credentials->subjectToken(new CredentialContext($issuer, $storage, $md));
         $form = http_build_query([
             'grant_type' => Vocabulary::GRANT_TYPE_TOKEN_EXCHANGE,
-            'resource' => $storage,
+            'resource' => $resource ?? $storage,
             'subject_token' => $subjectToken,
             'subject_token_type' => $type,
         ], '', '&', PHP_QUERY_RFC1738);
@@ -318,6 +371,11 @@ final class TokenExchangeAuthenticator implements Authenticator
             $token = AccessToken::fromTokenResponse($json, ($this->clock)());
         } catch (AuthenticationException $e) {
             throw new AuthenticationException($e->getMessage(), null, null, $r->status, $e);
+        }
+        // The audience check (client MUST): a token whose aud does not include the realm is neither presented nor cached.
+        if ($realm !== null && !self::audienceIncludes($token->value, $realm)) {
+            throw new AuthenticationException("The access token from $issuer for " . ($resource ?? $storage) . " is not for the realm $realm",
+                null, null, $r->status);
         }
         $this->tokens[self::key($issuer, $storage)] = ['storage' => $storage, 'scopes' => array_values(array_unique($scopes)), 'token' => $token];
         return $token;
@@ -424,6 +482,38 @@ final class TokenExchangeAuthenticator implements Authenticator
     private static function key(string $issuer, string $storage): string
     {
         return $issuer . ' ' . $storage;
+    }
+
+    /** @param list<string> $scopes */
+    private static function inScope(array $scopes, string $url): bool
+    {
+        foreach ($scopes as $scope) {
+            if (Url::contains($scope, $url)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a token's `aud` (a string or a list of strings, read without verifying the token) includes the realm,
+     * compared as a protected resource metadata's `resource` is: scheme and host case-insensitively, a default port
+     * dropped, nothing else. A token that is not a JWT includes nothing.
+     */
+    private static function audienceIncludes(string $token, string $realm): bool
+    {
+        try {
+            $claims = Jwt::decodeClaims($token);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+        $aud = $claims['aud'] ?? null;
+        foreach (is_string($aud) ? [$aud] : (is_array($aud) ? $aud : []) as $a) {
+            if (is_string($a) && ($a === $realm || Url::identical($a, $realm))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @return array<string, mixed> without tokens */
