@@ -207,4 +207,22 @@ public static class LinkHeader
         string r = NormalizeRel(rel);
         return links.Where(l => l.Rel == r).ToList().AsReadOnly();
     }
+
+    /// <summary>
+    /// Whether <paramref name="link"/> is about the resource at <paramref name="url"/>: it has no <c>anchor</c>, or its
+    /// <c>anchor</c> resolves against <paramref name="url"/> to <paramref name="url"/> (scheme and host compared
+    /// case-insensitively, default ports dropped; a fragment makes it another resource). lws10-core sends a resource's
+    /// whole linkset as <c>Link</c> headers, links anchored at other resources included.
+    /// </summary>
+    /// <param name="link">The link.</param>
+    /// <param name="url">The resource URL (the response URL).</param>
+    /// <returns>Whether the link is one of the resource's own.</returns>
+    public static bool IsOwnLink(Link link, Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(url);
+        if (link.Anchor is not { } anchor) return true;
+        if (!url.IsAbsoluteUri) return anchor == url.OriginalString;
+        return Internal.Uris.Resolve(url, anchor) is { } a && a.AbsoluteUri == url.AbsoluteUri;
+    }
 }

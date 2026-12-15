@@ -65,6 +65,13 @@ public sealed class StorageDescription
     /// </summary>
     public MoveCapability? MoveCapability => GetCapability(Lws.CapabilityType.MoveResource) is { } c ? new MoveCapability(c.Raw) : null;
 
+    /// <summary>
+    /// The <c>ExposedMetadata</c> capability, or null when the storage describes none: then its container listings carry
+    /// no properties from description resources.
+    /// </summary>
+    public ExposedMetadataCapability? ExposedMetadataCapability =>
+        GetCapability(Lws.CapabilityType.ExposedMetadata) is { } c ? new ExposedMetadataCapability(c.Raw) : null;
+
     /// <summary>The storage root container URL.</summary>
     /// <returns>The storage root.</returns>
     /// <exception cref="ProtocolException">The description has no <c>StorageRoot</c> service.</exception>
@@ -291,6 +298,50 @@ public sealed class MoveCapability
 
     /// <summary>Whether containers (with everything in them) can be moved.</summary>
     public bool MovesContainers => Lws.HasType(AppliesTo, Lws.Types.Container);
+}
+
+/// <summary>
+/// A storage's <c>ExposedMetadata</c> capability (lws10-core "Storage Capabilities", since 14 December 2026): its
+/// container listings carry, for each member, the values of these properties in the member's description resource.
+/// </summary>
+public sealed class ExposedMetadataCapability
+{
+    internal ExposedMetadataCapability(JsonElement raw)
+    {
+        Raw = raw;
+        var properties = new List<string>();
+        IEnumerable<JsonElement> entries = LwsJson.Get(raw, "properties") switch
+        {
+            { ValueKind: JsonValueKind.Array } array => array.EnumerateArray(),
+            { ValueKind: JsonValueKind.Null } or null => [],
+            { } single => [single],
+        };
+        foreach (JsonElement e in entries)
+        {
+            string? iri = e.ValueKind switch
+            {
+                JsonValueKind.String => e.GetString(),
+                JsonValueKind.Object => LwsJson.GetString(e, "@id") ?? LwsJson.GetString(e, "id"),
+                _ => null,
+            };
+            if (iri is not null) properties.Add(iri);
+        }
+        Properties = properties.AsReadOnly();
+    }
+
+    /// <summary>
+    /// The exposed properties' IRIs, as received: a single string counts as a list of one, a node object as its
+    /// <c>@id</c> (or <c>id</c>), and any other entry is skipped; empty when the capability lists none.
+    /// </summary>
+    public IReadOnlyList<string> Properties { get; }
+
+    /// <summary>The JSON object.</summary>
+    public JsonElement Raw { get; }
+
+    /// <summary>Whether listings may carry the property <paramref name="iri"/> (compared exactly).</summary>
+    /// <param name="iri">The property IRI.</param>
+    /// <returns>Whether it is exposed.</returns>
+    public bool Exposes(string iri) => Properties.Contains(iri, StringComparer.Ordinal);
 }
 
 /// <summary>A verification method of a controlled identifier document.</summary>

@@ -279,7 +279,7 @@ public sealed class ClientHttpTests : IDisposable
         {
             Slug = "café 100%.txt",
             Types = ["https://schema.org/Note"],
-            Links = [new Link(U("https://example.org/shape"), "describedby")],
+            Links = [new Link(U("https://example.org/shape"), "http://www.w3.org/ns/ldp#constrainedBy")],
         }, cancellationToken: Ct);
         Assert.Equal(Root + "caf%C3%A9.txt", r.Location.AbsoluteUri);
         Assert.Equal("\"1\"", r.ETag);
@@ -288,7 +288,7 @@ public sealed class ClientHttpTests : IDisposable
         Assert.Equal("text/plain", req.Header("Content-Type"));
         Assert.Equal("Hello, LWS!", req.Text);
         Assert.Equal("caf%C3%A9 100%25.txt", req.Header("Slug"));
-        Assert.Equal(["<https://schema.org/Note>; rel=\"type\"", "<https://example.org/shape>; rel=\"describedby\""], LinkValues(req));
+        Assert.Equal(["<https://schema.org/Note>; rel=\"type\"", "<https://example.org/shape>; rel=\"http://www.w3.org/ns/ldp#constrainedBy\""], LinkValues(req));
     }
 
     private static IEnumerable<string> LinkValues(Recorded req) =>
@@ -409,6 +409,7 @@ public sealed class ClientHttpTests : IDisposable
         Assert.Equal(url + ".meta", doc.Url.AbsoluteUri);
         Assert.Equal("\"ls-7\"", doc.ETag);
         Assert.False(doc.SupportsPut);
+        Assert.Equal(fixture.GetProperty("expected").GetProperty("linkCount").GetInt32(), doc.GetLinks().Count);
         Assert.Equal("application/linkset+json, application/json;q=0.5", _server.RequestsTo("GET", url + ".meta").Single().Header("Accept"));
 
         MethodNotAllowedException e = await Assert.ThrowsAsync<MethodNotAllowedException>(() =>
@@ -425,6 +426,34 @@ public sealed class ClientHttpTests : IDisposable
         Recorded patch = _server.RequestsTo("PATCH", url + ".meta").Single();
         Assert.Equal("application/json-patch+json", patch.Header("Content-Type"));
         Assert.Contains("/linkset/0/https:~1~1example.org~1rel~1reviewer/-", patch.Text, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------------------------------------ description resources
+
+    [Fact]
+    public async Task DescriptionOperations()
+    {
+        string url = Root + "notes.txt";
+        const string Turtle = "<https://storage.example/root/notes.txt> <http://purl.org/dc/terms/title> \"Notes\" .\n";
+        _server.On("HEAD", url, () => Respond.Status(200,
+            ("Link", "</bob/x.desc>; rel=\"describedby\"; anchor=\"/bob/x\""),
+            ("Link", "<notes.txt.desc>; rel=\"describedby\"; type=\"text/turtle\"")));
+        _server.On("HEAD", Root + "bare", () => Respond.Status(200, ("Link", "<bare.meta>; rel=\"linkset\"")));
+        _server.On("GET", url + ".desc", r => r.Header("Accept") == "application/ld+json"
+            ? Respond.Json(200, "{}", "application/ld+json")
+            : Respond.Text(200, Turtle, "text/turtle", ("ETag", "\"d-1\"")));
+
+        Assert.Equal(url + ".desc", (await _client.DescriptionUrlAsync(U(url), cancellationToken: Ct)).AbsoluteUri);
+        await Assert.ThrowsAsync<ProtocolException>(() => _client.DescriptionUrlAsync(U(Root + "bare"), cancellationToken: Ct));
+
+        Resource d = await _client.ReadDescriptionAsync(U(url), cancellationToken: Ct);
+        Assert.Equal(url + ".desc", d.Url.AbsoluteUri);
+        Assert.Equal("\"d-1\"", d.ETag);
+        Assert.Equal(Turtle, d.GetText());
+        Assert.Equal(Lws.MediaType.Turtle, _server.RequestsTo("GET", url + ".desc").Last().Header("Accept"));
+        Resource ld = await _client.ReadDescriptionAsync(U(url), new ReadOptions { Accept = "application/ld+json" }, Ct);
+        Assert.Equal("{}", ld.GetText());
+        Assert.Equal("application/ld+json", _server.RequestsTo("GET", url + ".desc").Last().Header("Accept"));
     }
 
     // ------------------------------------------------------------------------------------------------ moving

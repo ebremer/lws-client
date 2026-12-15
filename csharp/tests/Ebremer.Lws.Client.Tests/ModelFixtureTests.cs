@@ -59,6 +59,42 @@ public sealed class ModelFixtureTests
             else Assert.Null(item.Modified);
             if (x.OptStr("modifiedRaw") is { } raw) Assert.Equal(raw, item.ModifiedRaw);
             if (x.OptStr("hasType") is { } t) Assert.True(item.HasType(t));
+            JsonElement properties = x.GetProperty("properties");
+            Assert.Equal(properties.EnumerateObject().Select(p => p.Name), item.Properties.Keys);
+            foreach (JsonProperty p in properties.EnumerateObject())
+            {
+                Assert.True(Fixtures.JsonEquals(p.Value, item.Properties[p.Name]), p.Name);
+                Assert.True(Fixtures.JsonEquals(p.Value, item.Property(p.Name)!.Value), p.Name);
+            }
+            Assert.Null(item.Property("http://purl.org/dc/terms/description"));
+        }
+    }
+
+    public static TheoryData<string> ResourceMetadataCases() =>
+        [.. Fixtures.Load("responses/resource-metadata.json").Arr("cases").Select(c => c.Str("name"))];
+
+    [Theory]
+    [MemberData(nameof(ResourceMetadataCases))]
+    public void ResourceMetadataFixture(string name)
+    {
+        JsonElement c = Fixtures.Load("responses/resource-metadata.json").Arr("cases").Single(x => x.Str("name") == name);
+        var m = new ResourceMetadata(new Uri(c.Str("url")), c.GetProperty("status").GetInt32(), HeadersOf(c.GetProperty("headers")));
+        JsonElement e = c.GetProperty("expected");
+        Assert.Equal(e.OptStr("linkset"), m.Linkset?.AbsoluteUri);
+        Assert.Equal(e.OptStr("describedBy"), m.DescribedBy?.AbsoluteUri);
+        Assert.Equal(e.OptStr("parent"), m.Parent?.AbsoluteUri);
+        Assert.Equal(e.OptStr("storage"), m.Storage?.AbsoluteUri);
+        Assert.Equal(e.Strings("types"), m.Types);
+        Assert.Equal(e.GetProperty("isContainer").GetBoolean(), m.IsContainer);
+        Assert.Equal(e.GetProperty("isDataResource").GetBoolean(), m.IsDataResource);
+        Assert.Equal(e.GetProperty("linkCount").GetInt32(), m.Links.Count);
+        foreach (JsonProperty l in e.GetProperty("link").EnumerateObject())
+        {
+            Assert.Equal(l.Value.ValueKind == JsonValueKind.Null ? null : l.Value.GetString(), m.GetLink(l.Name)?.Href.AbsoluteUri);
+        }
+        foreach (JsonProperty l in e.GetProperty("links").EnumerateObject())
+        {
+            Assert.Equal(l.Value.EnumerateArray().Select(x => x.GetString()), m.GetLinks(l.Name).Select(x => x.Href.AbsoluteUri));
         }
     }
 
@@ -124,6 +160,7 @@ public sealed class ModelFixtureTests
         Assert.NotNull(s.GetCapability("https://feature.example/PatchSupport")?.GetProperty("format"));
         Assert.Single(s.GetServices(Lws.ServiceType.StorageRoot));
         AssertMoveCapability(e.GetProperty("moveCapability"), s.MoveCapability);
+        AssertExposedMetadataCapability(e.GetProperty("exposedMetadataCapability"), s.ExposedMetadataCapability);
 
         JsonElement invalid = f.GetProperty("invalid");
         Assert.Throws<ProtocolException>(() => StorageDescription.Parse(invalid.GetProperty("notStorage"), new Uri(f.Str("url"))));
@@ -143,6 +180,34 @@ public sealed class ModelFixtureTests
         if (c.GetProperty("capability").ValueKind != JsonValueKind.Null) document["capability"] = JsonNode.Parse(c.GetProperty("capability").GetRawText());
         StorageDescription s = StorageDescription.Parse(document.ToElement(), new Uri("https://storage.example/"));
         AssertMoveCapability(c.GetProperty("expected"), s.MoveCapability);
+    }
+
+    public static TheoryData<string> ExposedMetadataCapabilityCases() =>
+        [.. Fixtures.Load("responses/storage-description.json").Arr("exposedMetadataCapabilities").Select(c => c.Str("name"))];
+
+    [Theory]
+    [MemberData(nameof(ExposedMetadataCapabilityCases))]
+    public void ExposedMetadataCapabilities(string name)
+    {
+        JsonElement c = Fixtures.Load("responses/storage-description.json").Arr("exposedMetadataCapabilities").Single(x => x.Str("name") == name);
+        var document = new JsonObject { ["id"] = "https://storage.example/", ["type"] = "Storage" };
+        if (c.GetProperty("capability").ValueKind != JsonValueKind.Null) document["capability"] = JsonNode.Parse(c.GetProperty("capability").GetRawText());
+        StorageDescription s = StorageDescription.Parse(document.ToElement(), new Uri("https://storage.example/"));
+        AssertExposedMetadataCapability(c.GetProperty("expected"), s.ExposedMetadataCapability);
+    }
+
+    private static void AssertExposedMetadataCapability(JsonElement expected, ExposedMetadataCapability? exposed)
+    {
+        if (expected.ValueKind == JsonValueKind.Null)
+        {
+            Assert.Null(exposed);
+            return;
+        }
+        Assert.NotNull(exposed);
+        Assert.Equal(expected.Strings("properties"), exposed.Properties);
+        if (expected.OptStr("exposes") is { } yes) Assert.True(exposed.Exposes(yes), yes);
+        Assert.False(exposed.Exposes(expected.Str("notExposed")), expected.Str("notExposed"));
+        Assert.Equal(JsonValueKind.Object, exposed.Raw.ValueKind);
     }
 
     private static void AssertMoveCapability(JsonElement expected, MoveCapability? move)
@@ -199,7 +264,8 @@ public sealed class ModelFixtureTests
         foreach (JsonProperty t in e.GetProperty("targets").EnumerateObject())
         {
             Assert.Equal(t.Value.EnumerateArray().Select(x => x.GetString()), ls.GetTargets(t.Name).Select(x => x.Href));
-            Assert.Equal(t.Value.EnumerateArray().Select(x => x.GetString()), ls.GetTargets(e.Str("anchor"), t.Name).Select(x => x.Href));
+            Assert.Equal(t.Value.EnumerateArray().Select(x => x.GetString()),
+                ls.Contexts.SelectMany(c => ls.GetTargets(c.Anchor, t.Name)).Select(x => x.Href));
         }
         JsonElement add = e.GetProperty("afterAdd");
         JsonElement op = add.GetProperty("operation");
@@ -209,20 +275,38 @@ public sealed class ModelFixtureTests
         Assert.True(Fixtures.JsonEquals(f.GetProperty("body"), ls.ToJson().ToElement()), "round trip");
         Assert.True(Fixtures.JsonEquals(f.GetProperty("body"), Linkset.Parse(ls.ToString()).ToJson().ToElement()));
 
-        Link describedBy = ls.GetLinks().First(l => l.Rel == "describedby");
-        Assert.Equal("https://storage.example/schemas/personal-info.json", describedBy.Href.AbsoluteUri);
-        Assert.Equal("application/schema+json", describedBy.Type);
+        Link describedBy = ls.GetLinks().First(l => l.Rel == Lws.Rel.DescribedBy);
+        Assert.Equal("https://storage.example/alice/personalinfo.json.desc", describedBy.Href.AbsoluteUri);
+        Assert.Equal(Lws.MediaType.Turtle, describedBy.Type);
         Assert.Equal(e.Str("anchor"), describedBy.Anchor);
+        Assert.Equal(["https://schema.org/PostalAddress"], ls.GetTargets(ls.Contexts[1].Anchor, "type").Select(x => x.Href));
         Assert.Equal("Bob", ls.GetTargets("https://example.org/rel/reviewer")[0].GetAttribute("title"));
 
         Linkset removed = ls.Remove(e.Str("anchor"), "https://example.org/rel/reviewer", "https://id.example/bob");
         Assert.Equal(["https://id.example/carol"], removed.GetTargets("https://example.org/rel/reviewer").Select(x => x.Href));
         Assert.Empty(ls.Remove(e.Str("anchor"), "license").GetTargets("license"));
-        Linkset fresh = Linkset.Empty.Add("https://a.example/x", "describedby", "https://a.example/shape",
-            new Dictionary<string, JsonNode?> { ["type"] = "text/turtle" });
-        Assert.Equal("{\"linkset\":[{\"anchor\":\"https://a.example/x\",\"describedby\":[{\"href\":\"https://a.example/shape\",\"type\":\"text/turtle\"}]}]}", fresh.ToString());
+        Linkset fresh = Linkset.Empty.Add("https://a.example/x", "license", "https://a.example/license",
+            new Dictionary<string, JsonNode?> { ["type"] = "text/html" });
+        Assert.Equal("{\"linkset\":[{\"anchor\":\"https://a.example/x\",\"license\":[{\"href\":\"https://a.example/license\",\"type\":\"text/html\"}]}]}", fresh.ToString());
         Assert.Throws<ProtocolException>(() => Linkset.Parse(Fixtures.Parse("{\"linkset\":\"not a list\"}")));
         Assert.Throws<ProtocolException>(() => Linkset.Parse(Fixtures.Parse("{\"linkset\":[1]}")));
+    }
+
+    [Fact]
+    public void LinksetTargetsResolveAgainstTheDocumentNotTheAnchor()
+    {
+        var url = new Uri("https://storage.example/alice/notes/list.txt.meta");
+        Linkset ls = Linkset.Parse("{\"linkset\":[{\"anchor\":\"/bob/album/\",\"license\":[{\"href\":\"photo-license.html\",\"type\":\"text/html\"}]}]}");
+        var doc = new LinksetDocument(url, ls, new ResourceMetadata(url, 200, HeaderMap.Empty));
+        Link link = Assert.Single(doc.GetLinks());
+        Assert.Equal("https://storage.example/alice/notes/photo-license.html", link.Href.AbsoluteUri);
+        Assert.Equal("https://storage.example/bob/album/", link.Anchor);
+        Assert.Equal("text/html", link.Type);
+        Assert.Equal(doc.GetLinks(), ls.GetLinks(url));
+        // Without the document's URL a relative target cannot be resolved (it is skipped), and the anchor stays as written.
+        Assert.Empty(ls.GetLinks());
+        Link absolute = Assert.Single(Linkset.Parse("{\"linkset\":[{\"anchor\":\"/bob/album/\",\"license\":[{\"href\":\"https://l.example/\"}]}]}").GetLinks());
+        Assert.Equal("/bob/album/", absolute.Anchor);
     }
 
     [Fact]
@@ -495,7 +579,8 @@ public sealed class ModelFixtureTests
             "did-key.json", "discovery.json", "json-patch.json", "jwt.json", "link-headers.json", "move.json", "structured-fields.json",
             "type-queries.json", "www-authenticate.json", "keys/ed25519.json", "keys/p256.json", "keys/p256-unlisted.json",
             "responses/access.json", "responses/container-page.json", "responses/linkset.json", "responses/notification.json",
-            "responses/oauth.json", "responses/problem-details.json", "responses/storage-description.json", "responses/subscription.json",
+            "responses/oauth.json", "responses/problem-details.json", "responses/resource-metadata.json", "responses/storage-description.json",
+            "responses/subscription.json",
             "responses/type-index.json", "webhook/index.json", "webhook/storage-description.json",
             .. Fixtures.Load("webhook/index.json").Strings("vectors").Select(v => "webhook/" + v),
         ];

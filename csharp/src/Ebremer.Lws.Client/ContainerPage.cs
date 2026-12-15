@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using Ebremer.Lws.Internal;
 
@@ -34,7 +35,7 @@ public sealed class ContainerPage
     /// <summary>The members on this page.</summary>
     public IReadOnlyList<ContainedResource> Items { get; }
 
-    /// <summary>The first page.</summary>
+    /// <summary>The first page (the container's own links only).</summary>
     public Uri? First => Metadata.GetLink(Lws.Rel.First)?.Href;
 
     /// <summary>The next page.</summary>
@@ -105,6 +106,12 @@ public sealed class ContainedResource
         ModifiedRaw = modifiedRaw;
         Modified = LwsJson.ParseDateTime(modifiedRaw);
         Raw = raw;
+        var properties = new OrderedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (JsonProperty p in raw.EnumerateObject())
+        {
+            if (Uris.HasScheme(p.Name)) properties[p.Name] = p.Value;
+        }
+        Properties = new ReadOnlyDictionary<string, JsonElement>(properties);
     }
 
     /// <summary>The absolute URL of the member.</summary>
@@ -131,8 +138,20 @@ public sealed class ContainedResource
     /// <summary>The <c>modified</c> value as sent.</summary>
     public string? ModifiedRaw { get; }
 
+    /// <summary>
+    /// Exposed metadata (lws10-core, since 14 December 2026): the members whose names are absolute IRIs, in order, each
+    /// with its JSON-LD value as received (a string, a value or node object, or an array of them). A storage that
+    /// describes an <c>ExposedMetadata</c> capability copies them from the member's description resource.
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonElement> Properties { get; }
+
     /// <summary>The JSON object.</summary>
     public JsonElement Raw { get; }
+
+    /// <summary>The value of the member named <paramref name="iri"/> (an exposed property), as received, or null.</summary>
+    /// <param name="iri">The property IRI (the member name, compared exactly).</param>
+    /// <returns>The value.</returns>
+    public JsonElement? Property(string iri) => LwsJson.Get(Raw, iri);
 
     /// <summary>Whether the member is a container.</summary>
     public bool IsContainer => HasType(Lws.Types.Container);

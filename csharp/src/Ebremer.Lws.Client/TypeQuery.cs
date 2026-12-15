@@ -16,7 +16,7 @@ namespace Ebremer.Lws;
 /// var q = new TypeQuery()
 ///     .AnyOf("https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person")
 ///     .AllOf("https://www.w3.org/ns/lws#DataResource")
-///     .Relation("describedby").AllOf("https://example.org/shapes/person");
+///     .Relation("http://www.w3.org/ns/ldp#constrainedBy").AllOf("https://example.org/shapes/person");
 /// </code>
 /// An empty query (<c>{}</c>) matches everything. Validation mirrors the server's <c>400</c> rules: every value must
 /// be an absolute IRI and no OR group may be empty (<see cref="ArgumentException"/>).

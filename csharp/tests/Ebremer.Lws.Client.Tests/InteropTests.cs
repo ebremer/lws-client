@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ebremer.Lws.Access;
@@ -17,6 +18,8 @@ namespace Ebremer.Lws.Tests;
 public sealed class InteropTests
 {
     private const string Person = "https://schema.org/Person";
+    private const string DctTitle = "http://purl.org/dc/terms/title";
+    private const string CcBy = "https://creativecommons.org/licenses/by/4.0/";
 
     [Fact]
     public async Task Scenario()
@@ -42,6 +45,7 @@ public sealed class InteropTests
         Assert.True(move.MovesDataResources);
         Assert.True(move.MovesContainers);
         Assert.False(move.PreservesIdentifier);
+        Assert.True(storage.ExposedMetadataCapability?.Exposes(DctTitle), "ExposedMetadata capability");
 
         // 2. Create a container.
         string slug = $"interop-csharp-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
@@ -58,6 +62,7 @@ public sealed class InteropTests
         Assert.True(hello.Metadata.IsDataResource);
         Assert.Equal(c, hello.Metadata.Parent);
         Assert.NotNull(hello.Metadata.Linkset);
+        Uri describedBy = Assert.IsType<Uri>(hello.Metadata.DescribedBy);
         Assert.Equal(storageId, hello.Metadata.Storage);
 
         // 5. Conditional read.
@@ -78,13 +83,21 @@ public sealed class InteropTests
         Assert.Equal(31, profile.GetProperty("age").GetInt32());
         Assert.Equal("Boston", profile.GetProperty("city").GetString());
 
-        // 8. Linkset.
+        // 8. Linkset and description.
         LinksetDocument linkset = await client.ReadLinksetAsync(p, cancellationToken: Ct);
         await client.PatchLinksetAsync(linkset.Url,
-            new JsonPatch().Add(JsonPointer.Of("linkset", "0", "describedby"), new JsonArray(new JsonObject { ["href"] = "https://example.org/shapes/person" })),
+            new JsonPatch().Add(JsonPointer.Of("linkset", "0", "license"), new JsonArray(new JsonObject { ["href"] = CcBy })),
             new UpdateOptions { IfMatch = linkset.ETag }, Ct);
         LinksetDocument after = await client.ReadLinksetAsync(p, cancellationToken: Ct);
-        Assert.Contains(after.Linkset.GetTargets("describedby"), t => t.Href == "https://example.org/shapes/person");
+        Assert.Contains(after.Linkset.GetTargets("license"), t => t.Href == CcBy);
+        Assert.Equal(CcBy, (await client.HeadAsync(p, cancellationToken: Ct)).GetLink("license")?.Href.AbsoluteUri);
+        Uri description = await client.DescriptionUrlAsync(h, cancellationToken: Ct);
+        Assert.Equal(describedBy, description);
+        await client.UpdateAsync(description, Encoding.UTF8.GetBytes($"<{h.AbsoluteUri}> <{DctTitle}> \"Greeting\" .\n"), Lws.MediaType.Turtle,
+            cancellationToken: Ct);
+        Resource described = await client.ReadDescriptionAsync(h, cancellationToken: Ct);
+        Assert.StartsWith(Lws.MediaType.Turtle, described.ContentType, StringComparison.Ordinal);
+        Assert.Contains("Greeting", described.GetText(), StringComparison.Ordinal);
 
         // 9. Pagination: 8 members.
         for (int i = 0; i < 6; i++)
@@ -94,10 +107,12 @@ public sealed class InteropTests
         ContainerPage first = await client.ReadContainerAsync(c, cancellationToken: Ct);
         Assert.Equal(8, first.TotalItems);
         Assert.NotNull(first.Next);
-        List<Uri> members = await client.ListContainerAsync(c, cancellationToken: Ct).Select(i => i.Id).ToListAsync(Ct);
+        List<ContainedResource> listed = await client.ListContainerAsync(c, cancellationToken: Ct).ToListAsync(Ct);
+        List<Uri> members = [.. listed.Select(i => i.Id)];
         Assert.Equal(8, members.Count);
         Assert.Contains(h, members);
         Assert.Contains(p, members);
+        Assert.Equal("Greeting", listed.Single(i => i.Id == h).Property(DctTitle)?.GetString());
 
         // 10. Type index and search.
         Assert.Contains(Person, await client.ListTypesAsync(storage.TypeIndexService!.ServiceEndpoint, cancellationToken: Ct).ToListAsync(Ct));

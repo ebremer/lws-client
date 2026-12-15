@@ -1,9 +1,10 @@
 # LWS Client for .NET (C#)
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as the LWS Working Group's drafts of 3 December 2026 stand
-(`w3c/lws-protocol` c301ba4: the core Working Draft of 3 December 2026 and the LWS OAuth Profile): discovery,
-resources and containers, linkset metadata, moving resources between containers, authorization server discovery
+and its companion specifications, as the LWS Working Group's drafts of 14 December 2026 stand
+(`w3c/lws-protocol` dee55cc: the core editor's draft of 14 December 2026, which is the Working Draft of 3 December with
+its new Metadata section, and the LWS OAuth Profile): discovery, resources and containers, linkset metadata and
+description resources, exposed metadata in listings, moving resources between containers, authorization server discovery
 through OAuth 2.0 Protected Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile
 with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
 notifications with RFC 9421 signature verification, access requests and grants, and the type index / type search
@@ -73,10 +74,10 @@ Runnable versions live in [`examples/`](examples): `Quickstart`, `SelfSignedAuth
 | Area | API |
 |---|---|
 | Client | `new LwsClient(LwsClientOptions { HttpClient \| HttpMessageHandler, Authenticator, UserAgent, DefaultHeaders, Timeout, MaxRedirects })`, `IDisposable`, `WithAuthenticator`; every operation takes `…Options` (`Headers`, `Timeout`) and a `CancellationToken` |
-| Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `GetService(type)`, `FindVerificationMethod(id)`, …) |
-| Read | `HeadAsync`, `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) of `ContainedResource` (`Representations`, each a `Representation` with `Format` and `Size`; `Format` and `Size` are the first one's) |
+| Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `GetService(type)`, `FindVerificationMethod(id)`, …) |
+| Read | `HeadAsync` → `ResourceMetadata` (`Linkset`, `DescribedBy`, `Parent`, `Storage`, `Types`, `GetLink(rel)`, `GetLinks(rel)`: the resource's own links; `Links`: all), `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) of `ContainedResource` (`Representations`, each a `Representation` with `Format` and `Size`; `Format` and `Size` are the first one's; `Properties` and `Property(iri)`: exposed metadata) |
 | Write | `CreateAsync` (bytes or `Stream`), `CreateTextAsync`, `CreateJsonAsync`, `CreateContainerAsync` (`CreateOptions`: `Slug`, `Types`, `Links`), `UpdateAsync` (`UpdateOptions`: `IfMatch`, `IfNoneMatch`, `Links`, `SetLinkset`), `PatchAsync` (`JsonPatch` or any advertised format), `DeleteAsync` (`Recursive`) |
-| Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks`, `GetTargets`, `Add`, `Remove`); `JsonPointer` |
+| Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks`, `GetTargets`, `Add`, `Remove`); `JsonPointer`; `DescriptionUrlAsync`, `ReadDescriptionAsync` (the description resource, `text/turtle`) |
 | Move | `MoveAsync(resource, destination)` (`MoveOptions`: `IfMatch`) → `MoveResult` (`Location`, `Linkset`, `IdentifierPreserved`, `ETag`, `Document`); `StorageDescription.MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources`, `MovesContainers`) |
 | Auth | `IAuthenticator`; `TokenExchangeAuthenticator` (`TokenExchangeOptions`: `AllowInsecureHttp`, `AuthorizationServerFilter(issuer, storage)`, its own `HttpMessageHandler`/`HttpClient`, `RefreshMargin`, `Timeout`; `GetAccessTokenAsync(issuer, storage)`, `Clear()`); `ProtectedResourceMetadata`, `AuthorizationServerMetadata`; `BearerTokenAuthenticator` (a token or a supplier, optional realm) |
 | Auth suites | `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials.ForAgent(...)` / `.DidKey(...)` (ES256, EdDSA); `SigningKey` / `VerificationKey` (generate, JWK import and export), `DidKey`, `ControlledIdentifierDocument`, `Jwt` |
@@ -142,6 +143,39 @@ until `Clear()`. Storage requests follow redirects in the client (at most 10), a
 so a token never leaves its scope; an explicit `Authorization` header survives same-origin redirects only. `POST` is
 never sent twice except for the one retry after a handled `401`. A streamed request body cannot be replayed, so the
 client establishes a token first with a `HEAD`.
+
+## Metadata: linksets, description resources and exposed metadata
+
+Since the core draft of 14 December 2026 every container and data resource has two auxiliary resources: its linkset
+(`rel="linkset"`) and its description resource (`rel="describedby"`), arbitrary RDF about it as `text/turtle`. A read
+answers with the whole linkset as `Link` headers, and a user-defined link may be anchored at another resource (or a
+fragment such as `#address`): `ResourceMetadata.Links` keeps every link, while `GetLink(rel)`, `GetLinks(rel)` and the
+accessors (`Linkset`, `DescribedBy`, `Parent`, `Storage`, `Types`, a page's `Next`, …) take only the resource's own,
+those without an `anchor` or anchored at the resource itself (`LinkHeader.IsOwnLink`).
+
+```csharp
+LinksetDocument linkset = await client.ReadLinksetAsync(note.Location);
+await client.PatchLinksetAsync(linkset.Url,
+    new JsonPatch().Add(JsonPointer.Of("linkset", "0", "license"), new JsonArray(new JsonObject { ["href"] = "https://creativecommons.org/licenses/by/4.0/" })),
+    new UpdateOptions { IfMatch = linkset.ETag });
+
+Uri description = await client.DescriptionUrlAsync(note.Location);
+await client.UpdateAsync(description, Encoding.UTF8.GetBytes($"<{note.Location}> <http://purl.org/dc/terms/title> \"Notes\" ."), Lws.MediaType.Turtle);
+Resource turtle = await client.ReadDescriptionAsync(note.Location);   // the RDF as it is: the client does not parse it
+
+// A storage with an ExposedMetadata capability copies those properties of a member's description into its listing.
+if (storage.ExposedMetadataCapability?.Exposes("http://purl.org/dc/terms/title") == true)
+{
+    await foreach (ContainedResource item in client.ListContainerAsync(container))
+        Console.WriteLine($"{item.Id} {item.Property("http://purl.org/dc/terms/title")}");
+}
+```
+
+The linkset's `linkset`, `describedby` and storage links are read-only, its `type` keeps the LWS type, and its `up`
+changes only by a move; a storage refuses a change to them. Read the linkset and change the copy (`Linkset.Add`,
+`Remove`) before `UpdateLinksetAsync`, so that the links you leave alone go back as they were. `describedby` names the
+description resource now, so it is no longer a relation for your own links: use another, such as `license` or
+`http://www.w3.org/ns/ldp#constrainedBy`.
 
 ## Moving resources
 

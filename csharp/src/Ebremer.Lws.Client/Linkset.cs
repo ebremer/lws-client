@@ -59,22 +59,27 @@ public sealed class Linkset
         return new JsonObject { ["linkset"] = a };
     }
 
-    /// <summary>Every link, flattened; targets are resolved against their anchor.</summary>
-    /// <returns>The links.</returns>
-    public IReadOnlyList<Link> GetLinks()
+    /// <summary>
+    /// Every link, flattened. Relative targets and anchors are resolved against <paramref name="baseUri"/>, the URL of the
+    /// linkset document (RFC 9264, RFC 8288 section 3.1), never against the anchor; without a base, a relative target is
+    /// skipped and a relative anchor kept as written. <see cref="LinksetDocument.GetLinks"/> passes the linkset's URL.
+    /// </summary>
+    /// <param name="baseUri">The linkset document's URL, or null.</param>
+    /// <returns>The links (an <c>anchor</c> parameter holds the context, resolved when it can be).</returns>
+    public IReadOnlyList<Link> GetLinks(Uri? baseUri = null)
     {
         var output = new List<Link>();
         foreach (LinkContext c in Contexts)
         {
-            Uri? anchor = c.Anchor is null ? null : Uris.Resolve(null, c.Anchor);
+            string? anchor = c.Anchor is null ? null : Uris.Resolve(baseUri, c.Anchor) is { } a ? Uris.ToText(a) : c.Anchor;
             foreach (KeyValuePair<string, IReadOnlyList<LinkTarget>> rel in c.Relations)
             {
                 foreach (LinkTarget t in rel.Value)
                 {
-                    Uri? href = Uris.Resolve(anchor, t.Href);
+                    Uri? href = Uris.Resolve(baseUri, t.Href);
                     if (href is null) continue;
                     var parameters = new OrderedDictionary<string, string>(StringComparer.Ordinal);
-                    if (c.Anchor is not null) parameters["anchor"] = c.Anchor;
+                    if (anchor is not null) parameters["anchor"] = anchor;
                     foreach (KeyValuePair<string, JsonElement> attr in t.Attributes)
                     {
                         if (attr.Value.ValueKind == JsonValueKind.String) parameters[attr.Key] = attr.Value.GetString()!;
@@ -317,6 +322,10 @@ public sealed class LinksetDocument
 
     /// <summary>The parsed linkset.</summary>
     public Linkset Linkset { get; }
+
+    /// <summary>Every link of the linkset, relative targets and anchors resolved against <see cref="Url"/>.</summary>
+    /// <returns>The links.</returns>
+    public IReadOnlyList<Link> GetLinks() => Linkset.GetLinks(Url);
 
     /// <summary>The response metadata.</summary>
     public ResourceMetadata Metadata { get; }

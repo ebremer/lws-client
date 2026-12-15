@@ -52,6 +52,12 @@ public static class Lws
         /// <summary>The linkset (metadata) resource.</summary>
         public const string Linkset = "linkset";
 
+        /// <summary>
+        /// The auxiliary description resource (lws10-core "Metadata", since 14 December 2026): arbitrary RDF about the
+        /// resource, available as <c>text/turtle</c>.
+        /// </summary>
+        public const string DescribedBy = "describedby";
+
         /// <summary>The parent container.</summary>
         public const string Up = "up";
 
@@ -132,6 +138,9 @@ public static class Lws
         /// <summary><c>application/linkset+json</c> (RFC 9264).</summary>
         public const string LinksetJson = "application/linkset+json";
 
+        /// <summary><c>text/turtle</c>, the media type every description resource is available in.</summary>
+        public const string Turtle = "text/turtle";
+
         /// <summary><c>application/json-patch+json</c> (RFC 6902), the baseline PATCH format.</summary>
         public const string JsonPatch = "application/json-patch+json";
 
@@ -178,6 +187,12 @@ public static class Lws
     {
         /// <summary>The storage moves resources between containers when their <c>up</c> link changes.</summary>
         public const string MoveResource = "MoveResource";
+
+        /// <summary>
+        /// The storage's container listings carry properties from members' description resources (lws10-core, since
+        /// 14 December 2026).
+        /// </summary>
+        public const string ExposedMetadata = "ExposedMetadata";
     }
 
     /// <summary>Notification subscription types.</summary>

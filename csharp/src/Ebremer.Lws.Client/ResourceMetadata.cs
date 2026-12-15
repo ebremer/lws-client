@@ -29,7 +29,12 @@ public sealed class ResourceMetadata
     /// <summary>The raw response headers.</summary>
     public HeaderMap Headers { get; }
 
-    /// <summary>Every <c>Link</c> header link (one per relation type), resolved against <see cref="Url"/>.</summary>
+    /// <summary>
+    /// Every <c>Link</c> header link (one per relation type), resolved against <see cref="Url"/>, as received: links
+    /// anchored at other resources included. <see cref="GetLink"/>, <see cref="GetLinks"/> and the accessors by
+    /// relation take only the resource's own (<see cref="LinkHeader.IsOwnLink"/>): those of the response URL, or, for a
+    /// <c>201 Created</c> with a <c>Location</c>, those of the created resource.
+    /// </summary>
     public IReadOnlyList<Link> Links { get; }
 
     /// <summary>The entity tag, verbatim including quotes and any <c>W/</c> prefix: send it back unchanged in <c>If-Match</c>.</summary>
@@ -54,6 +59,9 @@ public sealed class ResourceMetadata
 
     /// <summary>The linkset resource (<c>rel="linkset"</c>).</summary>
     public Uri? Linkset => GetLink(Lws.Rel.Linkset)?.Href;
+
+    /// <summary>The description resource (<c>rel="describedby"</c>): arbitrary RDF about the resource, as <c>text/turtle</c>.</summary>
+    public Uri? DescribedBy => GetLink(Lws.Rel.DescribedBy)?.Href;
 
     /// <summary>The parent container (<c>rel="up"</c>).</summary>
     public Uri? Parent => GetLink(Lws.Rel.Up)?.Href;
@@ -81,15 +89,31 @@ public sealed class ResourceMetadata
     /// <returns>Whether it is declared.</returns>
     public bool HasType(string type) => Lws.HasType(Types, type);
 
-    /// <summary>The first link with relation <paramref name="rel"/>, or null.</summary>
+    /// <summary>The resource's first own link with relation <paramref name="rel"/>, or null.</summary>
     /// <param name="rel">The relation type.</param>
     /// <returns>The link.</returns>
-    public Link? GetLink(string rel) => LinkHeader.First(Links, rel);
+    public Link? GetLink(string rel) => LinkHeader.First(OwnLinks, rel);
 
-    /// <summary>All links with relation <paramref name="rel"/>.</summary>
+    /// <summary>The resource's own links with relation <paramref name="rel"/> (none anchored at another resource).</summary>
     /// <param name="rel">The relation type.</param>
     /// <returns>The links.</returns>
-    public IReadOnlyList<Link> GetLinks(string rel) => LinkHeader.All(Links, rel);
+    public IReadOnlyList<Link> GetLinks(string rel) => LinkHeader.All(OwnLinks, rel);
+
+    private IEnumerable<Link> OwnLinks
+    {
+        get
+        {
+            Uri context = Context;
+            return Links.Where(l => LinkHeader.IsOwnLink(l, context));
+        }
+    }
+
+    /// <summary>
+    /// The resource the links describe: the response URL, or the <c>Location</c> of a <c>201 Created</c> (resolved against
+    /// the response URL), whose links are the created resource's.
+    /// </summary>
+    private Uri Context =>
+        Status == 201 && Headers.GetFirst("location") is { } location && Uris.Resolve(Url, location) is { } created ? created : Url;
 
     /// <summary>The first value of a header (case-insensitive name), or null.</summary>
     /// <param name="name">The header name.</param>

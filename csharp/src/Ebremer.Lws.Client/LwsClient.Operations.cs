@@ -330,7 +330,7 @@ public sealed partial class LwsClient
     }
 
     // ============================================================================================
-    // Metadata (linksets)
+    // Metadata (linksets and description resources)
     // ============================================================================================
 
     /// <summary>The linkset resource URL of a resource (<c>HEAD</c>, <c>rel="linkset"</c>).</summary>
@@ -387,6 +387,38 @@ public sealed partial class LwsClient
     /// <returns>The result.</returns>
     public Task<UpdateResult> PatchLinksetAsync(Uri linksetUrl, JsonPatch patch, UpdateOptions? options = null, CancellationToken cancellationToken = default) =>
         PatchAsync(linksetUrl, patch, options, cancellationToken);
+
+    /// <summary>
+    /// The description resource URL of a resource (<c>HEAD</c>, <c>rel="describedby"</c>; lws10-core "Auxiliary
+    /// description resource"). Replace its content with <see cref="UpdateAsync(Uri, ReadOnlyMemory{byte}, string, UpdateOptions?, CancellationToken)"/>
+    /// (<c>text/turtle</c>) where the storage allows it.
+    /// </summary>
+    /// <param name="resourceUrl">The resource.</param>
+    /// <param name="options">Request options.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The description resource URL.</returns>
+    /// <exception cref="ProtocolException">The resource has no describedby link.</exception>
+    public async Task<Uri> DescriptionUrlAsync(Uri resourceUrl, RequestOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ResourceMetadata m = await HeadAsync(resourceUrl, options, cancellationToken).ConfigureAwait(false);
+        return m.DescribedBy ?? throw new ProtocolException($"{Uris.ToText(m.Url)} has no describedby link");
+    }
+
+    /// <summary>
+    /// Discovers and reads a resource's description resource: arbitrary RDF about the resource, asked for as
+    /// <c>text/turtle</c> unless <see cref="ReadOptions.Accept"/> says otherwise. The body is returned as it is; the client
+    /// does not parse RDF.
+    /// </summary>
+    /// <param name="resourceUrl">The resource.</param>
+    /// <param name="options">Read options (<c>Accept</c>, conditions, headers).</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The description.</returns>
+    public async Task<Resource> ReadDescriptionAsync(Uri resourceUrl, ReadOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Uri description = await DescriptionUrlAsync(resourceUrl, options, cancellationToken).ConfigureAwait(false);
+        ReadOptions read = (options ?? new ReadOptions()) with { Accept = options?.Accept ?? Lws.MediaType.Turtle };
+        return await ReadAsync(description, read, cancellationToken).ConfigureAwait(false);
+    }
 
     // ============================================================================================
     // Moving
