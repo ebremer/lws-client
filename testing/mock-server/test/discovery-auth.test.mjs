@@ -36,7 +36,10 @@ describe("storage description", () => {
     assert.equal(d.verificationMethod[0].id, `${base}/#webhook-key`);
     assert.equal(d.verificationMethod[0].publicKeyJwk.crv, "P-256");
     assert.deepEqual(d.authentication, [`${base}/#webhook-key`]);
-    assert.deepEqual(d.capability, [{ type: "MoveResource", appliesTo: ["DataResource", "Container"], preservesIdentifier: false }]);
+    assert.deepEqual(d.capability, [
+      { type: "MoveResource", appliesTo: ["DataResource", "Container"], preservesIdentifier: false },
+      { type: "ExposedMetadata", properties: ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"] },
+    ]);
   });
 
   test("HEAD, conditional GET and content negotiation", async () => {

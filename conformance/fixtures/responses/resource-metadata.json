@@ -1,0 +1,115 @@
+{
+  "description": "Response headers parsed as ResourceMetadata. Since 14 December 2026 (#323) lws10-core makes a read return every link of the resource's linkset as a Link header, and user-defined links may be anchored elsewhere. A link is the resource's own when it has no anchor, or when its anchor resolves (against 'url') to the resource: 'url', except for a 201 Created with a Location, whose links describe the created resource, the Location (resolved against 'url'). Scheme and host are compared case-insensitively, default ports dropped, and a fragment makes it another resource. 'linkCount' counts every link as received; the accessors, 'link' (rel -> href of link(rel)) and 'links' (rel -> hrefs of links(rel)) take only the resource's own. Here the links anchored elsewhere come first, so taking the first link of a relation without looking at its anchor gives the wrong answer.",
+  "cases": [
+    {
+      "name": "a data resource: its whole linkset as Link headers, links anchored elsewhere first",
+      "url": "https://storage.example/alice/personalinfo.json",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"pi-3\"",
+        "link": [
+          "</bob/photo.jpg.meta>; rel=\"linkset\"; type=\"application/linkset+json\"; anchor=\"/bob/photo.jpg\"",
+          "</bob/>; rel=\"up\"; anchor=\"/bob/photo.jpg\"",
+          "<https://creativecommons.org/publicdomain/zero/1.0/>; rel=\"license\"; anchor=\"/bob/photo.jpg\"",
+          "<https://schema.org/PostalAddress>; rel=\"type\"; anchor=\"#address\"",
+          "</alice/personalinfo.json.meta>; rel=\"linkset\"; type=\"application/linkset+json\"",
+          "</alice/personalinfo.json.desc>; rel=\"describedby\"; type=\"text/turtle\"",
+          "<https://storage.example/>; rel=\"https://www.w3.org/ns/lws#storage\"; anchor=\"\"",
+          "<https://www.w3.org/ns/lws#DataResource>; rel=\"type\"",
+          "<https://schema.org/Person>; rel=\"type\"; anchor=\"https://STORAGE.example:443/alice/personalinfo.json\"",
+          "</alice/>; rel=\"up\"",
+          "<https://creativecommons.org/licenses/by/4.0/>; rel=\"license\"; anchor=\"/alice/personalinfo.json\""
+        ]
+      },
+      "expected": {
+        "linkset": "https://storage.example/alice/personalinfo.json.meta",
+        "describedBy": "https://storage.example/alice/personalinfo.json.desc",
+        "parent": "https://storage.example/alice/",
+        "storage": "https://storage.example/",
+        "types": ["https://www.w3.org/ns/lws#DataResource", "https://schema.org/Person"],
+        "isContainer": false,
+        "isDataResource": true,
+        "linkCount": 11,
+        "link": {
+          "license": "https://creativecommons.org/licenses/by/4.0/",
+          "up": "https://storage.example/alice/",
+          "linkset": "https://storage.example/alice/personalinfo.json.meta"
+        },
+        "links": {
+          "license": ["https://creativecommons.org/licenses/by/4.0/"],
+          "type": ["https://www.w3.org/ns/lws#DataResource", "https://schema.org/Person"],
+          "describedby": ["https://storage.example/alice/personalinfo.json.desc"],
+          "next": []
+        }
+      }
+    },
+    {
+      "name": "a 201 Created: the links describe the new resource, at Location, whether or not they say so with an anchor",
+      "url": "https://storage.example/alice/notes/",
+      "status": 201,
+      "headers": {
+        "location": "/alice/notes/list.txt",
+        "link": [
+          "</alice/notes/.meta>; rel=\"linkset\"; anchor=\"/alice/notes/\"",
+          "</alice/>; rel=\"up\"; anchor=\"/alice/notes/\"",
+          "</alice/notes/list.txt.meta>; rel=\"linkset\"; type=\"application/linkset+json\"; anchor=\"/alice/notes/list.txt\"",
+          "</alice/notes/list.txt.desc>; rel=\"describedby\"; anchor=\"https://storage.example/alice/notes/list.txt\"",
+          "</alice/notes/>; rel=\"up\"",
+          "<https://www.w3.org/ns/lws#DataResource>; rel=\"type\"",
+          "<https://storage.example/>; rel=\"https://www.w3.org/ns/lws#storage\""
+        ]
+      },
+      "expected": {
+        "linkset": "https://storage.example/alice/notes/list.txt.meta",
+        "describedBy": "https://storage.example/alice/notes/list.txt.desc",
+        "parent": "https://storage.example/alice/notes/",
+        "storage": "https://storage.example/",
+        "types": ["https://www.w3.org/ns/lws#DataResource"],
+        "isContainer": false,
+        "isDataResource": true,
+        "linkCount": 7,
+        "link": {
+          "linkset": "https://storage.example/alice/notes/list.txt.meta",
+          "up": "https://storage.example/alice/notes/"
+        },
+        "links": {
+          "up": ["https://storage.example/alice/notes/"],
+          "linkset": ["https://storage.example/alice/notes/list.txt.meta"]
+        }
+      }
+    },
+    {
+      "name": "a container of the drafts before 14 December 2026: no anchors and no describedby",
+      "url": "https://storage.example/alice/",
+      "status": 200,
+      "headers": {
+        "content-type": "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\"",
+        "link": [
+          "</alice/.meta>; rel=\"linkset\"; type=\"application/linkset+json\"",
+          "</>; rel=\"up\"",
+          "<https://www.w3.org/ns/lws#Container>; rel=\"type\"",
+          "<https://storage.example/>; rel=\"https://www.w3.org/ns/lws#storage\""
+        ]
+      },
+      "expected": {
+        "linkset": "https://storage.example/alice/.meta",
+        "describedBy": null,
+        "parent": "https://storage.example/",
+        "storage": "https://storage.example/",
+        "types": ["https://www.w3.org/ns/lws#Container"],
+        "isContainer": true,
+        "isDataResource": false,
+        "linkCount": 4,
+        "link": {
+          "up": "https://storage.example/",
+          "describedby": null
+        },
+        "links": {
+          "type": ["https://www.w3.org/ns/lws#Container"],
+          "describedby": []
+        }
+      }
+    }
+  ]
+}

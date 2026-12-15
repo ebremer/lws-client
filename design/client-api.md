@@ -12,11 +12,70 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-12-03** (`w3c/lws-protocol` commit `c301ba4`): the Working Drafts of 3 December 2026 of the core
-protocol and of the OpenID Connect suite, the SAML 2.0 and Controlled Identifier suites' Working Drafts of
-16 November 2026, and the editor's drafts of the LWS OAuth Profile, the LWS Access Requests and Grants, the
-LWS ODRL Access Profile, the Webhooks notification suite and the index services. Since the previous baseline
-(2026-11-30, `81768d3`) three changes are normative, and none changes what a client sends or reads:
+**2026-12-14** (`w3c/lws-protocol` commit `dee55cc`): the core protocol's editor's draft of 14 December 2026
+(the Working Draft of 3 December with #323), the OpenID Connect suite's Working Draft of 3 December 2026, the
+SAML 2.0 and Controlled Identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the
+LWS OAuth Profile, the LWS Access Requests and Grants, the LWS ODRL Access Profile, the Webhooks notification
+suite and the index services. Since the previous baseline (2026-12-03, `c301ba4`) one change is normative:
+**#323 gives metadata a section of its own** (core's Metadata, after Containers, where Operations had a
+"Resource metadata" subsection; Operations and every section after it are numbered one higher, so LWS Media
+Type is 11). It changes what a client reads:
+
+* **The linkset resource** (section 5.6). Every container and data resource has one, created and deleted
+  with it, available as `application/linkset+json`, where every link context object MUST have an explicit
+  `anchor`. Its links are *server-managed* or *user-defined*, by relation type. Three are read-only, exactly
+  one each, anchored at the resource: `linkset` (the linkset resource itself), `describedby` (the resource's
+  description resource) and `https://www.w3.org/ns/lws#storage` (the storage description); a server MUST
+  reject any attempt to modify them. Two are server-managed but modifiable: `type`, with one target that is
+  `https://www.w3.org/ns/lws#Container` or `https://www.w3.org/ns/lws#DataResource` and further targets that
+  are the client's, and `up`, exactly one except on the storage root, which has none (a move changes it,
+  section 5.7). Every other relation is user-defined, and its links MAY have anchors other than the resource.
+  The old text's requirements that a linkset resource advertise `GET` and `PATCH` in `Allow` and JSON Patch in
+  `Accept-Patch`, and its list of `title` and `creator` as core metadata, are gone; JSON Patch is still the
+  `PATCH` format every server supports (Update Resource).
+* **`Link` headers carry the whole linkset** (sections 3.1 and 5.2). A response to a read MUST include every
+  link of the resource's linkset as a `Link` header. A link anchored at the resource MAY leave out `anchor`;
+  the others carry one. A link whose `anchor` names another resource says nothing about this one, so
+  `link(rel)`, `links(rel)` and the accessors built on them (`linkset`, `parent`, `storage`, `describedBy`,
+  `types`, a page's `first`/`next`/`prev`/`last`) only take the resource's own links. The `Prefer` preference
+  `https://www.w3.org/ns/lws#PreferLinkRelations` moved to Read Resource, unchanged.
+* **The auxiliary description resource** (section 5.6) replaces the *metadata resource* that the drafts had
+  left "TBD". Every container and data resource has one, created and deleted with it and found through its
+  `describedby` link. It holds arbitrary RDF about the resource and is available as `text/turtle` (MUST), and
+  in other media types through content negotiation. A server MAY make a data resource its own description
+  when that resource always has a `text/turtle` representation. New: the `describedBy` accessor,
+  `descriptionUrl` and `readDescription`.
+* **Exposed metadata** (sections 5.1 and 5.2). A server MAY copy into a container's listing the triples of a
+  member's description whose subject is the member and whose predicate is one of its *exposed properties*:
+  each predicate becomes a member named by its full IRI, and each object is written as JSON-LD that yields the
+  same RDF term. A server that does this MUST describe an `ExposedMetadata` capability, whose `properties`
+  (REQUIRED) is a set of IRIs. New: `exposedMetadataCapability()`, `ContainedResource.properties` and
+  `property(iri)`.
+* Server-side only: a create initialises the resource's linkset and description resources (and any other
+  auxiliary resources); *auxiliary resource* joins *container* and *data resource* among the kinds of
+  resource; and *No orphans* applies to containers and data resources.
+
+**Decision:** the description resource's link is the registered relation type `describedby` (IANA), which
+the draft misspells `decribedBy`. Like every registered relation it is compared case-insensitively, so
+`describedBy` matches it and the misspelling does not. The vocabulary gives `properties` the range `xsd:boolean`, which contradicts the core text's
+"set of IRIs"; the clients follow the core text. The clients still read a linkset context that has no
+`anchor` (as the drafts before allowed, and as `move` always has); a caller gives `Linkset.add` the anchor. Update Resource's example still `PUT`s a `describedby` pointing at a schema, and lws10-index's
+example still filters on `describedby`, but both now name a read-only link. The fixtures, the interop scenario
+and the adapter check use `license` and `http://www.w3.org/ns/ldp#constrainedBy` as user-defined relations
+instead. `updateLinkset` sends the linkset the caller gives: a caller who reads the linkset, changes the copy
+and `PUT`s it back sends the read-only links unchanged, and a caller who builds one from nothing leaves them
+out and depends on how the server treats a replacement without them.
+
+The mock server follows #323. Each resource's linkset lists its `linkset`, `describedby` and storage links,
+its `type` and its `up`, then the user's links, whose contexts may have other anchors. A `PUT` that changes a
+read-only link, or a `PATCH` that removes or changes one, is refused with `409` (a `PUT` that leaves one out
+keeps it). Every read answers with the whole linkset as `Link` headers. Each resource has a `text/turtle`
+description resource at its path plus `.desc`, which can be replaced with `PUT`. The storage describes an
+`ExposedMetadata` capability for `http://purl.org/dc/terms/title` and `http://www.w3.org/ns/dcat#keyword`,
+and container listings carry those properties from members' descriptions.
+
+The baseline before, 2026-12-03 (`c301ba4`), brought three normative changes over 2026-11-30 (`81768d3`),
+and none changed what a client sends or reads:
 
 * **Access requests and grants leave core** (#310): core's Access Requests and Grants section, its three
   terms and its security and privacy considerations move into two editor's drafts, the **LWS Access Requests
@@ -68,9 +127,9 @@ three checks a client must make before it asks for a token (section 6.2); only `
 was a required container media type (#253, section 5.2); and resources move between containers by a
 change of their `up` link (#237, sections 5.1, 5.7 and 7).
 
-| Document | Status (2026-12-03) | Client coverage |
+| Document | Status (2026-12-14) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | WD 2026-12-03 (Access Requests and Grants moved out) | full |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | Editor's Draft 2026-12-14 (WD 2026-12-03 with #323: Metadata, the description resource, exposed metadata) | full |
 | LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (subject identifier types are scheme names; `https` required) | the token flow (section 6.2) |
 | LWS Access Requests and Grants (`lws10-access`) | Editor's Draft (new: core's Access Requests and Grants) | requests, grants and their services (section 8) |
 | LWS ODRL Access Profile (`lws10-odrl-profile`) | Editor's Draft (new: core's Access Profile) | access policies and their constraints (section 8) |
@@ -104,6 +163,7 @@ ACTIVITYSTREAMS_CONTEXT   https://www.w3.org/ns/activitystreams
 # Link relations
 REL_STORAGE               https://www.w3.org/ns/lws#storage
 REL_LINKSET               linkset
+REL_DESCRIBEDBY           describedby                  (the auxiliary description resource, lws10-core Metadata)
 REL_UP                    up
 REL_TYPE                  type
 REL_FIRST / REL_NEXT / REL_PREV / REL_LAST    first / next / prev / last
@@ -119,6 +179,7 @@ MEDIA_CID                 application/cid                (a controlled identifie
 MEDIA_LWS_JSON            application/lws+json           (the drafts before 23 November 2026; deprecated, still read)
 MEDIA_LWS_CID             application/lws+cid            (the drafts before 23 November 2026; deprecated, still read)
 MEDIA_LINKSET_JSON        application/linkset+json
+MEDIA_TURTLE              text/turtle                  (the description resource's required media type)
 MEDIA_JSON_PATCH          application/json-patch+json
 MEDIA_LWS_QUERY_JSON      application/lws-query+json
 MEDIA_LD_JSON             application/ld+json
@@ -137,6 +198,7 @@ SUBSCRIPTION_WEBHOOK      WebhookSubscription
 
 # Capability types (storage description "capability[].type")
 CAPABILITY_MOVE_RESOURCE  MoveResource
+CAPABILITY_EXPOSED_METADATA  ExposedMetadata
 
 # OAuth / auth suites
 GRANT_TYPE_TOKEN_EXCHANGE urn:ietf:params:oauth:grant-type:token-exchange
@@ -188,9 +250,20 @@ applications commonly need them.
 * `rel` may contain several space-separated relation types — each produces a separate logical
   link. Relation types are compared case-insensitively for registered names; extension relation
   URIs are compared exactly.
-* Targets are resolved against the request URL (or the `anchor` parameter if present).
+* Targets are resolved against the request URL (the base URI), never against `anchor` (RFC 8288
+  section 3.1). `anchor`, when present, is resolved against the same base; it names the link's context,
+  which is otherwise the request URL (section 3.2).
 * Model: `Link { href: absolute URI, rel: string, params: map<string,string> }` with helpers
   `type()` (the `type` param), `anchor()`.
+* **The resource's own links.** lws10-core (#323) makes a read return every link of the resource's linkset
+  as a `Link` header, and a user-defined link may be anchored elsewhere (another resource, or a fragment such
+  as `#address`). A link is the resource's own when it has no `anchor`, or when its `anchor` resolves to the
+  resource (compared as in section 5.7: scheme and host case-insensitively, default ports dropped; a
+  fragment makes it another resource). The resource is the response URL, except for a `201 Created` with a
+  `Location`: its links describe the created resource (lws10-core's create examples), so the resource is the
+  `Location`, resolved against the response URL, and a link anchored at the container is the container's. `ResourceMetadata.links` keeps every link as received; lookups by
+  relation take only the resource's own (section 5.2). The cases are
+  `conformance/fixtures/responses/resource-metadata.json`.
 * Serialisation (for request headers): `<href>; rel="rel"; name="value"` with `"` and `\` escaped.
 
 ### 3.2 WWW-Authenticate (RFC 9110 §11.6.1)
@@ -278,7 +351,7 @@ does not refuse a description for its media type.
 * Helpers: `storageRoot()` (required — throw/err `ProtocolError` if missing), `service(type)`
   (first match or none), `services(type)`, `capability(type)`, `notificationService()`,
   `accessRequestService()`, `accessGrantService()`, `typeIndexService()`, `typeSearchService()`,
-  `verificationMethod(idOrFragment)`, `moveCapability()`.
+  `verificationMethod(idOrFragment)`, `moveCapability()`, `exposedMetadataCapability()`.
 * Validation: `type` must include `Storage`; otherwise `ProtocolError`.
 
 `moveCapability()` is the storage's `MoveResource` capability (lws10-core "Storage Description
@@ -289,6 +362,15 @@ MUST NOT assume it is. `MoveCapability { appliesTo: List<string>, preservesIdent
 `preservesIdentifier` is absent when the property is, and then a client MUST NOT assume identifiers
 are kept. Helpers `movesDataResources()` and `movesContainers()` match `appliesTo` as in Type
 matching (section 2). The cases are `conformance/fixtures/responses/storage-description.json`.
+
+`exposedMetadataCapability()` is the storage's `ExposedMetadata` capability (lws10-core "Storage
+Capabilities", #323), or none when it describes none: then its container listings carry no properties
+from description resources. `ExposedMetadataCapability { properties: List<string>, raw }`: `properties` is
+the set of IRIs whose triples a listing may carry (section 5.2), in order as received. A single string counts
+as a list of one, an object with a string `@id` (or `id`) counts as that string, and any other entry is
+skipped. The list is empty when the REQUIRED member is absent, and no entry fails the description. The
+helper `exposes(iri)` compares exactly. The cases are `exposedMetadataCapabilities` in
+`storage-description.json`.
 
 ### 5.2 Reading
 
@@ -301,10 +383,13 @@ matching (section 2). The cases are `conformance/fixtures/responses/storage-desc
 
 `ResourceMetadata` (parsed response headers):
 `url` (final URL), `status`, `etag` (raw, including quotes / `W/` — echo it verbatim in
-`If-Match`), `lastModified`, `contentType`, `contentLength?`, `links: List<Link>`, `linkset?`
-(rel=linkset), `parent?` (rel=up), `storage?` (rel=lws#storage), `types` (targets of rel=type),
+`If-Match`), `lastModified`, `contentType`, `contentLength?`, `links: List<Link>` (every link, as
+received), `linkset?` (rel=linkset), `describedBy?` (rel=describedby: the description resource),
+`parent?` (rel=up), `storage?` (rel=lws#storage), `types` (targets of rel=type),
 `isContainer()` / `isDataResource()`, `allow: List<string>`, `acceptPatch: List<string>`,
-`headers` (raw multimap), `link(rel)` / `links(rel)` helpers.
+`headers` (raw multimap), `link(rel)` / `links(rel)` helpers. `link(rel)`, `links(rel)` and every accessor
+by relation take only the resource's own links (section 3.1): a `rel="type"` link anchored at `#address`
+types the address, not the resource.
 
 `Resource` = `ResourceMetadata` + body (PHP: `ReadResult`, since `resource` is a reserved word there). Body access idiomatic: bytes, text (charset from
 Content-Type, default UTF-8), JSON, and streaming where the language/HTTP stack supports it.
@@ -314,7 +399,7 @@ A `304 Not Modified` (conditional read) is **not an error**: it is returned as a
 
 `ContainerPage`: `id` (absolute), `types`, `totalItems?` (integer; MAY be approximate),
 `items: List<ContainedResource>`, pagination `first? / next? / prev? / last?` (absolute URIs
-from Link headers), `metadata: ResourceMetadata` (etag etc.), raw JSON.
+from the container's own Link headers), `metadata: ResourceMetadata` (etag etc.), raw JSON.
 `readContainer` asks for JSON-LD in the LWS profile, the one container media type lws10-core requires a
 server to honour (#307; `application/lws+json` from #253 until then), and for `application/lws+json`
 after it. It accepts response content types `application/ld+json`, `application/lws+json` and
@@ -331,7 +416,18 @@ If the response's rel=type links / body `type` show it is not a `Container`, →
 
 `ContainedResource`: `id` (absolute), `types`, `representations: List<Representation>`, `format?` and
 `size?` (the first representation's), `modified?` (date-time; keep raw string too; an unparseable date
-MUST NOT fail the listing), `isContainer()`, `isDataResource()`, `hasType(t)`, raw JSON.
+MUST NOT fail the listing), `properties` (exposed metadata, below), `property(iri)`, `isContainer()`,
+`isDataResource()`, `hasType(t)`, raw JSON.
+`properties` is the item's members whose names are absolute IRIs (a scheme, then `:`), in order, each with
+its JSON value as received: lws10-core (#323) lets a server that describes an `ExposedMetadata` capability
+(section 5.1) copy the triples of a member's description resource into its listing, under the predicate's
+full IRI, with objects in JSON-LD (`"Shopping list"`, `{"@value": "liste", "@language": "fr"}`,
+`{"@id": "https://…"}`, or an array of them). The clients do not interpret RDF, so a value stays JSON.
+`property(iri)` is the value of the member named `iri`, or none. Names that are LWS terms (`id`, `type`,
+`representations`, `modified`, …) and JSON-LD keywords are not IRIs, so they are not in `properties`; a
+compact IRI such as `dcterms:title` looks like one and is kept, as received. (C++ and Rust: nlohmann::json and serde_json,
+without `preserve_order`, keep an object's members sorted by name, so there `properties` come in name order
+rather than in document order.)
 `Representation { format (media type), size? (bytes), raw }`, one per member of the item's
 `representations` (MUST for a data resource since #277), in order: a `null` member counts as absent (JSON-LD
 drops null values), a single object counts as a list of one,
@@ -392,6 +488,18 @@ A non-empty container without `recursive` yields `409` → `ConflictError`.
 | `readLinkset(resourceUrl)` | discover via `HEAD`, then `GET linkset` with `Accept: application/linkset+json` | `LinksetDocument` |
 | `updateLinkset(linksetUrl, linkset, opts{ifMatch})` | `PUT` `application/linkset+json` (only works if `Allow` lists PUT; otherwise surfaces `405`) | `UpdateResult` |
 | `patchLinkset(linksetUrl, JsonPatch, opts{ifMatch})` | `PATCH` `application/json-patch+json` | `UpdateResult` |
+| `descriptionUrl(resourceUrl)` | `HEAD`, rel=describedby | absolute URI (→ `ProtocolError` if absent) |
+| `readDescription(resourceUrl, opts)` | discover via `HEAD`, then `GET` the description resource with `Accept: text/turtle` (opts: `accept` replaces it, `headers`) | `Resource` |
+
+lws10-core's Metadata (#323) gives every container and data resource two auxiliary resources, created and
+deleted with it: its **linkset resource** (`rel="linkset"`) and its **description resource**
+(`rel="describedby"`). The linkset's `linkset`, `describedby` and `https://www.w3.org/ns/lws#storage` links
+are read-only (a server rejects a change to them); `type` keeps its LWS type and `up` changes only by a move
+(section 5.7); every other relation is the user's, with any anchor. A read returns the whole linkset as `Link`
+headers (section 3.1). The description resource holds arbitrary RDF about the resource, as `text/turtle` at
+least. `readDescription` returns it as it is (the clients do not parse RDF). It is replaced by
+`update(descriptionUrl, turtle, "text/turtle", {ifMatch})`, which works when the server allows `PUT` there;
+lws10-core says how a client attaches metadata to a description resource no more than that (issue #322).
 
 `Linkset` model (`application/linkset+json`):
 `{"linkset":[{"anchor":"…","<rel>":[{"href":"…","type":"…","title":"…", …}]}]}`
@@ -399,7 +507,13 @@ A non-empty container without `recursive` yields `409` → `ConflictError`.
   List<LinkTarget{ href, attributes: map<string, JSON> }> }`.
 * Helpers: `links()` (flattened `Link`s), `targets(rel)` / `targets(anchor, rel)`, mutating or
   copy-on-write builders `add(anchor, rel, href, attrs)`, `remove(anchor, rel, href?)`, JSON
-  round-trip that preserves unknown members.
+  round-trip that preserves unknown members. lws10-core requires an explicit `anchor` in every link
+  context object, so give `add` one; a context read without one (the drafts before #323) keeps having
+  none.
+* Relative references. RFC 9264 recommends absolute anchors and targets and names no base for relative
+  ones; RFC 8288 never resolves a target against its anchor. Where a client resolves the flattened links,
+  it resolves anchors and targets against the linkset's own URL (`LinksetDocument.url`) and never against an
+  anchor. Without that URL, it keeps a relative reference as written.
 * `LinksetDocument { url (of the linkset resource), etag, linkset, allow, acceptPatch }`.
 
 ### 5.7 Moving resources
@@ -766,8 +880,8 @@ names the class (`not-found`, `precondition-failed`, …, `authentication`, `pro
 3. In-process HTTP tests (mock transport or local server) for every operation, including the
    full `401 → protected resource metadata → storage description → AS metadata → token exchange →
    retry` flow with every case of `conformance/fixtures/discovery.json`, proactive token reuse,
-   moves (`conformance/fixtures/move.json`), pagination across ≥3 pages, conditional requests (304,
-   412), and error mapping.
+   moves (`conformance/fixtures/move.json`), the description resource (`descriptionUrl`,
+   `readDescription`), pagination across ≥3 pages, conditional requests (304, 412), and error mapping.
 4. An interop test/example that runs the full scenario in `conformance/scenario.md` against the
    mock server in `testing/mock-server/` when `LWS_TEST_SERVER` is set (skipped otherwise).
 

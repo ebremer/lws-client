@@ -1,5 +1,5 @@
 {
-  "description": "GET of a storage description (application/cid, CID 1.0's media type; application/lws+cid before 23 November 2026). Based on the lws10-core Discovery examples, the MoveResource capability included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none).",
+  "description": "GET of a storage description (application/cid, CID 1.0's media type; application/lws+cid before 23 November 2026). Based on the lws10-core Discovery examples, the MoveResource and ExposedMetadata capabilities included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none); 'exposedMetadataCapabilities' the same for ExposedMetadata (lws10-core since 14 December 2026, #323), whose 'properties' are the IRIs as received, a single string a list of one, an object with a string @id or id that string, and any other entry skipped. 'exposes' and 'notExposed' are IRIs exposes(iri) is true and false for.",
   "url": "https://storage.example/",
   "status": 200,
   "headers": { "content-type": "application/cid", "etag": "\"sd-1\"" },
@@ -16,7 +16,8 @@
         }
       },
       { "type": "https://feature.example/ResumableUploads" },
-      { "type": "MoveResource", "appliesTo": ["DataResource", "Container"], "preservesIdentifier": true }
+      { "type": "MoveResource", "appliesTo": ["DataResource", "Container"], "preservesIdentifier": true },
+      { "type": "ExposedMetadata", "properties": ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"] }
     ],
     "service": [
       { "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/" },
@@ -39,8 +40,9 @@
     "accessRequestService": "https://access.example/request/",
     "accessGrantService": "https://access.example/grant/",
     "serviceCount": 7,
-    "capabilityTypes": ["https://feature.example/PatchSupport", "https://feature.example/ResumableUploads", "MoveResource"],
+    "capabilityTypes": ["https://feature.example/PatchSupport", "https://feature.example/ResumableUploads", "MoveResource", "ExposedMetadata"],
     "moveCapability": { "appliesTo": ["DataResource", "Container"], "preservesIdentifier": true, "movesDataResources": true, "movesContainers": true },
+    "exposedMetadataCapability": { "properties": ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"], "exposes": "http://www.w3.org/ns/dcat#keyword", "notExposed": "http://purl.org/dc/terms/description" },
     "customService": { "type": "DataSharingService", "id": "https://storage.example/#sharing", "serviceEndpoint": "https://storage.example/sharing/api" }
   },
   "moveCapabilities": [
@@ -62,6 +64,33 @@
     {
       "name": "no MoveResource capability: the up link is not modifiable",
       "capability": [{ "type": "https://feature.example/ResumableUploads" }],
+      "expected": null
+    },
+    {
+      "name": "no capability member",
+      "capability": null,
+      "expected": null
+    }
+  ],
+  "exposedMetadataCapabilities": [
+    {
+      "name": "a full IRI type and a single string",
+      "capability": [{ "type": ["https://www.w3.org/ns/lws#ExposedMetadata"], "properties": "http://purl.org/dc/terms/title" }],
+      "expected": { "properties": ["http://purl.org/dc/terms/title"], "exposes": "http://purl.org/dc/terms/title", "notExposed": "dcterms:title" }
+    },
+    {
+      "name": "node objects, and entries that are not IRIs",
+      "capability": [{ "type": "lws:ExposedMetadata", "properties": [{ "@id": "http://purl.org/dc/terms/title" }, { "id": "https://schema.org/name" }, 42, null, { "@value": "x" }, "https://schema.org/keywords"] }],
+      "expected": { "properties": ["http://purl.org/dc/terms/title", "https://schema.org/name", "https://schema.org/keywords"], "exposes": "https://schema.org/name", "notExposed": "x" }
+    },
+    {
+      "name": "properties missing: the capability, with no properties",
+      "capability": [{ "type": "ExposedMetadata" }],
+      "expected": { "properties": [], "exposes": null, "notExposed": "http://purl.org/dc/terms/title" }
+    },
+    {
+      "name": "no ExposedMetadata capability",
+      "capability": [{ "type": "MoveResource" }],
       "expected": null
     },
     {

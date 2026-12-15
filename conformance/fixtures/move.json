@@ -29,11 +29,11 @@
         "linkset": [
           {
             "anchor": "https://example.com/alice/notes/",
-            "describedby": [{ "href": "https://example.org/shapes/notes" }]
+            "http://www.w3.org/ns/ldp#constrainedBy": [{ "href": "https://example.org/shapes/notes" }]
           },
           {
             "anchor": "/alice/notes/shoppinglist.txt",
-            "describedby": [{ "href": "https://example.org/shapes/list" }],
+            "http://www.w3.org/ns/ldp#constrainedBy": [{ "href": "https://example.org/shapes/list" }],
             "up": [{ "href": "/alice/notes/" }]
           }
         ]
@@ -41,6 +41,34 @@
       "expected": [
         { "op": "test", "path": "/linkset/1/up/0/href", "value": "/alice/notes/" },
         { "op": "replace", "path": "/linkset/1/up/0/href", "value": "https://example.com/alice/archive/" }
+      ]
+    },
+    {
+      "name": "the linkset of lws10-core since 14 December 2026: read-only links, and a context anchored at a fragment of the resource first",
+      "resource": "https://storage.example/alice/a.txt",
+      "linksetUrl": "https://storage.example/alice/a.txt.meta",
+      "destination": "https://storage.example/bob/",
+      "linkset": {
+        "linkset": [
+          {
+            "anchor": "https://storage.example/alice/a.txt#address",
+            "type": [{ "href": "https://schema.org/PostalAddress" }],
+            "license": [{ "href": "https://creativecommons.org/publicdomain/zero/1.0/" }]
+          },
+          {
+            "anchor": "https://storage.example/alice/a.txt",
+            "linkset": [{ "href": "https://storage.example/alice/a.txt.meta", "type": "application/linkset+json" }],
+            "describedby": [{ "href": "https://storage.example/alice/a.txt.desc", "type": "text/turtle" }],
+            "https://www.w3.org/ns/lws#storage": [{ "href": "https://storage.example/" }],
+            "type": [{ "href": "https://www.w3.org/ns/lws#DataResource" }],
+            "up": [{ "href": "https://storage.example/alice/" }],
+            "license": [{ "href": "https://creativecommons.org/licenses/by/4.0/" }]
+          }
+        ]
+      },
+      "expected": [
+        { "op": "test", "path": "/linkset/1/up/0/href", "value": "https://storage.example/alice/" },
+        { "op": "replace", "path": "/linkset/1/up/0/href", "value": "https://storage.example/bob/" }
       ]
     },
     {
@@ -69,7 +97,7 @@
         "linkset": [
           {
             "anchor": "https://storage.example/alice/a.txt",
-            "describedby": [{ "href": "https://example.org/shapes/a" }]
+            "license": [{ "href": "https://creativecommons.org/licenses/by/4.0/" }]
           }
         ]
       },

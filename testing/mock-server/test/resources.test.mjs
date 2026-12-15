@@ -42,7 +42,7 @@ describe("create", () => {
   test("data resource creation honours Slug, Content-Type and user Link metadata", async () => {
     const c = await newContainer();
     const r = await createText(c, "hello.txt", "Hello, LWS!", {
-      link: '<https://schema.org/Note>; rel="type", <https://example.org/shape>; rel="describedby"; title="Shape", </x/>; rel="up"',
+      link: '<https://schema.org/Note>; rel="type", <https://example.org/shape>; rel="http://www.w3.org/ns/ldp#constrainedBy"; title="Shape", </x/>; rel="up", </x/>; rel="describedby"',
     });
     const location = r.headers.get("location");
     assert.equal(location, `${c}hello.txt`);
@@ -50,8 +50,9 @@ describe("create", () => {
     assert.deepEqual(linkTo(r, base, "up"), [c]);
     assert.ok(r.headers.get("etag"));
     const linkset = await (await http(`${location}.meta`)).json();
-    assert.deepEqual(linkset.linkset[0].describedby, [{ href: "https://example.org/shape", title: "Shape" }]);
+    assert.deepEqual(linkset.linkset[0]["http://www.w3.org/ns/ldp#constrainedBy"], [{ href: "https://example.org/shape", title: "Shape" }]);
     assert.deepEqual(linkset.linkset[0].up, [{ href: c }], "the up link is the server's, not the one the client sent");
+    assert.deepEqual(linkset.linkset[0].describedby, [{ href: `${location}.desc`, type: "text/turtle" }], "so is describedby");
   });
 
   test("slugs are sanitised and made unique", async () => {
@@ -264,14 +265,15 @@ describe("update", () => {
     const location = (await createText(c, "meta.txt", "v1", { link: '<https://example.org/a>; rel="license"' })).headers.get("location");
     const put = await http(location, {
       method: "PUT",
-      headers: { "content-type": "text/plain", prefer: "set-linkset", link: '<https://example.org/shape>; rel="describedby"' },
+      headers: { "content-type": "text/plain", prefer: "set-linkset", link: '<https://example.org/shape>; rel="http://www.w3.org/ns/ldp#constrainedBy"' },
       body: "v2",
     });
     assert.equal(put.status, 204);
     assert.equal(put.headers.get("preference-applied"), "set-linkset");
     let ls = (await (await http(`${location}.meta`)).json()).linkset[0];
-    assert.deepEqual(ls.describedby, [{ href: "https://example.org/shape" }]);
+    assert.deepEqual(ls["http://www.w3.org/ns/ldp#constrainedBy"], [{ href: "https://example.org/shape" }]);
     assert.equal(ls.license, undefined, "PUT replaces the linkset");
+    assert.equal(ls.describedby[0].href, `${location}.desc`, "and keeps the server-managed links");
     const plain = await http(location, { method: "PUT", headers: { "content-type": "text/plain", link: '<https://example.org/ignored>; rel="related"' }, body: "v3" });
     assert.equal(plain.headers.get("preference-applied"), null);
     ls = (await (await http(`${location}.meta`)).json()).linkset[0];

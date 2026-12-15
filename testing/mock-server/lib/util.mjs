@@ -12,6 +12,10 @@ export const AS_CONTEXT = "https://www.w3.org/ns/activitystreams";
 export const TYPE_CONTAINER = `${LWS_NS}Container`;
 export const TYPE_DATA_RESOURCE = `${LWS_NS}DataResource`;
 export const REL_STORAGE = `${LWS_NS}storage`;
+/** The description resource's relation (lws10-core "Read-only server-managed links"; the draft spells it decribedBy). */
+export const REL_DESCRIBEDBY = "describedby";
+/** The links of a linkset a client can never change (lws10-core "Read-only server-managed links"). */
+export const READ_ONLY_RELS = ["linkset", REL_DESCRIBEDBY, REL_STORAGE];
 /** The well-known prefix of protected resource metadata (RFC 9728 section 3). */
 export const WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource";
 
@@ -26,6 +30,8 @@ export const MEDIA = Object.freeze({
   LD_JSON: "application/ld+json",
   JSON: "application/json",
   LINKSET_JSON: "application/linkset+json",
+  /** The description resource's required media type (lws10-core "Auxiliary description resource"). */
+  TURTLE: "text/turtle",
   JSON_PATCH: "application/json-patch+json",
   LWS_QUERY_JSON: "application/lws-query+json",
   PROBLEM_JSON: "application/problem+json",
@@ -46,7 +52,7 @@ export const LWS_BODY_MEDIA = [MEDIA.LD_JSON, MEDIA.LWS_JSON, MEDIA.JSON];
 export const ACCEPT_POST = `${MEDIA.LWS_JSONLD}, ${MEDIA.LWS_JSON}, ${MEDIA.JSON}`;
 
 /** Relations managed by the server that clients can neither set nor have indexed. */
-export const STRUCTURAL_RELS = new Set(["up", "linkset", REL_STORAGE, "first", "last", "next", "prev", "items", "anchor"]);
+export const STRUCTURAL_RELS = new Set(["up", "linkset", REL_DESCRIBEDBY, REL_STORAGE, "first", "last", "next", "prev", "items", "anchor"]);
 
 export class HttpError extends Error {
   /**
@@ -327,6 +333,25 @@ function quote(v) {
 export function serializeLink(href, rel, params = {}) {
   let out = `<${href}>; rel=${quote(rel)}`;
   for (const [k, v] of Object.entries(params)) out += `; ${k}=${quote(v)}`;
+  return out;
+}
+
+/**
+ * A link of a linkset document (RFC 9264 section 4.2) as a Link header value (RFC 8288): string attributes become
+ * parameters, an array of strings repeats one, and the internationalised `name*` attributes, arrays of
+ * { value, language }, become RFC 8187 ext-values. `anchor` is added when given.
+ */
+export function serializeLinksetLink(href, rel, attributes = {}, anchor) {
+  let out = `<${href}>; rel=${quote(rel)}`;
+  if (anchor !== undefined) out += `; anchor=${quote(anchor)}`;
+  for (const [k, v] of Object.entries(attributes)) {
+    for (const item of asArray(v)) {
+      if (typeof item === "string") out += `; ${k}=${quote(item)}`;
+      else if (k.endsWith("*") && isObject(item) && typeof item.value === "string") {
+        out += `; ${k}=UTF-8'${item.language ?? ""}'${encodeURIComponent(item.value).replace(/['()*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+      }
+    }
+  }
   return out;
 }
 

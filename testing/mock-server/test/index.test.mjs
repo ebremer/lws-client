@@ -19,9 +19,9 @@ before(async () => {
     const r = await http(`${base}/root/`, { method: "POST", headers: { "content-type": "application/json", slug, ...(link ? { link } : {}) }, body: "{}" });
     return r.headers.get("location");
   };
-  ids.alice = await create("alice.json", ["https://schema.org/Person"], '<https://example.org/shapes/person>; rel="describedby"');
+  ids.alice = await create("alice.json", ["https://schema.org/Person"], '<https://example.org/shapes/person>; rel="http://www.w3.org/ns/ldp#constrainedBy"');
   ids.bob = await create("bob.json", ["http://xmlns.com/foaf/0.1/Person"]);
-  ids.carol = await create("carol.json", ["https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person"], '<https://example.org/shapes/agent>; rel="describedby"');
+  ids.carol = await create("carol.json", ["https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person"], '<https://example.org/shapes/agent>; rel="http://www.w3.org/ns/ldp#constrainedBy"');
   ids.event = await create("event.json", ["https://schema.org/Event"]);
   ids.folder = (await http(`${base}/root/`, { method: "POST", headers: { link: `<${LWS}Container>; rel="type", <https://schema.org/Collection>; rel="type"`, slug: "people" } })).headers.get("location");
 });
@@ -103,9 +103,9 @@ describe("type search", () => {
   });
 
   test("indexed descriptive relations and unindexed structural relations", async () => {
-    let res = await searchAll({ type: ["https://schema.org/Person"], describedby: [["https://example.org/shapes/person", "https://example.org/shapes/agent"]] });
+    let res = await searchAll({ type: ["https://schema.org/Person"], "http://www.w3.org/ns/ldp#constrainedBy": [["https://example.org/shapes/person", "https://example.org/shapes/agent"]] });
     assert.deepEqual(res.ids, [ids.alice, ids.carol].sort());
-    res = await searchAll({ describedby: ["https://example.org/shapes/agent"] });
+    res = await searchAll({ "http://www.w3.org/ns/ldp#constrainedBy": ["https://example.org/shapes/agent"] });
     assert.deepEqual(res.ids, [ids.carol]);
     res = await searchAll({ up: [`${base}/root/`] });
     assert.equal(res.total, 0, "structural relations are not indexed");
@@ -147,7 +147,7 @@ describe("type search", () => {
       { type: [["https://schema.org/Person", 5]] },
       { type: [42] },
       { type: ["Person"] },
-      { describedby: ["relative/path"] },
+      { "http://www.w3.org/ns/ldp#constrainedBy": ["relative/path"] },
     ]) {
       assert.equal((await query(bad)).status, 400, JSON.stringify(bad));
     }

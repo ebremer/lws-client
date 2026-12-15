@@ -1,7 +1,7 @@
 # LWS mock server
 
 A zero-dependency, in-memory [Linked Web Storage](https://www.w3.org/TR/lws10-core/) server for
-testing LWS clients. It implements the LWS 1.0 core protocol (Working Draft of 3 December 2026) plus the
+testing LWS clients. It implements the LWS 1.0 core protocol (editor's draft of 14 December 2026) plus the
 OAuth Profile, authentication, webhook notification, access request/grant (and ODRL access profile) and type
 index/search specifications, and
 it is the target of every `lws-client` interop test (see [`conformance/scenario.md`](../../conformance/scenario.md)).
@@ -47,7 +47,8 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
 |---|---|
 | `{base}/` | Storage description (`application/cid`, or `application/lws+cid` when asked for; public). Storage id is `{base}/` |
 | `{base}/root/` | Storage root container |
-| `{base}/root/**.meta` | Linkset (metadata) resource of each storage resource (`/root/notes/.meta`, `/root/notes/a.txt.meta`) |
+| `{base}/root/**.meta` | Linkset resource of each storage resource (`/root/notes/.meta`, `/root/notes/a.txt.meta`) |
+| `{base}/root/**.desc` | Description resource of each storage resource, `text/turtle` (`/root/notes/.desc`, `/root/notes/a.txt.desc`) |
 | `{base}/notifications/` | `NotificationService` (`WebhookSubscription`) |
 | `{base}/access/requests/`, `{base}/access/grants/` | `AccessRequestService`, `AccessGrantService` |
 | `{base}/types/index`, `{base}/types/search` | `TypeIndexService`, `TypeSearchService` |
@@ -94,42 +95,71 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
 ### Storage resources
 
 * `GET`/`HEAD` on data resources: stored bytes and `Content-Type`, `ETag`, `Last-Modified`,
-  `Accept-Ranges: bytes`, `Allow`, `Accept-Patch` (JSON resources), and `Link` headers for `linkset`
-  (with `type="application/linkset+json"`), `up`, `type` (`lws:DataResource` plus user types) and
-  `https://www.w3.org/ns/lws#storage`. Single byte ranges → `206`/`416`. `If-None-Match` /
-  `If-Modified-Since` → `304`.
+  `Accept-Ranges: bytes`, `Allow`, `Accept-Patch` (JSON resources), and the whole linkset as `Link`
+  headers (lws10-core "Read resource", #323): `linkset` (with `type="application/linkset+json"`),
+  `describedby` (with `type="text/turtle"`), `https://www.w3.org/ns/lws#storage`, `type`
+  (`lws:DataResource` plus user types), `up`, the user's links, and the user's links anchored elsewhere
+  with their `anchor`. Single byte ranges → `206`/`416`. `If-None-Match` / `If-Modified-Since` → `304`.
 * Containers return the LWS container representation as JSON-LD in the LWS profile,
   `application/ld+json; profile="https://www.w3.org/ns/lws/v1"` (the profile always named), the one media type the drafts require, and,
   as the same document, as `application/lws+json` (the earlier drafts' type) and `application/json` for a client
   that prefers them, selected via `Accept` (`Vary: Accept`); anything else → `406`. A data resource member lists its
-  one representation, `representations: [{"format", "size"}]`. Item ids are path-absolute references (`/root/notes/a.txt`), as in the spec
+  one representation, `representations: [{"format", "size"}]`. Every member carries its exposed metadata
+  (below). Item ids are path-absolute references (`/root/notes/a.txt`), as in the spec
   examples, so clients must resolve them. Listings with more members than the page size are paginated
   with `?page=N` and `first`/`last`/`next`/`prev` links (relative references).
 * `POST` to a container creates a resource: `Link: <https://www.w3.org/ns/lws#Container>; rel="type"`
   creates a container (body ignored), otherwise a data resource with the request `Content-Type`
   (default `application/octet-stream`). `Slug` (RFC 5023, percent-decoded) is sanitised to
-  `[A-Za-z0-9._-]`, may not end in `.meta`, and is made unique (`hello.txt` → `hello-1.txt`). Other
-  `Link` headers become user-managed metadata (extra `rel="type"` links become resource types;
-  `up`, `linkset`, storage and pagination relations are ignored). Response: `201`, absolute
+  `[A-Za-z0-9._-]`, may not end in `.meta` or `.desc`, and is made unique (`hello.txt` → `hello-1.txt`).
+  Other `Link` headers become user-managed metadata (extra `rel="type"` links become resource types; an
+  `anchor`, resolved against the new resource's URL, puts a link in a context of its own; `up`,
+  `linkset`, `describedby`, storage and pagination relations are ignored). Response: `201`, absolute
   `Location`, metadata `Link`s, `ETag`.
 * `PUT` replaces a data resource (`404` if missing, `405` on containers); `PATCH` accepts only
   `application/json-patch+json` (`415` + `Accept-Patch` otherwise) on JSON resources (`415` for
   non-JSON), with RFC 6902 semantics: malformed patch → `400`, failed `test`/missing path → `409`.
   `If-Match`, `If-None-Match` and `If-Unmodified-Since` → `412`. `Prefer: set-linkset` with `Link`
   headers also replaces (PUT) or extends (PATCH) the linkset and returns `Preference-Applied`.
-* `DELETE` removes a resource and its linkset; a non-empty container needs `Depth: infinity`
+* `DELETE` removes a resource with its linkset and description resources; a non-empty container needs `Depth: infinity`
   (`409` otherwise, `400` for other `Depth` values); the root cannot be deleted (`405`).
 
 ### Linksets
 
-`GET`/`HEAD` return `application/linkset+json` with a single context object whose `anchor` is the
-absolute resource URL, whose `up` is the resource's container (absent on the root), and whose other
-members are the user-managed relations; `Allow: GET, HEAD, PUT, PATCH` and
-`Accept-Patch: application/json-patch+json`. `PUT` (`application/linkset+json`) replaces and `PATCH`
-(JSON Patch on the linkset document) modifies the metadata; both are conditional (`412`) and the result
-must be a valid linkset for the same anchor (`422` otherwise). The other server-managed relations are
-silently dropped; a `PUT` without `up` keeps it. `type` relations in the linkset are the resource's
-user types.
+`GET`/`HEAD` return `application/linkset+json` (lws10-core "Linkset resource", #323). The first context
+object's `anchor` is the absolute resource URL. It holds the server-managed links: `linkset`,
+`describedby` and `https://www.w3.org/ns/lws#storage` (read-only), `type` (the LWS type first, then the
+user's types) and `up` (absent on the root), followed by the user's relations. The user's links anchored
+elsewhere follow it, one context per anchor. The response has `Allow: GET, HEAD, PUT, PATCH` and
+`Accept-Patch: application/json-patch+json`. `PUT` (`application/linkset+json`) replaces the linkset
+and `PATCH` (JSON Patch on the linkset document) modifies it. Both are conditional (`412`), and their
+result must be a valid linkset (`422` otherwise) with one context for the resource. The constraints:
+
+* A read-only link that changes is refused with `409`, and so is one a `PATCH` removes. A `PUT` that
+  leaves one out keeps it, as it keeps `up`; this is a decision of this server, as lws10-core says
+  only that a modification is refused.
+* The LWS type stays: removing it in a `PATCH`, or giving the other LWS type, → `409`.
+* A context anchored elsewhere cannot have a server-managed relation (`up`, `linkset`, `describedby`,
+  storage) → `409`.
+
+`type` relations in the resource's context are its user types.
+
+### Description resources
+
+Each resource's description resource (lws10-core "Auxiliary description resource") is at its path plus
+`.desc`. It is created with the resource, empty, and deleted with it. `GET`/`HEAD` give `text/turtle`
+(`406` for an `Accept` without it), with `ETag`, `Last-Modified`, and `304` on a match.
+`Allow: GET, HEAD, PUT, OPTIONS`. `PUT` with `text/turtle` replaces it, and is conditional (`412`); any
+other media type → `415`. A body this server's Turtle parser does not read → `400`. That parser covers
+directives, IRIs, prefixed names, literals, numbers, booleans, blank nodes and collections.
+
+The storage description describes `{"type": "ExposedMetadata", "properties":
+["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"]}`. A container listing gives
+each member the objects of those predicates in its description, for triples whose subject is the
+member. Each predicate is a member named by its full IRI. Its value is a string, an
+`{"@value", "@language"}` or `{"@value", "@type"}` object, or an `{"@id"}` object, or an array of them
+when there are several. Triples about the resource are kept when it moves, so a moved member keeps
+its exposed metadata.
 
 ### Moving resources
 

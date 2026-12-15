@@ -36,6 +36,13 @@ are paginated with a page size of 5 (`--page-size`). Webhooks are signed (RFC 94
 `MoveResource` capability for data resources and containers, with `preservesIdentifier: false`: a
 moved resource gets a new URL, answered `200` with its linkset and `Content-Location`.
 
+Every resource at `{path}` has a linkset resource at `{path}.meta` and a description resource at `{path}.desc`
+(lws10-core Metadata). The linkset lists the read-only `linkset`, `describedby` and storage links, `type` and
+`up`, then the user's links; every read answers with all of them as `Link` headers. The description is
+`text/turtle`, empty at first, and replaced with `PUT`. The storage describes an `ExposedMetadata` capability
+for `http://purl.org/dc/terms/title` and `http://www.w3.org/ns/dcat#keyword`: a listing gives each member
+the values of those predicates in its description, with the member as subject.
+
 ## Steps
 
 Use a unique container name per run: `interop-<lang>-<unix millis>`.
@@ -44,25 +51,30 @@ Use a unique container name per run: `interop-<lang>-<unix millis>`.
    SelfSignedCredentials.didKey(<new P-256 key>))`. `discoverStorage("{base}/root/")` → the
    storage description; assert `storageRoot() == {base}/root/` and that the notification,
    access request/grant, type index and type search services are present, and that
-   `moveCapability()` moves data resources and containers and has `preservesIdentifier == false`.
+   `moveCapability()` moves data resources and containers and has `preservesIdentifier == false`, and that
+   `exposedMetadataCapability()` exposes `http://purl.org/dc/terms/title`.
    The first authenticated request goes through the protected resource metadata and the
    discovery checks of the contract (section 6.2).
 2. **Create a container** in the root with slug `interop-<lang>-<millis>` → `C`.
 3. **Create text**: `create(C, "Hello, LWS!", "text/plain", slug "hello.txt")` → `H`.
 4. **Read** `H`: body `Hello, LWS!`, ETag present, `isDataResource()`, `parent == C`,
-   `linkset` present, `storage == {base}/`.
+   `linkset` present, `describedBy` present, `storage == {base}/`.
 5. **Conditional read** with `ifNoneMatch = etag` → not modified (no error).
 6. **Update** `H` with `ifMatch = etag` → `Hello again`; a second update with the *old* ETag →
    `PreconditionFailed` error.
 7. **Create JSON** `{"name":"Alice","age":30}` as `application/json`, slug `profile.json`,
    extra type `https://schema.org/Person` → `P`. **Patch** with JSON Patch
    `replace /age 31`, `add /city "Boston"`; read back and compare.
-8. **Linkset**: `readLinkset(P)`; `patchLinkset` adding
-   `describedby → https://example.org/shapes/person` to the first context (with `ifMatch`);
-   read again and find the link.
+8. **Linkset and description**: `readLinkset(P)`; `patchLinkset` adding
+   `license → https://creativecommons.org/licenses/by/4.0/` to the first context, the resource's (an `add` of
+   `/linkset/0/license` with `[{"href": …}]`, with `ifMatch`); read again and find the link, and `head(P)`
+   has it as `link("license")`. Then `descriptionUrl(H)` equals step 4's `describedBy`; `update` it with
+   `<H> <http://purl.org/dc/terms/title> "Greeting" .` as `text/turtle`; `readDescription(H)` is `text/turtle`
+   and contains `Greeting`.
 9. **Pagination**: create six more small text resources in `C` (8 members total).
    `readContainer(C)` → `totalItems == 8`, a `next` link; `listContainer(C)` yields 8 items
-   with absolute ids including `H` and `P`.
+   with absolute ids including `H` and `P`, and `H`'s `property("http://purl.org/dc/terms/title")` is
+   `"Greeting"` (exposed metadata).
 10. **Type index / search**: `listTypes` includes `https://schema.org/Person`;
     `searchAll(TypeQuery.allOf("https://schema.org/Person"))` includes `P`;
     `acceptedQueryFormats` includes `application/lws-query+json`.

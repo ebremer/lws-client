@@ -6,6 +6,7 @@ import { decodeJwt, didKeyToPublicJwk, publicJwkToDidKey, publicKeyFromJwk, seri
 import { applyPatch, escapeSegment, PatchError } from "../lib/jsonpatch.mjs";
 import { parseRange } from "../lib/resources.mjs";
 import { sanitizeSlug } from "../lib/store.mjs";
+import { parseTurtle, toJsonLd, TurtleError } from "../lib/turtle.mjs";
 import { isAbsoluteIri, MEDIA, negotiate, negotiateLwsJson, parseEtagList, parseLinkHeader, preferences } from "../lib/util.mjs";
 
 const LWS_JSONLD = MEDIA.LWS_JSONLD;
@@ -99,6 +100,8 @@ describe("header parsing", () => {
     assert.equal(sanitizeSlug("hello world.txt"), "hello-world.txt");
     assert.equal(sanitizeSlug(".hidden"), "hidden");
     assert.equal(sanitizeSlug("///"), null);
+    assert.equal(sanitizeSlug("notes.meta"), "notes-meta", "a linkset suffix");
+    assert.equal(sanitizeSlug("notes.DESC"), "notes-desc", "a description suffix");
     assert.deepEqual(parseRange("bytes=0-0", 5), { start: 0, end: 0 });
     assert.deepEqual(parseRange("bytes=2-99", 5), { start: 2, end: 4 });
     assert.equal(parseRange("bytes=5-", 5), "unsatisfiable");
@@ -134,5 +137,53 @@ describe("crypto against the shared fixtures", () => {
       assert.equal(serializeSignatureParams(components, { created, keyid, alg }), params);
       assert.equal(signatureBase(components, params, { method: v.method, url: v.url, headers: v.headers }), v.signatureBase, name);
     }
+  });
+});
+
+describe("Turtle (description resources)", () => {
+  const XSD = "http://www.w3.org/2001/XMLSchema#";
+  const short = (triples) => triples.map(({ s, p, o }) => [s.value, p.value, o.termType === "Literal" ? toJsonLd(o) : `${o.termType}:${o.value}`]);
+
+  test("directives, prefixed names, a, predicate and object lists", () => {
+    const text = `@prefix dct: <http://purl.org/dc/terms/> .
+      PREFIX ex: <https://example.org/>
+      @base <https://storage.example/alice/> .
+      # a comment
+      <note.txt> a ex:Note ; dct:title "Note", 'Notiz'@DE ;
+        ex:size 42 ; ex:ratio 0.5 ; ex:big 1e3 ; ex:ok true ; ex:when "2026-12-14"^^<${XSD}date> ; .`;
+    assert.deepEqual(short(parseTurtle(text, "https://storage.example/x.desc")), [
+      ["https://storage.example/alice/note.txt", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "NamedNode:https://example.org/Note"],
+      ["https://storage.example/alice/note.txt", "http://purl.org/dc/terms/title", "Note"],
+      ["https://storage.example/alice/note.txt", "http://purl.org/dc/terms/title", { "@value": "Notiz", "@language": "de" }],
+      ["https://storage.example/alice/note.txt", "https://example.org/size", { "@value": "42", "@type": `${XSD}integer` }],
+      ["https://storage.example/alice/note.txt", "https://example.org/ratio", { "@value": "0.5", "@type": `${XSD}decimal` }],
+      ["https://storage.example/alice/note.txt", "https://example.org/big", { "@value": "1e3", "@type": `${XSD}double` }],
+      ["https://storage.example/alice/note.txt", "https://example.org/ok", { "@value": "true", "@type": `${XSD}boolean` }],
+      ["https://storage.example/alice/note.txt", "https://example.org/when", { "@value": "2026-12-14", "@type": `${XSD}date` }],
+    ]);
+  });
+
+  test("strings, blank nodes and collections", () => {
+    const triples = parseTurtle(
+      `<a> <p> """two
+lines""", "esc\\"aped\\u00e9" ; <q> [ <r> _:x ] ; <l> ( 1 <b> ) .
+       _:x <p> <a> .`,
+      "https://e.example/",
+    );
+    assert.deepEqual(toJsonLd(triples[0].o), "two\nlines");
+    assert.deepEqual(toJsonLd(triples[1].o), 'esc"apedé');
+    const q = triples.find((t) => t.p.value === "https://e.example/q");
+    assert.equal(q.o.termType, "BlankNode");
+    assert.ok(triples.some((t) => t.s.value === q.o.value && t.p.value === "https://e.example/r" && t.o.termType === "BlankNode"));
+    assert.equal(triples.filter((t) => t.p.value.endsWith("#first")).length, 2);
+    assert.ok(triples.some((t) => t.s.termType === "BlankNode" && t.p.value === "https://e.example/p" && t.o.value === "https://e.example/a"));
+    assert.deepEqual(toJsonLd({ termType: "NamedNode", value: "https://e.example/a" }), { "@id": "https://e.example/a" });
+  });
+
+  test("syntax errors", () => {
+    for (const bad of ["<a> <b> .", "<a> <b> <c>", "ex:a <b> <c> .", '<a> <b> "open .', "<a b> <c> <d> ."]) {
+      assert.throws(() => parseTurtle(bad, "https://e.example/"), TurtleError, bad);
+    }
+    assert.deepEqual(parseTurtle("", "https://e.example/"), []);
   });
 });

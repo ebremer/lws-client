@@ -31,6 +31,8 @@ const PERSON = "https://schema.org/Person";
 const FOAF_PERSON = "http://xmlns.com/foaf/0.1/Person";
 const NOTE = "https://schema.org/NoteDigitalDocument";
 const SHAPE = "https://example.org/shapes/note";
+// A user-defined relation for a shape: lws10-core (#323) makes describedby a read-only link to the description resource.
+const SHAPE_REL = "http://www.w3.org/ns/ldp#constrainedBy";
 // Every operation of PROTOCOL.md section 5. A hello listing any other name is a defect here: this script checks
 // lws-client's adapters against this version, so it is stricter than the driver, which ignores unknown names.
 const OPERATIONS = [
@@ -740,7 +742,7 @@ try {
     state.members.push(created.location);
     const before = requests.length;
     const m = await adapter.answer("update", {
-      url: created.location, body: { text: "Described again" }, contentType: "text/plain", links: [{ href: SHAPE, rel: "describedby" }],
+      url: created.location, body: { text: "Described again" }, contentType: "text/plain", links: [{ href: SHAPE, rel: SHAPE_REL }],
     });
     if (!m.ok) {
       expect(m.error.kind === "unsupported", `update with links must succeed or be unsupported, got ${JSON.stringify(m.error).slice(0, 600)}`);
@@ -759,9 +761,9 @@ try {
       // The mock server takes the links of a PUT's Link header into the linkset only with Prefer: set-linkset,
       // so the link in the linkset shows that the PUT carried both.
       const linkset = await adapter.call("read_linkset", { url: created.location });
-      const targets = linkset.linkset.linkset[0]?.describedby ?? [];
+      const targets = linkset.linkset.linkset[0]?.[SHAPE_REL] ?? [];
       expect(targets.some((t) => t.href === SHAPE),
-        `the linkset has no describedby ${SHAPE}, so the PUT carried no Link header with Prefer: set-linkset: ${JSON.stringify(linkset.linkset)}`);
+        `the linkset has no ${SHAPE_REL} ${SHAPE}, so the PUT carried no Link header with Prefer: set-linkset: ${JSON.stringify(linkset.linkset)}`);
     }
   });
 
@@ -820,11 +822,11 @@ try {
     need(state.linkset, "linkset");
     await adapter.call("patch_linkset", {
       linksetUrl: state.linkset,
-      patch: [{ op: "add", path: "/linkset/0/describedby", value: [{ href: "https://example.org/shapes/person" }] }],
+      patch: [{ op: "add", path: `/linkset/0/${SHAPE_REL.replaceAll("~", "~0").replaceAll("/", "~1")}`, value: [{ href: "https://example.org/shapes/person" }] }],
       ifMatch: state.linksetEtag,
     });
     const after = await adapter.call("read_linkset", { url: state.profile });
-    const targets = after.linkset.linkset[0].describedby ?? [];
+    const targets = after.linkset.linkset[0][SHAPE_REL] ?? [];
     expect(targets.some((t) => t.href === "https://example.org/shapes/person"), `linkset ${JSON.stringify(after.linkset)}`);
     state.linksetDoc = after.linkset;
   });

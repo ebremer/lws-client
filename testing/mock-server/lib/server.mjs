@@ -6,8 +6,8 @@ import { createAccessService, ACCESS_GRANTS_PATH, ACCESS_REQUESTS_PATH } from ".
 import { createAuth } from "./auth.mjs";
 import { createIndexService, TYPE_INDEX_PATH, TYPE_SEARCH_PATH } from "./index-service.mjs";
 import { createNotifications, NOTIFICATIONS_PATH } from "./notifications.mjs";
-import { allowFor, createResourceHandlers } from "./resources.mjs";
-import { ROOT_PATH, Store } from "./store.mjs";
+import { allowFor, createResourceHandlers, DESCRIPTION_ALLOW } from "./resources.mjs";
+import { EXPOSED_PROPERTIES, ROOT_PATH, Store } from "./store.mjs";
 import {
   CID_CONTEXT,
   HttpError,
@@ -77,8 +77,12 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
       type: "Storage",
       verificationMethod: [vm],
       authentication: [vm.id],
-      // Moves change a resource's path, which is its identifier here (lws10-core "Moving Resources").
-      capability: [{ type: "MoveResource", appliesTo: ["DataResource", "Container"], preservesIdentifier: false }],
+      capability: [
+        // Moves change a resource's path, which is its identifier here (lws10-core "Moving Resources").
+        { type: "MoveResource", appliesTo: ["DataResource", "Container"], preservesIdentifier: false },
+        // Listings carry these properties from members' description resources (lws10-core, #323).
+        { type: "ExposedMetadata", properties: EXPOSED_PROPERTIES },
+      ],
       service: [
         service("StorageRoot", ROOT_PATH),
         service("NotificationService", NOTIFICATIONS_PATH, { subscriptionType: ["WebhookSubscription"] }),
@@ -132,6 +136,7 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
     if (fromIndex) return fromIndex;
     const found = url.pathname.startsWith(ROOT_PATH) ? app.resources.lookup(url.pathname) : null;
     if (found?.linkset) return { Allow: "GET, HEAD, PUT, PATCH", "Accept-Patch": MEDIA.JSON_PATCH };
+    if (found?.description) return { Allow: DESCRIPTION_ALLOW };
     if (found) return { Allow: allowFor(found.resource), ...(found.resource.isContainer ? { "Accept-Post": "*/*" } : {}) };
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname === ACCESS_REQUESTS_PATH || url.pathname === ACCESS_GRANTS_PATH) {
       return { Allow: "GET, HEAD, POST, OPTIONS" };

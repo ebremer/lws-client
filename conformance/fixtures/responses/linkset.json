@@ -1,5 +1,5 @@
 {
-  "description": "GET of a linkset resource (application/linkset+json, RFC 9264).",
+  "description": "GET of a linkset resource (application/linkset+json, RFC 9264) as lws10-core has it since 14 December 2026 (#323): the resource's context carries the read-only linkset, describedby and storage links, its type and its up, then user-defined links; a second context holds user-defined links anchored at a fragment of the resource. 'targets' are over every context.",
   "url": "https://storage.example/alice/personalinfo.json.meta",
   "status": 200,
   "headers": {
@@ -12,12 +12,21 @@
     "linkset": [
       {
         "anchor": "https://storage.example/alice/personalinfo.json",
-        "describedby": [{ "href": "https://storage.example/schemas/personal-info.json", "type": "application/schema+json" }],
+        "linkset": [{ "href": "https://storage.example/alice/personalinfo.json.meta", "type": "application/linkset+json" }],
+        "describedby": [{ "href": "https://storage.example/alice/personalinfo.json.desc", "type": "text/turtle" }],
+        "https://www.w3.org/ns/lws#storage": [{ "href": "https://storage.example/" }],
+        "type": [{ "href": "https://www.w3.org/ns/lws#DataResource" }, { "href": "https://schema.org/Person" }],
+        "up": [{ "href": "https://storage.example/alice/" }],
         "license": [{ "href": "https://creativecommons.org/licenses/by/4.0/" }],
         "https://example.org/rel/reviewer": [
           { "href": "https://id.example/bob", "title": "Bob" },
           { "href": "https://id.example/carol", "hreflang": ["en", "de"], "title*": [{ "value": "Carol", "language": "en" }] }
         ]
+      },
+      {
+        "anchor": "https://storage.example/alice/personalinfo.json#address",
+        "type": [{ "href": "https://schema.org/PostalAddress" }],
+        "http://www.w3.org/ns/ldp#constrainedBy": [{ "href": "https://shapes.example/address" }]
       }
     ]
   },
@@ -26,13 +35,18 @@
     "etag": "\"ls-7\"",
     "allow": ["GET", "HEAD", "PUT", "PATCH"],
     "acceptPatch": ["application/json-patch+json"],
-    "contexts": 1,
+    "contexts": 2,
     "anchor": "https://storage.example/alice/personalinfo.json",
-    "linkCount": 4,
+    "linkCount": 11,
     "targets": {
-      "describedby": ["https://storage.example/schemas/personal-info.json"],
+      "linkset": ["https://storage.example/alice/personalinfo.json.meta"],
+      "describedby": ["https://storage.example/alice/personalinfo.json.desc"],
+      "https://www.w3.org/ns/lws#storage": ["https://storage.example/"],
+      "type": ["https://www.w3.org/ns/lws#DataResource", "https://schema.org/Person", "https://schema.org/PostalAddress"],
+      "up": ["https://storage.example/alice/"],
       "license": ["https://creativecommons.org/licenses/by/4.0/"],
-      "https://example.org/rel/reviewer": ["https://id.example/bob", "https://id.example/carol"]
+      "https://example.org/rel/reviewer": ["https://id.example/bob", "https://id.example/carol"],
+      "http://www.w3.org/ns/ldp#constrainedBy": ["https://shapes.example/address"]
     },
     "afterAdd": {
       "operation": { "anchor": "https://storage.example/alice/personalinfo.json", "rel": "license", "href": "https://example.org/license-2" },

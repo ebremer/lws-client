@@ -1,5 +1,5 @@
 {
-  "description": "RFC 8288 Link header parsing. 'headers' are separate header field lines. Expected links are in order; 'href' is resolved against 'base'; 'params' excludes 'rel', has lower-cased names, and keeps values verbatim (unquoted/unescaped). A valueless parameter has the value \"\". Registered (non-URI) relation types are lower-cased; extension relation URIs are kept as-is. A rel with several space-separated values yields one link per value.",
+  "description": "RFC 8288 Link header parsing. 'headers' are separate header field lines. Expected links are in order; 'href' is resolved against 'base' (never against an anchor: RFC 8288 section 3.1); 'params' excludes 'rel', has lower-cased names, and keeps values verbatim (unquoted/unescaped). A valueless parameter has the value \"\". Registered (non-URI) relation types are lower-cased; extension relation URIs are kept as-is. A rel with several space-separated values yields one link per value.",
   "cases": [
     {
       "name": "single-relative",
@@ -84,6 +84,12 @@
       "base": "https://example.org/doc",
       "headers": ["<https://example.org/f>; rel=\"describedby\"; anchor=\"#frag\""],
       "expected": [{ "href": "https://example.org/f", "rel": "describedby", "params": { "anchor": "#frag" } }]
+    },
+    {
+      "name": "relative-target-with-anchor",
+      "base": "https://storage.example/alice/notes/list.txt",
+      "headers": ["<photo.jpg>; rel=\"license\"; anchor=\"/bob/album/\""],
+      "expected": [{ "href": "https://storage.example/alice/notes/photo.jpg", "rel": "license", "params": { "anchor": "/bob/album/" } }]
     },
     {
       "name": "lws-create-response",

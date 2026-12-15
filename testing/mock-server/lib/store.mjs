@@ -2,10 +2,22 @@
 // In-memory containment hierarchy for the storage root. Container names end with "/".
 
 import { randomUUID } from "node:crypto";
-import { makeEtag, mediaTypeOf, normalizeRel, STRUCTURAL_RELS, TYPE_CONTAINER, TYPE_DATA_RESOURCE } from "./util.mjs";
+import { toJsonLd } from "./turtle.mjs";
+import { makeEtag, mediaTypeOf, MEDIA, normalizeRel, STRUCTURAL_RELS, TYPE_CONTAINER, TYPE_DATA_RESOURCE } from "./util.mjs";
 
 export const ROOT_PATH = "/root/";
 const INTRINSIC = new Set([TYPE_CONTAINER, TYPE_DATA_RESOURCE]);
+
+/**
+ * The exposed properties (lws10-core "Enriching contained resource descriptions"): a listing gives each member
+ * the objects of these predicates in its description resource, the member as subject. The storage description
+ * declares them in its ExposedMetadata capability.
+ */
+export const EXPOSED_PROPERTIES = ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"];
+
+/** The suffixes of a resource's auxiliary resources: its linkset and its description resource. */
+export const LINKSET_SUFFIX = ".meta";
+export const DESCRIPTION_SUFFIX = ".desc";
 
 export class Resource {
   constructor({ name, isContainer, parent = null, contentType = null, body = Buffer.alloc(0) }) {
@@ -15,10 +27,17 @@ export class Resource {
     this.children = isContainer ? new Map() : null;
     this.contentType = isContainer ? null : contentType || "application/octet-stream";
     this.body = isContainer ? Buffer.alloc(0) : body;
-    /** User-managed metadata: relation -> array of RFC 9264 target objects. */
+    /** User-managed metadata anchored at the resource: relation -> array of RFC 9264 target objects. */
     this.links = {};
+    /** User-defined links anchored elsewhere (lws10-core "User-defined links"): [{ anchor, links }]. */
+    this.contexts = [];
     this.modified = new Date();
     this.linksetModified = this.modified;
+    /**
+     * The description resource (lws10-core "Auxiliary description resource"): Turtle, empty at first. `self` holds
+     * the triples whose subject was the resource when they were written, so a move keeps them about it.
+     */
+    this.description = { body: Buffer.alloc(0), self: [], modified: this.modified };
     this.refreshEtag();
   }
 
@@ -27,7 +46,19 @@ export class Resource {
   }
 
   get linksetPath() {
-    return `${this.path}.meta`;
+    return `${this.path}${LINKSET_SUFFIX}`;
+  }
+
+  get descriptionPath() {
+    return `${this.path}${DESCRIPTION_SUFFIX}`;
+  }
+
+  get descriptionEtag() {
+    return makeEtag(MEDIA.TURTLE, this.description.body);
+  }
+
+  setDescription(body, self) {
+    this.description = { body, self, modified: new Date() };
   }
 
   refreshEtag() {
@@ -36,7 +67,7 @@ export class Resource {
 
   /** The linkset shows the up link and the anchor as well as the user's links, so a move changes it too. */
   get linksetEtag() {
-    return makeEtag(this.path, JSON.stringify(this.links));
+    return makeEtag(this.path, JSON.stringify(this.links), JSON.stringify(this.contexts));
   }
 
   setContent(contentType, body) {
@@ -46,8 +77,9 @@ export class Resource {
     this.refreshEtag();
   }
 
-  setLinks(links) {
+  setLinks(links, contexts = this.contexts) {
     this.links = links;
+    this.contexts = contexts;
     this.linksetModified = new Date();
   }
 
@@ -88,8 +120,26 @@ export class Resource {
     return out;
   }
 
-  /** Contained-resource description used in container listings and search results. */
-  describe(base, { absolute = false } = {}) {
+  /**
+   * The exposed properties of the resource's description: predicate IRI -> JSON-LD value (an array when there
+   * are several), in the order of `properties`.
+   */
+  exposedMetadata(properties) {
+    const out = {};
+    for (const iri of properties) {
+      const values = [];
+      for (const { p, o } of this.description.self) {
+        if (p.value !== iri) continue;
+        const value = toJsonLd(o);
+        if (!values.some((v) => JSON.stringify(v) === JSON.stringify(value))) values.push(value);
+      }
+      if (values.length) out[iri] = values.length === 1 ? values[0] : values;
+    }
+    return out;
+  }
+
+  /** Contained-resource description used in container listings (with `exposed` properties) and search results. */
+  describe(base, { absolute = false, exposed = [] } = {}) {
     const intrinsic = this.isContainer ? "Container" : "DataResource";
     const user = this.userTypes(base);
     const item = { type: user.length ? [intrinsic, ...user] : intrinsic, id: absolute ? base + this.path : this.path };
@@ -99,7 +149,7 @@ export class Resource {
       item.representations = [{ format: mediaTypeOf(this.contentType), size: this.body.length }];
     }
     item.modified = this.modified.toISOString();
-    return item;
+    return { ...item, ...this.exposedMetadata(exposed) };
   }
 }
 
@@ -118,7 +168,9 @@ export function sanitizeSlug(raw) {
     .replace(/-{2,}/g, "-")
     .replace(/^[.-]+/, "")
     .replace(/-+$/, "");
-  if (s.toLowerCase().endsWith(".meta")) s = `${s.slice(0, -5)}-meta`;
+  for (const suffix of [LINKSET_SUFFIX, DESCRIPTION_SUFFIX]) {
+    if (s.toLowerCase().endsWith(suffix)) s = `${s.slice(0, -suffix.length)}-${suffix.slice(1)}`;
+  }
   s = s.slice(0, 100);
   return s || null;
 }

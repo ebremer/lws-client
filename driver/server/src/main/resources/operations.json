@@ -147,7 +147,7 @@
     },
     {
       "name": "patch_linkset", "title": "Patch a linkset",
-      "description": "PATCH a linkset with a JSON Patch on its document, such as add /linkset/0/describedby.",
+      "description": "PATCH a linkset with a JSON Patch on its document, such as add /linkset/0/license.",
       "params": {
         "linksetUrl": { "$def": "url", "description": "The linkset's URL, as read_linkset reported it." },
         "patch": { "$def": "patch" },
