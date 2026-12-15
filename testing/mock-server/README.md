@@ -27,6 +27,7 @@ node testing/mock-server/server.mjs --port 8787
 | `--page-size <n>` | `5` | Page size for containers, the type index and search results |
 | `--no-auth` | off | Disable authentication; every request acts as `anonymous` |
 | `--legacy-challenge` | off | Answer `401` with the `as_uri`/`realm` challenge of the drafts before 19 October 2026 instead of `resource_metadata` |
+| `--storage-challenge` | off | Answer `401` with the challenge of the drafts from 19 October to 14 December 2026: `resource_metadata` without a `realm` |
 | `--verbose` | off | Log requests, token exchanges and webhook deliveries |
 
 Programmatic use (for tests):
@@ -63,16 +64,20 @@ Run its own test suite with `npm test` (from this directory) — 108 tests cover
 
 * Everything under `/root/`, `/notifications/`, `/access/` and `/types/` requires a Bearer access
   token. Without a valid one the response is `401` with
-  `WWW-Authenticate: Bearer resource_metadata="{base}/.well-known/oauth-protected-resource{path}", error="invalid_token"`
-  (`{path}` being the request's path and query) and `Link: <{base}/>; rel="https://www.w3.org/ns/lws#storage"`.
-  `OPTIONS` is never authenticated. With `--legacy-challenge` the challenge is
+  `WWW-Authenticate: Bearer realm="{base}/", resource_metadata="{base}/.well-known/oauth-protected-resource{path}", error="invalid_token"`
+  (`{path}` being the request's path and query; the realm, the storage's URI, is the token's audience, as the
+  LWS OAuth Profile has it since 15 December 2026) and `Link: <{base}/>; rel="https://www.w3.org/ns/lws#storage"`.
+  `OPTIONS` is never authenticated. With `--storage-challenge` the challenge has no `realm`, as in the drafts
+  from 19 October to 14 December 2026. With `--legacy-challenge` it is
   `Bearer as_uri="{base}", realm="{base}/", error="invalid_token"`, as in the drafts before 19 October 2026.
 * `GET {base}/.well-known/oauth-protected-resource{path}` (public) is the resource's protected resource
   metadata: `{"resource": "{base}{path}", "authorization_servers": ["{base}"], …}`, the `resource` being the
   URL requested, query included.
 * Token exchange (`POST /oauth/token`, form encoded): `grant_type` must be
-  `urn:ietf:params:oauth:grant-type:token-exchange`; `resource` is required and must equal the storage
-  `{base}/` exactly (otherwise `invalid_target`); `subject_token` and `subject_token_type` are required.
+  `urn:ietf:params:oauth:grant-type:token-exchange`; `resource` (RFC 8707) is required: any absolute URL of this
+  server's origin without a fragment, the URL requested or the storage `{base}/`, is mapped to the realm `{base}/`,
+  which is the access token's `aud`, and anything else is refused with `invalid_target`; `subject_token` and
+  `subject_token_type` are required.
   Errors are RFC 6749 §5.2 JSON (`invalid_request`, `invalid_target`, `unsupported_grant_type`).
 * Subject token types:
   * `urn:ietf:params:oauth:token-type:jwt` — self-signed credentials (lws10-authn-ssi-cid):
@@ -203,9 +208,14 @@ in it (lws10-core "Moving Resources"):
 
 `POST` (JSON-LD in the LWS profile, or `application/lws+json`) to `/access/requests/` or `/access/grants/` validates the document
 (`@context` includes the LWS context, `type` includes `AccessRequest`/`AccessGrant`, `storage` equals
-`{base}/`, a non-empty `access` array of `AccessPolicy` objects with actions from
-`read`/`modify`/`create`/`delete`, a URI `assignee`, optional `target` and `constraint`s) and returns
-`201` + `Location`; the stored document gains an `id`. `GET` lists (LWS container) or reads, `DELETE`
+`{base}/`, a non-empty `access` array of policies) and returns `201` + `Location`; the stored document gains
+an `id`. A policy follows the LWS ODRL Access Profile (since 15 December 2026): `type` `Request` in a request
+or `Agreement` in a grant, an optional URI `uid`, `profile` `https://www.w3.org/TR/lws10-odrl-profile/`, and a
+non-empty `permission` array, each with actions from `read`/`modify`/`create`/`delete`, a URI `assignee`, a URI
+`assigner` (required in a grant), one or more targets (a URI, or an `AssetCollection` with a URI `source` and
+optional `refinement`s) and optional `constraint`s. A policy of the earlier shape (`type` `AccessPolicy`, with
+its own actions, `assignee`, `target` and `constraint`s) is still taken. The access services' `conformsTo` is
+the profile's URL. `GET` lists (LWS container) or reads, `DELETE`
 cancels/revokes. Creating a grant notifies the grant's `inbox`, or the inboxes of access requests for
 the same assignee, with a signed `Create` notification.
 

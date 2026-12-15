@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // AccessRequestService / AccessGrantService (lws10-access, "LWS Access Requests and Grants"; core's
-// "Access Requests and Grants" before 3 December 2026).
+// "Access Requests and Grants" before 3 December 2026), whose policies follow the LWS ODRL Access Profile
+// (lws10-odrl-profile, an ODRL profile since 15 December 2026, #324), or its earlier shape.
 
 import { randomUUID } from "node:crypto";
 import { renderListing } from "./resources.mjs";
@@ -28,9 +29,17 @@ import {
 
 export const ACCESS_REQUESTS_PATH = "/access/requests/";
 export const ACCESS_GRANTS_PATH = "/access/grants/";
+/** The LWS ODRL Access Profile's URL: a policy's profile, and the access services' conformsTo. */
+export const ODRL_PROFILE = "https://www.w3.org/TR/lws10-odrl-profile/";
+const ODRL_NS = "http://www.w3.org/ns/odrl/2/";
 const ACTIONS = new Set(["read", "modify", "create", "delete"]);
 
 const hasTerm = (types, term) => types.includes(term) || types.includes(`${LWS_NS}${term}`) || types.includes(`lws:${term}`);
+const hasOdrlTerm = (types, term) => types.includes(term) || types.includes(`${ODRL_NS}${term}`) || types.includes(`odrl:${term}`);
+const isUri = (v) => typeof v === "string" && isAbsoluteIri(v);
+
+/** The assignees of a document's policies, in either shape. */
+const assigneesOf = (doc) => doc.access.flatMap((p) => (Array.isArray(p.permission) ? p.permission.map((x) => x.assignee) : [p.assignee]));
 
 export function createAccessService(app) {
   const collections = [
@@ -38,8 +47,47 @@ export function createAccessService(app) {
     { path: ACCESS_GRANTS_PATH, type: "AccessGrant", items: new Map() },
   ];
 
+  const bad = (detail) => new HttpError(400, detail);
+
+  function validateOperands(list, where) {
+    if (list === undefined) return;
+    if (!Array.isArray(list)) throw bad(`${where} must be an array`);
+    list.forEach((c, j) => {
+      if (!isObject(c) || typeof c.leftOperand !== "string" || typeof c.operator !== "string" || !("rightOperand" in c)) {
+        throw bad(`${where}[${j}] requires leftOperand, operator and rightOperand`);
+      }
+    });
+  }
+
+  /** An ODRL policy of the LWS ODRL Access Profile (lws10-odrl-profile since 15 December 2026). */
+  function validateOdrlPolicy(policy, where, expectedType) {
+    const policyType = expectedType === "AccessGrant" ? "Agreement" : "Request";
+    if (!hasOdrlTerm(asArray(policy.type), policyType)) throw bad(`${where}.type must include ${policyType}`);
+    if (policy.uid !== undefined && !isUri(policy.uid)) throw bad(`${where}.uid must be a URI`);
+    if (policy.profile !== ODRL_PROFILE) throw bad(`${where}.profile must be ${ODRL_PROFILE}`);
+    if (!Array.isArray(policy.permission) || policy.permission.length === 0) throw bad(`${where}.permission must be a non-empty array`);
+    policy.permission.forEach((perm, k) => {
+      const at = `${where}.permission[${k}]`;
+      if (!isObject(perm)) throw bad(`${at} must be an object`);
+      if (!Array.isArray(perm.action) || perm.action.length === 0) throw bad(`${at}.action must be a non-empty array`);
+      for (const a of perm.action) if (!ACTIONS.has(a)) throw bad(`${at}.action contains unsupported action ${JSON.stringify(a)}`);
+      if (!isUri(perm.assignee)) throw bad(`${at}.assignee must be a URI`);
+      if (perm.assigner !== undefined && !isUri(perm.assigner)) throw bad(`${at}.assigner must be a URI`);
+      if (policyType === "Agreement" && perm.assigner === undefined) throw bad(`${at}.assigner is required in a grant`);
+      const targets = asArray(perm.target);
+      if (targets.length === 0) throw bad(`${at}.target is required`);
+      targets.forEach((t, m) => {
+        if (isUri(t)) return;
+        if (!isObject(t) || !hasOdrlTerm(asArray(t.type), "AssetCollection") || !isUri(t.source)) {
+          throw bad(`${at}.target[${m}] must be a URI or an AssetCollection with a source container`);
+        }
+        validateOperands(t.refinement, `${at}.target[${m}].refinement`);
+      });
+      validateOperands(perm.constraint, `${at}.constraint`);
+    });
+  }
+
   function validate(doc, expectedType) {
-    const bad = (detail) => new HttpError(400, detail);
     if (!isObject(doc)) throw bad("The document must be a JSON object");
     if (!asArray(doc["@context"]).includes(LWS_CONTEXT)) throw bad(`@context must include ${LWS_CONTEXT}`);
     const types = asArray(doc.type);
@@ -50,7 +98,9 @@ export function createAccessService(app) {
     doc.access.forEach((policy, i) => {
       const where = `access[${i}]`;
       if (!isObject(policy)) throw bad(`${where} must be an object`);
-      if (!hasTerm(asArray(policy.type), "AccessPolicy")) throw bad(`${where}.type must include AccessPolicy`);
+      if (policy.permission !== undefined) return validateOdrlPolicy(policy, where, expectedType);
+      // The earlier shape (the drafts before 15 December 2026): a policy with its own action, assignee and target.
+      if (!hasTerm(asArray(policy.type), "AccessPolicy")) throw bad(`${where}.type must include AccessPolicy, or the policy must have a permission`);
       if (!Array.isArray(policy.action) || policy.action.length === 0) throw bad(`${where}.action must be a non-empty array`);
       for (const a of policy.action) if (!ACTIONS.has(a)) throw bad(`${where}.action contains unsupported action ${JSON.stringify(a)}`);
       if (typeof policy.assignee !== "string" || !isAbsoluteIri(policy.assignee)) throw bad(`${where}.assignee must be a URI`);
@@ -61,14 +111,7 @@ export function createAccessService(app) {
           throw bad(`${where}.target.value must be a non-empty array of strings`);
         }
       }
-      if (policy.constraint !== undefined) {
-        if (!Array.isArray(policy.constraint)) throw bad(`${where}.constraint must be an array`);
-        policy.constraint.forEach((c, j) => {
-          if (!isObject(c) || typeof c.leftOperand !== "string" || typeof c.operator !== "string" || !("rightOperand" in c)) {
-            throw bad(`${where}.constraint[${j}] requires leftOperand, operator and rightOperand`);
-          }
-        });
-      }
+      validateOperands(policy.constraint, `${where}.constraint`);
     });
   }
 
@@ -76,12 +119,12 @@ export function createAccessService(app) {
 
   function notifyGrant(coll, entry, agent) {
     const grant = entry.doc;
-    const assignees = new Set(grant.access.map((p) => p.assignee));
+    const assignees = new Set(assigneesOf(grant));
     const inboxes = new Set();
     if (typeof grant.inbox === "string") inboxes.add(grant.inbox);
     else {
       for (const req of collections[0].items.values()) {
-        if (typeof req.doc.inbox === "string" && req.doc.access.some((p) => assignees.has(p.assignee))) inboxes.add(req.doc.inbox);
+        if (typeof req.doc.inbox === "string" && assigneesOf(req.doc).some((a) => assignees.has(a))) inboxes.add(req.doc.inbox);
       }
     }
     for (const inbox of inboxes) {

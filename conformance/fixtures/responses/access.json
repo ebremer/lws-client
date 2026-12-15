@@ -1,35 +1,417 @@
 {
-  "description": "Access request and access grant documents (lws10-access, LWS Access Requests and Grants; their policies after lws10-odrl-profile, the LWS ODRL Access Profile; both in lws10-core before 3 December 2026).",
+  "description": "Access request and access grant documents (lws10-access, LWS Access Requests and Grants), whose policies follow lws10-odrl-profile, the LWS ODRL Access Profile, as an ODRL profile since 15 December 2026 (#324): each policy a Request (in a request) or an Agreement (in a grant) with a uid, the profile's URL and permissions; a target a Storage Resource's URI or an AssetCollection of a container with refinements; a URI rightOperand a node object {id}, a dateTime a value object {@value, type}. 'expected' describes the first policy and its first permission of each document; 'constraints' and 'refinements' are [leftOperand, operator] pairs. 'request' is what a client builds (no id); 'grant' is as read from a server (with an id); parsing and serializing either reproduces it as a JSON value. 'factories' are the constraint and refinement factories' outputs ('args' given as JSON; a dateTime as a string). 'earlierDrafts' is a request of the drafts before 15 December 2026, which still parses, as a policy of one permission whose targets are its target.value URIs, single resources.",
   "request": {
-    "@context": ["https://www.w3.org/ns/lws/v1"],
-    "type": ["AccessRequest"],
+    "@context": [
+      "https://www.w3.org/ns/lws/v1",
+      "https://www.w3.org/ns/lws/odrl/v1"
+    ],
+    "type": [
+      "AccessRequest"
+    ],
     "inbox": "https://id.example/agent/inbox/",
     "storage": "https://storage.example/",
-    "access": [{
-      "type": ["AccessPolicy"],
-      "action": ["read", "create"],
-      "assignee": "https://id.example/agent",
-      "target": { "type": "StorageResource", "value": ["https://storage.example/root/projects/"] },
-      "constraint": [
-        { "leftOperand": "purpose", "operator": "eq", "rightOperand": "https://purpose.example/collaboration" },
-        { "leftOperand": "dateTime", "operator": "lteq", "rightOperand": "2026-06-09T10:00:00Z" }
-      ]
-    }]
+    "access": [
+      {
+        "type": [
+          "Request"
+        ],
+        "uid": "https://id.example/agent/requests/1#policy",
+        "profile": "https://www.w3.org/TR/lws10-odrl-profile/",
+        "permission": [
+          {
+            "action": [
+              "read",
+              "create"
+            ],
+            "assignee": "https://id.example/agent",
+            "target": {
+              "type": "AssetCollection",
+              "source": "https://storage.example/root/projects/"
+            },
+            "constraint": [
+              {
+                "leftOperand": "purpose",
+                "operator": "eq",
+                "rightOperand": {
+                  "id": "https://purpose.example/collaboration"
+                }
+              },
+              {
+                "leftOperand": "dateTime",
+                "operator": "lteq",
+                "rightOperand": {
+                  "@value": "2026-06-09T10:00:00Z",
+                  "type": "xsd:dateTime"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
   },
   "grant": {
-    "@context": ["https://www.w3.org/ns/lws/v1"],
-    "type": ["AccessGrant"],
+    "@context": [
+      "https://www.w3.org/ns/lws/v1",
+      "https://www.w3.org/ns/lws/odrl/v1"
+    ],
+    "id": "https://access.example/grant/1",
+    "type": [
+      "AccessGrant"
+    ],
     "storage": "https://storage.example/",
-    "access": [{
-      "type": ["AccessPolicy"],
-      "action": ["read"],
-      "assignee": "https://id.example/agent",
-      "target": { "type": "StorageResource", "value": ["https://storage.example/root/projects/"] },
-      "constraint": [
-        { "leftOperand": "format", "operator": "isAnyOf", "rightOperand": ["image/jpeg", "image/png"] },
-        { "leftOperand": "client", "operator": "eq", "rightOperand": "https://app.example/client-id" }
-      ]
-    }]
+    "access": [
+      {
+        "type": [
+          "Agreement"
+        ],
+        "uid": "https://access.example/grant/1#policy",
+        "profile": "https://www.w3.org/TR/lws10-odrl-profile/",
+        "permission": [
+          {
+            "action": [
+              "read"
+            ],
+            "assigner": "https://id.example/owner",
+            "assignee": "https://id.example/agent",
+            "target": [
+              "https://storage.example/root/notes/note1",
+              {
+                "type": "AssetCollection",
+                "source": "https://storage.example/root/photos/",
+                "refinement": [
+                  {
+                    "leftOperand": "format",
+                    "operator": "isAnyOf",
+                    "rightOperand": [
+                      "image/jpeg",
+                      "image/png"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "constraint": [
+              {
+                "leftOperand": "client",
+                "operator": "eq",
+                "rightOperand": "https://app.example/client-id"
+              },
+              {
+                "leftOperand": "dateTime",
+                "operator": "gteq",
+                "rightOperand": {
+                  "@value": "2026-03-09T12:00:00Z",
+                  "type": "xsd:dateTime"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
   },
-  "builderExpectation": "Building an access request with storage=https://storage.example/, inbox=https://id.example/agent/inbox/, and one policy (actions read+create, assignee https://id.example/agent, target type StorageResource with value [https://storage.example/root/projects/], constraints purpose eq https://purpose.example/collaboration then notAfter 2026-06-09T10:00:00Z) must serialize to a document equal (as a JSON value) to 'request'."
+  "expected": {
+    "request": {
+      "id": null,
+      "types": [
+        "AccessRequest"
+      ],
+      "storage": "https://storage.example/",
+      "inbox": "https://id.example/agent/inbox/",
+      "policyTypes": [
+        "Request"
+      ],
+      "uid": "https://id.example/agent/requests/1#policy",
+      "profile": "https://www.w3.org/TR/lws10-odrl-profile/",
+      "actions": [
+        "read",
+        "create"
+      ],
+      "assignee": "https://id.example/agent",
+      "assigner": null,
+      "targets": [
+        {
+          "collection": true,
+          "resource": null,
+          "source": "https://storage.example/root/projects/",
+          "refinements": []
+        }
+      ],
+      "constraints": [
+        [
+          "purpose",
+          "eq"
+        ],
+        [
+          "dateTime",
+          "lteq"
+        ]
+      ]
+    },
+    "grant": {
+      "id": "https://access.example/grant/1",
+      "types": [
+        "AccessGrant"
+      ],
+      "storage": "https://storage.example/",
+      "inbox": null,
+      "policyTypes": [
+        "Agreement"
+      ],
+      "uid": "https://access.example/grant/1#policy",
+      "profile": "https://www.w3.org/TR/lws10-odrl-profile/",
+      "actions": [
+        "read"
+      ],
+      "assignee": "https://id.example/agent",
+      "assigner": "https://id.example/owner",
+      "targets": [
+        {
+          "collection": false,
+          "resource": "https://storage.example/root/notes/note1",
+          "source": null,
+          "refinements": []
+        },
+        {
+          "collection": true,
+          "resource": null,
+          "source": "https://storage.example/root/photos/",
+          "refinements": [
+            [
+              "format",
+              "isAnyOf"
+            ]
+          ]
+        }
+      ],
+      "constraints": [
+        [
+          "client",
+          "eq"
+        ],
+        [
+          "dateTime",
+          "gteq"
+        ]
+      ]
+    }
+  },
+  "builderExpectation": "Building an access request with storage https://storage.example/, inbox https://id.example/agent/inbox/ and one policy with uid https://id.example/agent/requests/1#policy and one permission (actions read and create, assignee https://id.example/agent, target the asset collection of https://storage.example/root/projects/, constraints purpose(https://purpose.example/collaboration) then notAfter(2026-06-09T10:00:00Z)) must serialize to 'request'. Building an access grant whose permission has no assigner must fail.",
+  "factories": [
+    {
+      "factory": "purpose",
+      "args": [
+        "https://purpose.example/collaboration"
+      ],
+      "json": {
+        "leftOperand": "purpose",
+        "operator": "eq",
+        "rightOperand": {
+          "id": "https://purpose.example/collaboration"
+        }
+      }
+    },
+    {
+      "factory": "purposeAnyOf",
+      "args": [
+        [
+          "https://purpose.example/collaboration",
+          "https://purpose.example/research"
+        ]
+      ],
+      "json": {
+        "leftOperand": "purpose",
+        "operator": "isAnyOf",
+        "rightOperand": [
+          {
+            "id": "https://purpose.example/collaboration"
+          },
+          {
+            "id": "https://purpose.example/research"
+          }
+        ]
+      }
+    },
+    {
+      "factory": "client",
+      "args": [
+        "https://app.example/client-id"
+      ],
+      "json": {
+        "leftOperand": "client",
+        "operator": "eq",
+        "rightOperand": "https://app.example/client-id"
+      }
+    },
+    {
+      "factory": "notBefore",
+      "args": [
+        "2026-03-09T12:00:00Z"
+      ],
+      "json": {
+        "leftOperand": "dateTime",
+        "operator": "gteq",
+        "rightOperand": {
+          "@value": "2026-03-09T12:00:00Z",
+          "type": "xsd:dateTime"
+        }
+      }
+    },
+    {
+      "factory": "notAfter",
+      "args": [
+        "2026-06-09T10:00:00Z"
+      ],
+      "json": {
+        "leftOperand": "dateTime",
+        "operator": "lteq",
+        "rightOperand": {
+          "@value": "2026-06-09T10:00:00Z",
+          "type": "xsd:dateTime"
+        }
+      }
+    },
+    {
+      "factory": "format",
+      "args": [
+        "image/jpeg"
+      ],
+      "json": {
+        "leftOperand": "format",
+        "operator": "eq",
+        "rightOperand": "image/jpeg"
+      }
+    },
+    {
+      "factory": "formatAnyOf",
+      "args": [
+        [
+          "image/jpeg",
+          "image/png"
+        ]
+      ],
+      "json": {
+        "leftOperand": "format",
+        "operator": "isAnyOf",
+        "rightOperand": [
+          "image/jpeg",
+          "image/png"
+        ]
+      }
+    },
+    {
+      "factory": "type",
+      "args": [
+        "https://type.example/Playlist"
+      ],
+      "json": {
+        "leftOperand": "type",
+        "operator": "eq",
+        "rightOperand": {
+          "id": "https://type.example/Playlist"
+        }
+      }
+    },
+    {
+      "factory": "typeAnyOf",
+      "args": [
+        [
+          "https://type.example/Playlist",
+          "https://type.example/Song"
+        ]
+      ],
+      "json": {
+        "leftOperand": "type",
+        "operator": "isAnyOf",
+        "rightOperand": [
+          {
+            "id": "https://type.example/Playlist"
+          },
+          {
+            "id": "https://type.example/Song"
+          }
+        ]
+      }
+    }
+  ],
+  "earlierDrafts": {
+    "request": {
+      "@context": [
+        "https://www.w3.org/ns/lws/v1"
+      ],
+      "type": [
+        "AccessRequest"
+      ],
+      "inbox": "https://id.example/agent/inbox/",
+      "storage": "https://storage.example/",
+      "access": [
+        {
+          "type": [
+            "AccessPolicy"
+          ],
+          "action": [
+            "read",
+            "create"
+          ],
+          "assignee": "https://id.example/agent",
+          "target": {
+            "type": "StorageResource",
+            "value": [
+              "https://storage.example/root/projects/"
+            ]
+          },
+          "constraint": [
+            {
+              "leftOperand": "purpose",
+              "operator": "eq",
+              "rightOperand": "https://purpose.example/collaboration"
+            },
+            {
+              "leftOperand": "dateTime",
+              "operator": "lteq",
+              "rightOperand": "2026-06-09T10:00:00Z"
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "id": null,
+      "types": [
+        "AccessRequest"
+      ],
+      "storage": "https://storage.example/",
+      "inbox": "https://id.example/agent/inbox/",
+      "policyTypes": [
+        "AccessPolicy"
+      ],
+      "uid": null,
+      "profile": null,
+      "actions": [
+        "read",
+        "create"
+      ],
+      "assignee": "https://id.example/agent",
+      "assigner": null,
+      "targets": [
+        {
+          "collection": false,
+          "resource": "https://storage.example/root/projects/",
+          "source": null,
+          "refinements": []
+        }
+      ],
+      "constraints": [
+        [
+          "purpose",
+          "eq"
+        ],
+        [
+          "dateTime",
+          "lteq"
+        ]
+      ]
+    }
+  }
 }

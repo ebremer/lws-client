@@ -2,7 +2,7 @@
 // LWS mock server: wiring, storage description, CORS, routing and startServer().
 
 import http from "node:http";
-import { createAccessService, ACCESS_GRANTS_PATH, ACCESS_REQUESTS_PATH } from "./access.mjs";
+import { createAccessService, ACCESS_GRANTS_PATH, ACCESS_REQUESTS_PATH, ODRL_PROFILE } from "./access.mjs";
 import { createAuth } from "./auth.mjs";
 import { createIndexService, TYPE_INDEX_PATH, TYPE_SEARCH_PATH } from "./index-service.mjs";
 import { createNotifications, NOTIFICATIONS_PATH } from "./notifications.mjs";
@@ -46,12 +46,13 @@ const EXPOSED_HEADERS = [
  * Creates the application state and request handler. `base` is assigned by startServer() once the
  * listening port is known.
  */
-export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, verbose = false, log = console.log } = {}) {
+export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, storageChallenge = false, verbose = false, log = console.log } = {}) {
   const app = {
     base: "",
     pageSize,
     authEnabled: auth,
     legacyChallenge,
+    storageChallenge,
     store: new Store(),
     log: verbose ? (msg) => log(`[lws-mock] ${msg}`) : null,
     get issuer() {
@@ -86,8 +87,8 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
       service: [
         service("StorageRoot", ROOT_PATH),
         service("NotificationService", NOTIFICATIONS_PATH, { subscriptionType: ["WebhookSubscription"] }),
-        service("AccessRequestService", ACCESS_REQUESTS_PATH, { conformsTo: ["https://www.w3.org/ns/lws#AccessProfile"] }),
-        service("AccessGrantService", ACCESS_GRANTS_PATH, { conformsTo: ["https://www.w3.org/ns/lws#AccessProfile"] }),
+        service("AccessRequestService", ACCESS_REQUESTS_PATH, { conformsTo: [ODRL_PROFILE] }),
+        service("AccessGrantService", ACCESS_GRANTS_PATH, { conformsTo: [ODRL_PROFILE] }),
         service("TypeIndexService", TYPE_INDEX_PATH),
         service("TypeSearchService", TYPE_SEARCH_PATH),
       ],
@@ -225,13 +226,13 @@ function listen(server, port, host) {
 
 /**
  * Starts the mock server.
- * @param {{port?: number, host?: string, baseUrl?: string, pageSize?: number, auth?: boolean, legacyChallenge?: boolean, verbose?: boolean, log?: Function}} [options]
+ * @param {{port?: number, host?: string, baseUrl?: string, pageSize?: number, auth?: boolean, legacyChallenge?: boolean, storageChallenge?: boolean, verbose?: boolean, log?: Function}} [options]
  * @returns {Promise<{url: string, port: number, app: object, close: () => Promise<void>}>}
  */
 export async function startServer(options = {}) {
-  const { port = 8787, host, baseUrl, pageSize = 5, auth = true, legacyChallenge = false, verbose = false, log = console.log } = options;
+  const { port = 8787, host, baseUrl, pageSize = 5, auth = true, legacyChallenge = false, storageChallenge = false, verbose = false, log = console.log } = options;
   if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error("pageSize must be a positive integer");
-  const { app, handle } = createApp({ pageSize, auth, legacyChallenge, verbose, log });
+  const { app, handle } = createApp({ pageSize, auth, legacyChallenge, storageChallenge, verbose, log });
   const servers = [];
   const primary = http.createServer(handle);
   primary.keepAliveTimeout = 5000;

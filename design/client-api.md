@@ -12,11 +12,55 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-12-14** (`w3c/lws-protocol` commit `dee55cc`): the core protocol's editor's draft of 14 December 2026
-(the Working Draft of 3 December with #323), the OpenID Connect suite's Working Draft of 3 December 2026, the
-SAML 2.0 and Controlled Identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the
-LWS OAuth Profile, the LWS Access Requests and Grants, the LWS ODRL Access Profile, the Webhooks notification
-suite and the index services. Since the previous baseline (2026-12-03, `c301ba4`) one change is normative:
+**2026-12-15** (`w3c/lws-protocol` commit `c7e94f0`): the core protocol's editor's draft of 15 December 2026
+(the Working Draft of 3 December with #323 and #325's one-word change), the OpenID Connect suite's Working
+Draft of 3 December 2026, the SAML 2.0 and Controlled Identifier suites' Working Drafts of 16 November 2026, and
+the editor's drafts of the LWS OAuth Profile, the LWS Access Requests and Grants, the LWS ODRL Access Profile,
+the Webhooks notification suite and the index services. Since the previous baseline (2026-12-14, `dee55cc`)
+two changes are normative, and both change what a client sends and reads:
+
+* **The OAuth Profile no longer depends on core** (#325, `lws10-oauth`; resolves #311). A `401`'s conforming
+  challenge MUST carry, beside `resource_metadata`, a `realm` (RFC 9110 section 11.5) whose value is an
+  absolute URI, the *realm URI* of the requested resource; an access token is audience-restricted to it. The
+  `Link` to the storage is no longer part of the challenge, and the client check that the storage's root is on
+  the requested origin is gone. The token request's `resource` (RFC 8707) is now the URL that drew the `401`;
+  the authorization server maps it to its realm, puts the realm URI in `aud`, and refuses (`invalid_target`) a
+  resource outside every realm it issues tokens for. After receiving a token, a client MUST check that its
+  `aud` includes the realm URI of the challenge, and MUST NOT present it otherwise ("Realm Binding": the
+  authorization server's mapping and the client's audience check together keep a malicious server from
+  having a client fetch a token for another server; neither alone does). The profile speaks of a *resource
+  server* where it said *storage server*, and core now requires an LWS Server to meet its resource server
+  requirements. Section 6.2.
+* **The access profile is an ODRL profile** (#324, `lws10-odrl-profile` and `lws10-access`; see #303). Each
+  item of an access request's or grant's `access` is an ODRL Policy: `type` `Request` (in a request) or
+  `Agreement` (in a grant), an optional `uid`, a REQUIRED `profile` `https://www.w3.org/TR/lws10-odrl-profile/`,
+  and a REQUIRED `permission` list. Each permission has its `action`, `assignee`, an `assigner` (REQUIRED in a
+  grant), a `target` and its `constraint`. A target is the URI of one Storage Resource (a container target no
+  longer covers its members), or an `AssetCollection` whose `source` is a container, covering it and everything
+  in it, narrowed by `refinement`s. `format` and `type` move from constraints to refinements; constraints keep
+  `client`, `purpose` and `dateTime`. A `rightOperand` that is a URI is a node object `{"id": …}`, any other
+  non-string value a value object `{"@value": …, "type": …}` (`xsd:dateTime` for times). Documents add the
+  context `https://www.w3.org/ns/lws/odrl/v1`, and the services' `conformsTo` names the profile's URL in place
+  of `https://www.w3.org/ns/lws#AccessProfile`; the vocabulary drops `AccessProfile` and `AccessPolicy`.
+  Section 8.
+
+**Decision:** the clients keep working with servers of the earlier drafts. A `Bearer` challenge with
+`resource_metadata` and no `realm` is followed as the drafts from 19 October to 14 December had it (the
+storage `Link`, the storage root check, `resource` the storage), and the `as_uri` and `realm` challenge of the
+drafts before 19 October as before (section 6.2). A token obtained through a realm is never reused for
+another URL's `401` without a new token request, since the authorization server's mapping of that URL is half
+of the realm binding. An access policy of the earlier shape (`type` `AccessPolicy`, with its own `action`,
+`assignee`, `target` and `constraint`) is still read, as a policy of one permission whose targets are its
+`target.value` URIs; the earlier profile did not say whether a container target covered its members, so they
+are read as single resources. Documents the clients build are in the new shape only.
+
+The mock server follows both. Its `401` carries `realm="{base}/"` (the storage's URI) with `resource_metadata`
+(and still the storage `Link`, which core asks of every response to a `GET` or `HEAD`). Its token endpoint maps
+any URL of its origin, the storage's URI included, to that realm and refuses anything else with
+`invalid_target`. Its access services take policies of the new shape, and of the earlier one, and its storage
+description's access services conform to the profile's URL.
+
+The baseline before, 2026-12-14 (`dee55cc`), brought one normative change over 2026-12-03 (`c301ba4`):
 **#323 gives metadata a section of its own** (core's Metadata, after Containers, where Operations had a
 "Resource metadata" subsection; Operations and every section after it are numbered one higher, so LWS Media
 Type is 11). It changes what a client reads:
@@ -74,7 +118,7 @@ description resource at its path plus `.desc`, which can be replaced with `PUT`.
 `ExposedMetadata` capability for `http://purl.org/dc/terms/title` and `http://www.w3.org/ns/dcat#keyword`,
 and container listings carry those properties from members' descriptions.
 
-The baseline before, 2026-12-03 (`c301ba4`), brought three normative changes over 2026-11-30 (`81768d3`),
+The baseline before that, 2026-12-03 (`c301ba4`), brought three normative changes over 2026-11-30 (`81768d3`),
 and none changed what a client sends or reads:
 
 * **Access requests and grants leave core** (#310): core's Access Requests and Grants section, its three
@@ -127,12 +171,12 @@ three checks a client must make before it asks for a token (section 6.2); only `
 was a required container media type (#253, section 5.2); and resources move between containers by a
 change of their `up` link (#237, sections 5.1, 5.7 and 7).
 
-| Document | Status (2026-12-14) | Client coverage |
+| Document | Status (2026-12-15) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | Editor's Draft 2026-12-14 (WD 2026-12-03 with #323: Metadata, the description resource, exposed metadata) | full |
-| LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (subject identifier types are scheme names; `https` required) | the token flow (section 6.2) |
-| LWS Access Requests and Grants (`lws10-access`) | Editor's Draft (new: core's Access Requests and Grants) | requests, grants and their services (section 8) |
-| LWS ODRL Access Profile (`lws10-odrl-profile`) | Editor's Draft (new: core's Access Profile) | access policies and their constraints (section 8) |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | Editor's Draft 2026-12-15 (WD 2026-12-03 with #323: Metadata, the description resource, exposed metadata) | full |
+| LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (no longer depends on core: the `realm` of a `401` is the token's audience) | the token flow (section 6.2) |
+| LWS Access Requests and Grants (`lws10-access`) | Editor's Draft (the ODRL profile's context and URL) | requests, grants and their services (section 8) |
+| LWS ODRL Access Profile (`lws10-odrl-profile`) | Editor's Draft (an ODRL profile: `Request` and `Agreement` policies with permissions) | access policies, their permissions, targets, constraints and refinements (section 8) |
 | LWS Vocabulary (`lws10-vocab`) | Group Note Draft | constants |
 | Authentication Suite: OpenID Connect (`lws10-authn-openid`) | WD 2026-12-03 (`aud` MUST include the client) | credential provider |
 | Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-16 | credential provider |
@@ -211,10 +255,16 @@ WELL_KNOWN_OAUTH_PROTECTED_RESOURCE  /.well-known/oauth-protected-resource     (
 OPENID_PROVIDER_SERVICE   https://www.w3.org/ns/lws#OpenIdProvider
 
 # Access requests / grants (lws10-access), with the ODRL-based Access Profile (lws10-odrl-profile)
-ACCESS_PROFILE            https://www.w3.org/ns/lws#AccessProfile
+ODRL_PROFILE              https://www.w3.org/TR/lws10-odrl-profile/   (a policy's profile; the services' conformsTo)
+ODRL_CONTEXT              https://www.w3.org/ns/lws/odrl/v1           (the profile's JSON-LD context)
+ACCESS_PROFILE            https://www.w3.org/ns/lws#AccessProfile      (the drafts before 15 December 2026; deprecated, still recognised)
 TYPE_ACCESS_REQUEST       AccessRequest
 TYPE_ACCESS_GRANT         AccessGrant
-TYPE_ACCESS_POLICY        AccessPolicy
+TYPE_REQUEST              Request                                      (an ODRL policy in a request)
+TYPE_AGREEMENT            Agreement                                    (an ODRL policy in a grant)
+TYPE_ASSET_COLLECTION     AssetCollection                              (a container target with its members)
+TYPE_ACCESS_POLICY        AccessPolicy                                 (the drafts before 15 December 2026; deprecated, still read)
+XSD_DATE_TIME             xsd:dateTime                                 (the type of a dateTime rightOperand)
 ACTION_READ / ACTION_MODIFY / ACTION_CREATE / ACTION_DELETE        read / modify / create / delete
 OPERAND_CLIENT / _FORMAT / _TYPE / _PURPOSE / _DATE_TIME           client / format / type / purpose / dateTime
 OPERATOR_EQ / _IS_ANY_OF / _GTEQ / _LTEQ                           eq / isAnyOf / gteq / lteq
@@ -270,7 +320,8 @@ applications commonly need them.
 Parse all challenges, including several challenges in one field value
 (`Bearer resource_metadata="…", error="invalid_token", DPoP algs="ES256"`). Model:
 `AuthChallenge { scheme (case-insensitive), params: map (lower-cased keys), token68?: string }`
-with accessors `resourceMetadata()`, `error()`, `errorDescription()`, and `asUri()`, `realm()` for
+with accessors `resourceMetadata()`, `realm()` (the realm URI of the LWS OAuth Profile since 15 December 2026,
+and the realm of the challenge before 19 October 2026), `error()`, `errorDescription()`, and `asUri()` for
 the challenge of the drafts before 19 October 2026.
 
 ### 3.3 Structured Fields (RFC 8941 / RFC 9651) — dictionary subset
@@ -577,17 +628,50 @@ Users may implement their own (cookies, DPoP, mTLS…).
 
 ### 6.2 LWS flow (`TokenExchangeAuthenticator`)
 
-Since the drafts of 19 October 2026 a `401` names the requested resource's protected resource metadata
-(RFC 9728), which names the authorization servers, and links to the storage that holds the resource,
-which is what the token is for. Before it asks for a token a client MUST check what the `401` told it
-against the URL that drew it (LWS OAuth Profile, "Discovery Validation by a Client"), as a malicious server could
-otherwise have it get a token for another storage, and replay it there. The *request URL* below is the URL
-of the request the `401` answered (after redirects, the last hop's). The steps, in this order:
+Since the LWS OAuth Profile of 15 December 2026 (#325) a `401` names the requested resource's protected
+resource metadata (RFC 9728), which names the authorization servers, and its *realm URI*, the protection space
+the resource belongs to and the audience of a token for it. Before it asks for a token a client MUST check what
+the `401` told it against the URL that drew it, and after it has the token it MUST check the token's audience
+(LWS OAuth Profile, "Discovery Validation by a Client"): a malicious server could otherwise have it get a token
+for another server, and replay it there. The *request URL* below is the URL of the request the `401` answered
+(after redirects, the last hop's).
 
-1. A request returns `401`. Pick the first `Bearer` challenge with a `resource_metadata` parameter.
-   If there is none, but there is a `Bearer` challenge with both `as_uri` and `realm`, follow the
-   **challenge of the drafts before 19 October 2026** (below). If there is neither → surface
-   `UnauthorizedError` (with parsed challenges).
+1. A request returns `401`. Pick the first `Bearer` challenge with a `resource_metadata` parameter. If it has
+   a `realm`, follow the **realm flow** (steps R1–R8). If it has none, follow the **storage flow** of the
+   drafts from 19 October to 14 December 2026 (steps 2–16). If no challenge has `resource_metadata`, but a
+   `Bearer` challenge has both `as_uri` and `realm`, follow the **challenge of the drafts before 19 October
+   2026** (below). If there is none of these → surface `UnauthorizedError` (with parsed challenges).
+
+**The realm flow** (the LWS OAuth Profile since 15 December 2026). The cases are the `realm-*` cases of
+`conformance/fixtures/discovery.json`.
+
+- R1. **Realm:** the `realm` value is an absolute URI (it has a scheme), else `AuthenticationError`. It is
+  taken as written, not resolved.
+- R2. **Metadata origin, protected resource metadata, metadata resource:** steps 2, 4 and 5 below, unchanged.
+  The storage `Link`, if the `401` has one, is not read, and no storage description is fetched (step 6 is gone).
+- R3. **Authorization server and its metadata:** steps 7–10 below, with the realm URI in the storage's place
+  (the filter is asked `authorizationServerFilter(issuer, realm)`).
+- R4. **Subject token:** step 11, with the realm URI as the context's `storage` (the token's audience).
+- R5. **Token request:** step 12 with `resource=<the request URL>` (RFC 8707: the URL that drew the `401`,
+  absolute, not otherwise normalised). An `invalid_target` error is an `AuthenticationError` like any other.
+- R6. **Audience check (client MUST):** step 13, then decode the access token's JWT payload (without verifying
+  it). Its `aud` (a string or an array of strings) MUST include the realm URI, compared as the metadata's
+  `resource` is in step 5 (scheme and host case-insensitively, a default port dropped, nothing else). A token
+  that is not a JWT, has no `aud`, or whose `aud` does not include the realm → `AuthenticationError`; the token
+  is neither presented nor cached.
+- R7. **Cache and scope:** cache the token per `(issuer, realm)`. Its *scope* is the realm URI taken as a
+  directory, as the realm of the drafts before 19 October was: same scheme, host and port, and a path equal
+  to the realm's or below it at a `/` boundary (a path not ending in `/` counting as one that does). Retry the
+  original request once with the token, as in step 14, even when the request URL lies outside the scope.
+  Later requests send it at once to URLs inside its scope (step 15; the longest scope wins), and never
+  anywhere else (step 16).
+- R8. **No reuse without a token request:** a later `401` at a URL outside the scope runs R1–R7 again,
+  token request included, even when it names the same realm and issuer, since the authorization server's
+  mapping of that URL to the realm is half of the realm binding. Its token replaces the cached one. A `401` to a
+  request that carried a cached token (e.g. `error="invalid_token"`) drops that token and runs R1–R7 once.
+
+**The storage flow** (the drafts from 19 October to 14 December 2026, for servers whose challenge has no
+`realm`):
 2. **Metadata origin (client MUST):** the `resource_metadata` URL (resolved against the request URL)
    has the scheme and authority of the request URL: scheme and host compared case-insensitively, the
    port after the scheme's default is applied (`originChecks` in `responses/oauth.json`). Otherwise →
@@ -656,7 +740,7 @@ of the request the `401` answered (after redirects, the last hop's). The steps, 
     replayable. For streaming bodies, if no token is cached the client may first issue `HEAD`
     on the target (or its container for POST) to establish a token; otherwise surface the 401.
 
-**Decision:** a challenge that fails a check (steps 2–10) is not acted on at all, and in particular a
+**Decision:** a challenge that fails a check (steps 2–10, R1–R6) is not acted on at all, and in particular a
 cached token the request carried is **not** dropped: a storage can hold a resource whose `401` links to
 another storage (Touchstone's decoy), and believing it would cost the client a valid token. The client
 asks for no token for what that `401` named, and sends none there.
@@ -664,7 +748,8 @@ asks for no token for what that `401` named, and sends none there.
 **The challenge of the drafts before 19 October 2026** (`Bearer as_uri="…", realm="…"`, without
 `resource_metadata`) is still followed, so that the clients keep working with servers that have not
 moved to RFC 9728; a challenge that has `resource_metadata` is never read this way, whatever else it
-carries. **Realm check (client MUST in those drafts):** the request URL must be logically contained in
+carries: a challenge with `resource_metadata` and `realm` is the realm flow's. **Realm check (client MUST in
+those drafts):** the request URL must be logically contained in
 `realm`: same scheme, host and port, and the request path equals the realm path or starts with the
 realm path (treated as a directory, i.e. ending in `/`). Otherwise → `AuthenticationError`. Then
 `as_uri` is the issuer (steps 8–10), the realm the storage of steps 11–13 (`resource=<realm>`), and the
@@ -676,6 +761,7 @@ realm alone the token's scope (step 15). The cases of both are `conformance/fixt
 CredentialProvider
   tokenType: string
   getSubjectToken(context{issuer, storage, metadata}) -> string   (may be async)
+                       (storage: the token's audience: the storage, or the realm URI in the realm flow of 6.2)
 ```
 * **`OpenIdCredentials`** (`lws10-authn-openid`): wraps an ID token or a supplier/callback that
   returns a fresh ID token (interactive OIDC login is out of scope — apps use their OIDC
@@ -775,19 +861,44 @@ Go `http.Handler` middleware, Python ASGI/WSGI-friendly function, Java and Kotli
 
 The LWS Access Requests and Grants (`lws10-access`) defines the services, the documents and their endpoints;
 the LWS ODRL Access Profile (`lws10-odrl-profile`) defines the policies in their `access` member. Both were
-core's Access Requests and Grants section until the drafts of 3 December 2026, which moved it unchanged.
+core's Access Requests and Grants section until the drafts of 3 December 2026. Since 15 December (#324) the
+access profile is an ODRL profile, identified by `https://www.w3.org/TR/lws10-odrl-profile/`, and each policy is
+an ODRL `Request` (in a request) or `Agreement` (in a grant) made of permissions.
 
-Models (JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`,
-`@context: ["https://www.w3.org/ns/lws/v1"]`):
-* `AccessRequest { types (incl. "AccessRequest"), storage, inbox?, access: List<AccessPolicy>, raw }`
-* `AccessGrant { types (incl. "AccessGrant"), storage, inbox?, access: List<AccessPolicy>, raw }`
-* `AccessPolicy { types (incl. "AccessPolicy"), actions: List<string>, assignee, target?:
-  AccessTarget{type, values}, constraints: List<Constraint>}`
-* `Constraint { leftOperand, operator, rightOperand: JSON (string | array | …) }` with
-  convenience factories `purpose(uri)`, `purposeAnyOf(uris)`, `client(uri)`,
-  `format(mediaType)`, `formatAnyOf(types)`, `type(uri)`, `typeAnyOf(uris)`,
-  `notBefore(dateTime)` (`dateTime gteq`), `notAfter(dateTime)` (`dateTime lteq`).
-* Builders validate required fields (`storage`, ≥1 `access`, ≥1 action, `assignee`).
+Models (JSON-LD in the LWS profile, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, with
+`@context: ["https://www.w3.org/ns/lws/v1", "https://www.w3.org/ns/lws/odrl/v1"]`):
+* `AccessRequest { id?, types (incl. "AccessRequest"), storage, inbox?, access: List<AccessPolicy>, raw }`
+* `AccessGrant { id?, types (incl. "AccessGrant"), storage, inbox?, access: List<AccessPolicy>, raw }`
+* `AccessPolicy { types (incl. "Request" or "Agreement"), uid?, profile?, permissions: List<Permission>, raw }`
+* `Permission { actions: List<string>, assignee, assigner?, targets: List<AccessTarget>,
+  constraints: List<Constraint>, raw }`. `assignee` and `assigner` are URIs; `http://xmlns.com/foaf/0.1/Agent`
+  as the assignee is every agent (public access).
+* `AccessTarget`: either a single Storage Resource, `{ resource: URI }`, written as the URI string (a container
+  as a single resource does not cover its members), or an asset collection, `{ source: URI (a container),
+  refinements: List<Constraint> }`, written `{"type": "AssetCollection", "source": …, "refinement": […]}` and
+  covering the container and everything in it that satisfies every refinement. A `target` that is one value
+  counts as a list of one. Helpers `isCollection()`; factories `AccessTarget.resource(uri)` and
+  `AccessTarget.collection(containerUri, refinements…)`.
+* `Constraint { leftOperand, operator, rightOperand: JSON }`, which also models a refinement. A `rightOperand`
+  that is a URI is a node object `{"id": uri}` (a string `{"@id": …}` reads the same), a plain string is an
+  `xsd:string`, and other values are value objects `{"@value": lexical, "type": datatype}`. Factories:
+  constraints `purpose(uri)` (`eq`, `{"id"}`), `purposeAnyOf(uris)` (`isAnyOf`, `[{"id"}…]`), `client(id)` (`eq`,
+  the client identifier as a string), `notBefore(dateTime)` (`dateTime gteq`) and `notAfter(dateTime)`
+  (`dateTime lteq`), both `{"@value": …, "type": "xsd:dateTime"}`; refinements (of an asset collection)
+  `format(mediaType)` (`eq`, a string), `formatAnyOf(types)` (`isAnyOf`, strings), `type(uri)` (`eq`, `{"id"}`)
+  and `typeAnyOf(uris)` (`isAnyOf`, `[{"id"}…]`).
+* Building: a request's policies are typed `Request`, a grant's `Agreement`; every policy gets
+  `profile: "https://www.w3.org/TR/lws10-odrl-profile/"`, and a `uid` when the caller gives one. Builders
+  validate the required fields: `storage`, ≥1 policy, ≥1 permission per policy, ≥1 action, `assignee`, ≥1
+  target, and, in a grant, `assigner` on every permission.
+* Reading: a policy of the drafts before 15 December 2026 (`type` `AccessPolicy`, or no `permission` but an
+  `action`) reads as a policy of one permission with its `action`, `assignee` and `constraint`, whose targets are
+  the URIs of its `target.value` (single resources), and whose `profile` is absent. Written again, such a policy
+  takes the new shape: `AccessPolicy` gives way to `Request` or `Agreement`, and it gets the profile (a grant's
+  permissions still need an assigner). A policy is written with the document's ODRL type, added when it lacks it;
+  a request's policy reused in a grant may keep `Request` beside `Agreement`, which the profile allows as an
+  additional type, or lose it (Rust drops the other ODRL type). A `rightOperand` is kept as received, in either shape. The cases are
+  `conformance/fixtures/responses/access.json`.
 
 | Operation | HTTP | Result |
 |---|---|---|

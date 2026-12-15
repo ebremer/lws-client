@@ -1,5 +1,5 @@
 {
-  "description": "The authorization flow of a TokenExchangeAuthenticator (default options) after a 401 (lws10-core 'Authorization Server Discovery', 'Protected Resource Metadata' and 'Discovery Validation by a Client'). Replace {A} with the origin of the server under test and {B} with another origin (a test harness with a real loopback server can use http://127.0.0.1:<port> and http://localhost:<port>). The client GETs 'request'; the server answers it 401 with the 'challenge' header fields when it carries no Authorization, and 200 (text/plain 'ok') when it carries 'Authorization: Bearer token-1'. Every GET of a URL in 'documents' gets that response (body: JSON, null for none); anything else not listed is 404. A POST to {A}/as/token (form-encoded) gets 200 {\"access_token\": \"token-1\", \"token_type\": \"Bearer\", \"expires_in\": 300}. expected.outcome is 'ok' (the request is retried once with the token and succeeds), or the error the client raises: 'AuthenticationError' or 'UnauthorizedError'. expected.tokenRequest is the one token request made (its endpoint and its form's resource parameter) or null when none may be made. expected.notFetched lists URLs the client must not request. expected.then lists later GETs, which the server answers 200 'ok' with or without a token, and whether each carries the token.",
+  "description": "The authorization flow of a TokenExchangeAuthenticator (default options) after a 401 (lws10-core 'Authorization Server Discovery', 'Protected Resource Metadata' and 'Discovery Validation by a Client'). Replace {A} with the origin of the server under test and {B} with another origin (a test harness with a real loopback server can use http://127.0.0.1:<port> and http://localhost:<port>). The client GETs 'request'; the server answers it 401 with the 'challenge' header fields when it carries no Authorization, and 200 (text/plain 'ok') when it carries 'Authorization: Bearer <the case's access token>'. Every GET of a URL in 'documents' gets that response (body: JSON, null for none); anything else not listed is 404. A POST to {A}/as/token (form-encoded) gets 200 {\"access_token\": <the case's access token>, \"token_type\": \"Bearer\", \"expires_in\": 300}. The case's access token is its 'accessToken' when it has one; else, when it has 'accessTokenClaims', the JWT made of base64url('{\"alg\":\"ES256\",\"typ\":\"at+jwt\"}'), '.', base64url(the claims as JSON, {A} and {B} replaced), '.' and 'c2ln' (base64url without padding; the client verifies no signature); else 'token-1' (tokenResponse). expected.outcome is 'ok' (the request is retried once with the token and succeeds), or the error the client raises: 'AuthenticationError' or 'UnauthorizedError'. expected.tokenRequest is the one token request made (its endpoint and its form's resource parameter) or null when none may be made. expected.notFetched lists URLs the client must not request. expected.then lists later GETs, which the server answers 200 'ok' with or without a token, and whether each carries the token. Since the LWS OAuth Profile of 15 December 2026 a challenge carries a realm: the realm-* cases follow that flow (no storage description; the token request's resource is the URL requested; the token's aud must include the realm, else it is not presented), the others the flows of the earlier drafts.",
   "tokenResponse": { "access_token": "token-1", "token_type": "Bearer", "expires_in": 300 },
   "cases": [
     {
@@ -145,10 +145,10 @@
     },
     {
       "name": "resource-metadata-before-as-uri",
-      "description": "A challenge with resource_metadata is followed even when it also carries the as_uri and realm of the drafts before 19 October 2026, which are ignored.",
+      "description": "A challenge with resource_metadata is followed even when it also carries the as_uri of the drafts before 19 October 2026, which is ignored; its realm makes it a challenge of the realm flow (since 15 December 2026), so the storage it links to is not read either.",
       "request": "{A}/storage_1/photos/img.jpg",
       "challenge": {
-        "WWW-Authenticate": "Bearer resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", as_uri=\"{B}/as\", realm=\"{B}/\"",
+        "WWW-Authenticate": "Bearer resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", as_uri=\"{B}/as\", realm=\"{A}/storage_1\"",
         "Link": "<{A}/storage_1>; rel=\"https://www.w3.org/ns/lws#storage\""
       },
       "documents": {
@@ -178,10 +178,11 @@
           }
         }
       },
+      "accessTokenClaims": { "iss": "{A}/as", "sub": "did:key:z6MkTest", "client_id": "did:key:z6MkTest", "aud": ["{A}/storage_1"], "exp": 4102444800, "iat": 1797300000, "jti": "token-1" },
       "expected": {
         "outcome": "ok",
-        "tokenRequest": { "endpoint": "{A}/as/token", "resource": "{A}/storage_1" },
-        "notFetched": ["{B}/.well-known/lws-configuration/as"]
+        "tokenRequest": { "endpoint": "{A}/as/token", "resource": "{A}/storage_1/photos/img.jpg" },
+        "notFetched": ["{B}/.well-known/lws-configuration/as", "{A}/storage_1"]
       }
     },
     {
@@ -711,6 +712,583 @@
         "outcome": "UnauthorizedError",
         "tokenRequest": null,
         "notFetched": ["{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg", "{A}/.well-known/lws-configuration/as"]
+      }
+    },
+    {
+      "name": "realm-valid",
+      "description": "The LWS OAuth Profile example of 15 December 2026: the challenge carries a realm and the protected resource metadata. No storage description is read; the token request's resource is the URL requested; the token's aud includes the realm, so it is presented, and sent ahead to URLs inside the realm taken as a directory, and nowhere else.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "ok",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/storage_1/photos/img.jpg"
+        },
+        "notFetched": [
+          "{A}/storage_1"
+        ],
+        "then": [
+          {
+            "request": "{A}/storage_1/notes/a.txt",
+            "sendsToken": true
+          },
+          {
+            "request": "{A}/storage_1",
+            "sendsToken": true
+          },
+          {
+            "request": "{A}/storage_10/x",
+            "sendsToken": false
+          },
+          {
+            "request": "{A}/storage_2/x",
+            "sendsToken": false
+          },
+          {
+            "request": "{B}/storage_1/notes/a.txt",
+            "sendsToken": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "realm-with-a-storage-link",
+      "description": "A challenge with a realm and, as the earlier drafts had it, a Link to a storage: the realm flow ignores the Link, so the storage it names is not read, and the resource is still the URL requested.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\"",
+        "Link": "<{A}/storage_9>; rel=\"https://www.w3.org/ns/lws#storage\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "ok",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/storage_1/photos/img.jpg"
+        },
+        "notFetched": [
+          "{A}/storage_9",
+          "{A}/storage_1"
+        ],
+        "then": [
+          {
+            "request": "{A}/storage_1/notes/a.txt",
+            "sendsToken": true
+          },
+          {
+            "request": "{A}/storage_9/x",
+            "sendsToken": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "realm-audience-a-string",
+      "description": "The token's aud is a single string, the realm URI: it includes the realm.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": "{A}/storage_1",
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "ok",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/storage_1/photos/img.jpg"
+        },
+        "notFetched": [],
+        "then": [
+          {
+            "request": "{A}/storage_1/notes/a.txt",
+            "sendsToken": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "realm-audience-elsewhere",
+      "description": "The token's aud names another realm: the client MUST NOT present it, so the request fails without a retry.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_2",
+          "{A}/storage_1/photos"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "AuthenticationError",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/storage_1/photos/img.jpg"
+        },
+        "notFetched": [],
+        "then": [
+          {
+            "request": "{A}/storage_1/notes/a.txt",
+            "sendsToken": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "realm-token-not-a-jwt",
+      "description": "The access token is not a JWT, so its audience cannot be checked: the client does not present it.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessToken": "token-1",
+      "expected": {
+        "outcome": "AuthenticationError",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/storage_1/photos/img.jpg"
+        },
+        "notFetched": [],
+        "then": []
+      }
+    },
+    {
+      "name": "realm-request-outside-the-realm",
+      "description": "A URL outside the realm's path, such as a service endpoint, that the authorization server maps to the realm: the retry carries the token, which is sent ahead only to URLs inside the realm.",
+      "request": "{A}/services/inbox",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/services/inbox\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/services/inbox": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/services/inbox",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "ok",
+        "tokenRequest": {
+          "endpoint": "{A}/as/token",
+          "resource": "{A}/services/inbox"
+        },
+        "notFetched": [],
+        "then": [
+          {
+            "request": "{A}/services/other",
+            "sendsToken": false
+          },
+          {
+            "request": "{A}/storage_1/notes/a.txt",
+            "sendsToken": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "realm-metadata-on-another-origin",
+      "description": "A realm challenge whose resource_metadata URL is on another origin: the client must not fetch it, nor ask for a token.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{B}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{B}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "AuthenticationError",
+        "tokenRequest": null,
+        "notFetched": [
+          "{B}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg"
+        ],
+        "then": []
+      }
+    },
+    {
+      "name": "realm-metadata-for-another-resource",
+      "description": "A realm challenge whose protected resource metadata describes another resource: no token request.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"{A}/storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "{A}/storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "AuthenticationError",
+        "tokenRequest": null,
+        "notFetched": [],
+        "then": []
+      }
+    },
+    {
+      "name": "realm-not-absolute",
+      "description": "A realm that is not an absolute URI: the challenge does not conform, and no token is asked for.",
+      "request": "{A}/storage_1/photos/img.jpg",
+      "challenge": {
+        "WWW-Authenticate": "Bearer realm=\"storage_1\", resource_metadata=\"{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg\", error=\"invalid_token\""
+      },
+      "documents": {
+        "{A}/.well-known/oauth-protected-resource/storage_1/photos/img.jpg": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "resource": "{A}/storage_1/photos/img.jpg",
+            "authorization_servers": [
+              "{A}/as"
+            ]
+          }
+        },
+        "{A}/.well-known/lws-configuration/as": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "issuer": "{A}/as",
+            "token_endpoint": "{A}/as/token",
+            "grant_types_supported": [
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "subject_token_types_supported": [
+              "urn:ietf:params:oauth:token-type:jwt",
+              "urn:ietf:params:oauth:token-type:id_token",
+              "urn:ietf:params:oauth:token-type:saml2"
+            ]
+          }
+        }
+      },
+      "accessTokenClaims": {
+        "iss": "{A}/as",
+        "sub": "did:key:z6MkTest",
+        "client_id": "did:key:z6MkTest",
+        "aud": [
+          "storage_1"
+        ],
+        "exp": 4102444800,
+        "iat": 1797300000,
+        "jti": "token-1"
+      },
+      "expected": {
+        "outcome": "AuthenticationError",
+        "tokenRequest": null,
+        "notFetched": [],
+        "then": []
       }
     }
   ]

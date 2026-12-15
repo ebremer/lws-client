@@ -30,7 +30,7 @@ describe("storage description", () => {
     assert.equal(byType.NotificationService.serviceEndpoint, `${base}/notifications/`);
     assert.deepEqual(byType.NotificationService.subscriptionType, ["WebhookSubscription"]);
     assert.equal(byType.AccessRequestService.serviceEndpoint, `${base}/access/requests/`);
-    assert.deepEqual(byType.AccessGrantService.conformsTo, ["https://www.w3.org/ns/lws#AccessProfile"]);
+    assert.deepEqual(byType.AccessGrantService.conformsTo, ["https://www.w3.org/TR/lws10-odrl-profile/"]);
     assert.equal(byType.TypeIndexService.serviceEndpoint, `${base}/types/index`);
     assert.equal(byType.TypeSearchService.serviceEndpoint, `${base}/types/search`);
     assert.equal(d.verificationMethod[0].id, `${base}/#webhook-key`);
@@ -82,12 +82,27 @@ describe("401 challenge", () => {
     test(`unauthenticated ${path} gets the LWS Bearer challenge`, async () => {
       const r = await fetch(`${base}${path}`);
       assert.equal(r.status, 401);
-      assert.equal(r.headers.get("www-authenticate"), `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${path}", error="invalid_token"`);
+      assert.equal(
+        r.headers.get("www-authenticate"),
+        `Bearer realm="${base}/", resource_metadata="${base}/.well-known/oauth-protected-resource${path}", error="invalid_token"`,
+      );
       assert.equal(r.headers.get("link"), `<${base}/>; rel="https://www.w3.org/ns/lws#storage"`);
       assert.equal(r.headers.get("content-type"), "application/problem+json");
       assert.equal((await r.json()).status, 401);
     });
   }
+
+  test("storageChallenge: the challenge of the drafts from 19 October to 14 December 2026 has no realm", async () => {
+    const other = await launch({ storageChallenge: true });
+    try {
+      const r = await fetch(`${other.url}/root/`);
+      assert.equal(r.status, 401);
+      assert.equal(r.headers.get("www-authenticate"), `Bearer resource_metadata="${other.url}/.well-known/oauth-protected-resource/root/", error="invalid_token"`);
+      assert.equal(r.headers.get("link"), `<${other.url}/>; rel="https://www.w3.org/ns/lws#storage"`);
+    } finally {
+      await other.close();
+    }
+  });
 
   test("the challenge names the protected resource metadata of the URL requested (RFC 9728)", async () => {
     const r = await fetch(`${base}/root/a/b.txt?x=1`);
@@ -185,11 +200,21 @@ describe("token exchange", () => {
     });
   }
 
+  test("the resource is mapped to its realm, the storage's URI, which is the token's audience (#325)", async () => {
+    for (const resource of [`${base}/`, base, `${base}/root/notes/a.txt`, `${base}/access/requests/`]) {
+      const { status, body } = await exchange(base, didKeyAgent().credential(base), { resource });
+      assert.equal(status, 200, `${resource}: ${JSON.stringify(body)}`);
+      assert.equal(decodePayload(body.access_token).aud, `${base}/`, resource);
+      assert.equal((await authed(body.access_token)(`${base}/root/`)).status, 200);
+    }
+  });
+
   test("request validation follows RFC 6749 / RFC 8693 error codes", async () => {
     const token = didKeyAgent().credential(base);
     assert.equal((await exchange(base, token, { resource: null })).body.error, "invalid_request");
     assert.equal((await exchange(base, token, { resource: "https://storage.example/" })).body.error, "invalid_target");
-    assert.equal((await exchange(base, token, { resource: base })).body.error, "invalid_target");
+    assert.equal((await exchange(base, token, { resource: `${base}/root/#x` })).body.error, "invalid_target");
+    assert.equal((await exchange(base, token, { resource: "not a uri" })).body.error, "invalid_target");
     assert.equal((await exchange(base, token, { extra: { grant_type: "client_credentials" } })).body.error, "unsupported_grant_type");
     assert.equal((await exchange(base, token, { type: "urn:example:unknown" })).body.error, "invalid_request");
     assert.equal((await exchange(base, null)).body.error, "invalid_request");

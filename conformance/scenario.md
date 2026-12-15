@@ -25,9 +25,10 @@ LWS_TEST_SERVER=http://localhost:8787 <language test command>
 
 Everything except the storage description, AS metadata, protected resource metadata, JWKS and token
 endpoint requires a Bearer access token: unauthenticated requests get `401` +
-`WWW-Authenticate: Bearer resource_metadata="{base}/.well-known/oauth-protected-resource{path}", error="invalid_token"`
-and `Link: <{base}/>; rel="https://www.w3.org/ns/lws#storage"` (RFC 9728; the metadata names `{base}` as the
-authorization server, and the token request's `resource` is the storage `{base}/`).
+`WWW-Authenticate: Bearer realm="{base}/", resource_metadata="{base}/.well-known/oauth-protected-resource{path}", error="invalid_token"`
+and `Link: <{base}/>; rel="https://www.w3.org/ns/lws#storage"` (the LWS OAuth Profile since 15 December 2026: the
+metadata, RFC 9728, names `{base}` as the authorization server; the token request's `resource` is the URL
+requested, which the authorization server maps to the realm `{base}/`, the token's `aud`).
 The token endpoint accepts self-signed JWTs (`urn:ietf:params:oauth:token-type:jwt`, verified
 for `did:key` subjects and for HTTP(S) subjects whose controlled identifier document is
 reachable), and — in test mode — unverified ID tokens and SAML assertions. Container listings
@@ -53,8 +54,8 @@ Use a unique container name per run: `interop-<lang>-<unix millis>`.
    access request/grant, type index and type search services are present, and that
    `moveCapability()` moves data resources and containers and has `preservesIdentifier == false`, and that
    `exposedMetadataCapability()` exposes `http://purl.org/dc/terms/title`.
-   The first authenticated request goes through the protected resource metadata and the
-   discovery checks of the contract (section 6.2).
+   The first authenticated request goes through the protected resource metadata, the
+   discovery checks and the audience check of the contract's realm flow (section 6.2).
 2. **Create a container** in the root with slug `interop-<lang>-<millis>` → `C`.
 3. **Create text**: `create(C, "Hello, LWS!", "text/plain", slug "hello.txt")` → `H`.
 4. **Read** `H`: body `Hello, LWS!`, ETag present, `isDataResource()`, `parent == C`,
@@ -84,10 +85,11 @@ Use a unique container name per run: `interop-<lang>-<unix millis>`.
     registered, `trustedStorages = [{base}/]`); expect an `Update` activity whose object is
     `H`. `listSubscriptions` contains the subscription; `unsubscribe`. Languages without a
     listener still subscribe, list and unsubscribe.
-12. **Access requests/grants**: `requestAccess` (assignee = the agent's did:key, action
-    `read`, target `C`, purpose constraint) → URL; `getAccessRequest` round-trips;
-    `listAccessRequests` contains it; `grantAccess` (same policy) → URL; `getAccessGrant`;
-    `revokeAccessGrant`; `cancelAccessRequest`.
+12. **Access requests/grants** (ODRL policies, lws10-odrl-profile): `requestAccess` with one `Request`
+    policy of one permission (assignee = the agent's did:key, action `read`, target the asset collection of
+    `C`, purpose constraint) → URL; `getAccessRequest` round-trips (its policy has the profile's URL and that
+    target); `listAccessRequests` contains it; `grantAccess` (the same permission as an `Agreement`, with the
+    agent's did:key as the assigner) → URL; `getAccessGrant`; `revokeAccessGrant`; `cancelAccessRequest`.
 13. **Move**: create a container `D` in `C` (slug `archive`) and a text resource `M` in `C` (slug
     `move-me.txt`, body `Move me`); `move(M, D)` → the result's `location` is `D` + `move-me.txt`,
     `identifierPreserved` is false, and `linkset` is the new location + `.meta`. Reading the new

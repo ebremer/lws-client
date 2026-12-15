@@ -24,8 +24,8 @@
       { "type": "NotificationService", "serviceEndpoint": "https://storage.example/notification/api", "subscriptionType": ["WebhookSubscription"] },
       { "type": "TypeIndexService", "serviceEndpoint": "https://storage.example/types/index" },
       { "type": "TypeSearchService", "serviceEndpoint": "https://storage.example/types/search" },
-      { "type": "AccessRequestService", "serviceEndpoint": "https://access.example/request/", "conformsTo": ["https://www.w3.org/ns/lws#AccessProfile"] },
-      { "type": ["AccessGrantService"], "serviceEndpoint": "https://access.example/grant/", "conformsTo": ["https://www.w3.org/ns/lws#AccessProfile"] },
+      { "type": "AccessRequestService", "serviceEndpoint": "https://access.example/request/", "conformsTo": ["https://www.w3.org/TR/lws10-odrl-profile/"] },
+      { "type": ["AccessGrantService"], "serviceEndpoint": "https://access.example/grant/", "conformsTo": ["https://www.w3.org/TR/lws10-odrl-profile/"] },
       { "id": "https://storage.example/#sharing", "type": "DataSharingService", "serviceEndpoint": "https://storage.example/sharing/api" }
     ]
   },

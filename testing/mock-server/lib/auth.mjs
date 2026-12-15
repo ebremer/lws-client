@@ -239,6 +239,24 @@ export function createAuth(app) {
     return { sub: nameId, clientId: recipient ?? issuer ?? "urn:lws:mock:saml-client" };
   }
 
+  /**
+   * The realm URI of the resource a token request names (LWS OAuth Profile since 15 December 2026, #325): every URL
+   * of this server's origin, the storage's own URI included, belongs to the one realm, the storage's URI. A client of
+   * the drafts before names the storage itself. Anything else is refused with invalid_target (RFC 8707).
+   */
+  function realmOf(resource) {
+    let url;
+    try {
+      url = new URL(resource);
+    } catch {
+      throw new OAuthError("invalid_target", `resource ${resource} is not an absolute URI`);
+    }
+    if (url.hash || url.origin !== new URL(app.base).origin) {
+      throw new OAuthError("invalid_target", `resource ${resource} does not belong to a realm this authorization server issues tokens for`);
+    }
+    return app.storageId;
+  }
+
   async function handleToken(req, res) {
     if (req.method !== "POST") throw new HttpError(405, undefined, { headers: { Allow: "POST" } });
     const headers = { "Content-Type": MEDIA.JSON, "Cache-Control": "no-store", Pragma: "no-cache" };
@@ -255,7 +273,7 @@ export function createAuth(app) {
       if (grantType !== GRANT_TOKEN_EXCHANGE) throw new OAuthError("unsupported_grant_type", `unsupported grant_type ${grantType}`);
       const resource = params.get("resource");
       if (!resource) throw new OAuthError("invalid_request", "resource is required");
-      if (resource !== app.storageId) throw new OAuthError("invalid_target", `resource ${resource} is not a storage known to this authorization server (expected ${app.storageId})`);
+      const realm = realmOf(resource);
       const subjectToken = params.get("subject_token");
       const subjectTokenType = params.get("subject_token_type");
       if (!subjectToken) throw new OAuthError("invalid_request", "subject_token is required");
@@ -278,7 +296,7 @@ export function createAuth(app) {
       const iat = now();
       const accessToken = signJwt(
         { alg: "ES256", typ: "at+jwt", kid: AS_KID },
-        { iss: app.issuer, sub: subject.sub, client_id: subject.clientId, aud: resource, exp: iat + ACCESS_TOKEN_LIFETIME, iat, jti: randomUUID() },
+        { iss: app.issuer, sub: subject.sub, client_id: subject.clientId, aud: realm, exp: iat + ACCESS_TOKEN_LIFETIME, iat, jti: randomUUID() },
         privateKey,
       );
       app.log?.(`issued access token for ${subject.sub}`);
@@ -316,9 +334,11 @@ export function createAuth(app) {
   }
 
   /**
-   * The challenge of a 401 to a request for `url` (lws10-core "Authorization Server Discovery"): the
-   * resource_metadata URL of the resource and a Link to the storage. With `legacyChallenge`, the as_uri and
-   * realm challenge of the drafts before 19 October 2026 instead.
+   * The challenge of a 401 to a request for `url` (LWS OAuth Profile "Authorization Server Discovery"): the realm
+   * URI, the storage's (since 15 December 2026, #325), and the resource_metadata URL of the resource. The Link to
+   * the storage stays, as core asks it of every response to a GET or HEAD. With `storageChallenge`, the challenge
+   * of the drafts from 19 October to 14 December 2026 (no realm); with `legacyChallenge`, the as_uri and realm
+   * challenge of the drafts before 19 October 2026.
    */
   function challengeHeaders(url) {
     const link = `<${app.storageId}>; rel="${REL_STORAGE}"`;
@@ -326,7 +346,8 @@ export function createAuth(app) {
       return { "WWW-Authenticate": `Bearer as_uri="${app.issuer}", realm="${app.storageId}", error="invalid_token"`, Link: link };
     }
     const metadataUrl = app.base + WELL_KNOWN_PRM + url.pathname + url.search;
-    return { "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl}", error="invalid_token"`, Link: link };
+    if (app.storageChallenge) return { "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl}", error="invalid_token"`, Link: link };
+    return { "WWW-Authenticate": `Bearer realm="${app.storageId}", resource_metadata="${metadataUrl}", error="invalid_token"`, Link: link };
   }
 
   /** Validates the bearer access token of a storage request (lws10-core "Token Validation by a Storage Server"). */
@@ -348,7 +369,7 @@ export function createAuth(app) {
     const p = jwt.payload;
     if (p.iss !== app.issuer) throw unauthorized("Access token issuer is not trusted");
     const aud = asArray(p.aud);
-    if (!aud.includes(app.storageId)) throw unauthorized("Access token audience does not include this storage");
+    if (!aud.includes(app.storageId)) throw unauthorized("Access token audience does not include this realm");
     const t = now();
     if (typeof p.exp !== "number" || p.exp + CLOCK_SKEW <= t) throw unauthorized("Access token is expired");
     if (p.nbf !== undefined && (typeof p.nbf !== "number" || p.nbf - CLOCK_SKEW > t)) throw unauthorized("Access token is not yet valid");

@@ -969,16 +969,27 @@ try {
     adapter.gate("request_access");
     need(state.services?.AccessRequestService, "access request service");
     need(state.container, "container");
-    const policy = {
-      type: ["AccessPolicy"], action: ["read"], assignee: state.agent,
-      target: { type: "StorageResource", value: [state.container] },
-      constraint: [{ leftOperand: "purpose", operator: "eq", rightOperand: "https://purpose.example/testing" }],
-    };
-    const doc = (type) => ({ "@context": ["https://www.w3.org/ns/lws/v1"], type: [type], storage: storageId, access: [policy] });
+    // An ODRL policy of the LWS ODRL Access Profile (lws10-odrl-profile since 15 December 2026): a Request in a
+    // request, an Agreement whose permissions name their assigner in a grant.
+    const policy = (grant) => ({
+      type: [grant ? "Agreement" : "Request"],
+      profile: "https://www.w3.org/TR/lws10-odrl-profile/",
+      permission: [{
+        action: ["read"], ...(grant ? { assigner: state.agent } : {}), assignee: state.agent,
+        target: { type: "AssetCollection", source: state.container },
+        constraint: [{ leftOperand: "purpose", operator: "eq", rightOperand: { id: "https://purpose.example/testing" } }],
+      }],
+    });
+    const doc = (type) => ({
+      "@context": ["https://www.w3.org/ns/lws/v1", "https://www.w3.org/ns/lws/odrl/v1"],
+      type: [type],
+      storage: storageId,
+      access: [policy(type === "AccessGrant")],
+    });
     const request = await adapter.call("request_access", { serviceUrl: state.services.AccessRequestService, request: doc("AccessRequest") });
     const gotRequest = await adapter.call("get_access_request", { url: request.location });
     expect(hasType([].concat(gotRequest.document.type), "AccessRequest"), `document ${JSON.stringify(gotRequest.document)}`);
-    expect(gotRequest.document.access?.[0]?.assignee === state.agent, "the policy did not round-trip");
+    expect(gotRequest.document.access?.[0]?.permission?.[0]?.assignee === state.agent, "the policy did not round-trip");
     const requested = await adapter.call("list_access_requests", { serviceUrl: state.services.AccessRequestService });
     expect(requested.items.some((i) => i.id === request.location), `items ${JSON.stringify(requested.items)}`);
     const grant = await adapter.call("grant_access", { serviceUrl: state.services.AccessGrantService, grant: doc("AccessGrant") });
