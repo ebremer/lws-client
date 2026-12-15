@@ -12,6 +12,7 @@ import com.ebremer.lws.access.AccessPolicy;
 import com.ebremer.lws.access.AccessRequest;
 import com.ebremer.lws.access.AccessTarget;
 import com.ebremer.lws.access.Constraint;
+import com.ebremer.lws.access.Permission;
 import com.ebremer.lws.auth.KeyPairs;
 import com.ebremer.lws.auth.SelfSignedCredentials;
 import com.ebremer.lws.auth.TokenExchangeAuthenticator;
@@ -169,18 +170,26 @@ class InteropTest {
         }
 
         // 12. Access requests and grants
+        // ODRL policies (lws10-odrl-profile): a Request of one permission on the asset collection of C.
         AccessRequest req = AccessRequest.builder()
                 .storage(sd.id())
-                .access(AccessPolicy.builder().actions(Lws.Access.ACTION_READ).assignee(creds.agent())
-                        .target(AccessTarget.storageResources(c))
-                        .constraint(Constraint.purpose(URI.create("https://purpose.example/interop"))).build())
+                .access(AccessPolicy.builder()
+                        .permission(Permission.builder().actions(Lws.Access.ACTION_READ).assignee(creds.agent())
+                                .target(AccessTarget.collection(c))
+                                .constraint(Constraint.purpose(URI.create("https://purpose.example/interop"))).build())
+                        .build())
                 .build();
         URI reqUrl = client.requestAccess(requests, req);
         AccessRequest fetched = client.getAccessRequest(reqUrl);
-        assertEquals(req.access(), fetched.access());
+        assertEquals(req.toJson().get("access"), fetched.toJson().get("access"));
+        assertEquals(Lws.ODRL_PROFILE, fetched.access().get(0).profile().orElseThrow());
+        assertEquals(c, fetched.access().get(0).permissions().get(0).targets().get(0).source().orElseThrow());
         assertTrue(client.listAccessRequests(requests).anyMatch(i -> i.id().equals(reqUrl)));
-        URI grantUrl = client.grantAccess(grants, AccessGrant.approving(req));
-        assertNotNull(client.getAccessGrant(grantUrl));
+        // The same permission as an Agreement, the agent's did:key as the assigner.
+        URI grantUrl = client.grantAccess(grants, AccessGrant.approving(req, creds.agent()));
+        AccessGrant fetchedGrant = client.getAccessGrant(grantUrl);
+        assertEquals(List.of("Agreement"), fetchedGrant.access().get(0).types());
+        assertEquals(creds.agent(), fetchedGrant.access().get(0).permissions().get(0).assigner().orElseThrow());
         client.revokeAccessGrant(grantUrl);
         client.cancelAccessRequest(reqUrl);
 

@@ -1,13 +1,13 @@
 # LWS Client for Java
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and
-its companion specifications, as they stand in the drafts of 14 December 2026 (`w3c/lws-protocol`
-`dee55cc`, the core editor's draft of 14 December 2026): discovery, resources and containers,
+its companion specifications, as they stand in the drafts of 15 December 2026 (`w3c/lws-protocol`
+`c7e94f0`, the core editor's draft of 15 December 2026): discovery, resources and containers,
 linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth
-2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect /
+2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange for the realm of a `401` with the OpenID Connect /
 SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
-notifications with RFC 9421 signature verification, access requests and grants, and the type index /
-type search services.
+notifications with RFC 9421 signature verification, access requests and grants with the ODRL access profile, and the
+type index / type search services.
 
 * Java 17+ (uses records and sealed types; picks virtual threads automatically on Java 21+)
 * `java.net.http.HttpClient` underneath; one runtime dependency: Jackson databind
@@ -82,10 +82,10 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 | Write | `create`, `createJson`, `createContainer` (identity hint via `Slug`, extra types and links), `update` (PUT), `patch` (JSON Patch or any advertised format), `delete` (recursive) |
 | Metadata | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; immutable `Linkset` model; `JsonPointer` escaping; `descriptionUrl`, `readDescription` (the description resource, `text/turtle`); `ResourceMetadata.describedBy()` |
 | Move | `move(resource, destination)` (a JSON Patch of the `up` link, conditional on the linkset's ETag) → `MoveResult` (`location()`, `linkset()`, `identifierPreserved()`); `StorageDescription.MoveCapability` (`appliesTo()`, `preservesIdentifier()`, `movesDataResources()`, `movesContainers()`) |
-| Auth | pluggable `Authenticator`; `TokenExchangeAuthenticator` (401 → protected resource metadata (RFC 9728) → storage description → `/.well-known/lws-configuration` → RFC 8693 token exchange → retry, token cache, the discovery and HTTPS checks); `ProtectedResourceMetadata`; `BearerTokenAuthenticator` |
+| Auth | pluggable `Authenticator`; `TokenExchangeAuthenticator` (401 with a realm → protected resource metadata (RFC 9728) → `/.well-known/lws-configuration` → RFC 8693 token exchange for the URL requested → the token's `aud` checked against the realm → retry, token cache, the discovery and HTTPS checks; the challenges of earlier drafts too); `ProtectedResourceMetadata`; `BearerTokenAuthenticator` |
 | Auth suites | `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials` (ES256 / EdDSA, `did:key`); `KeyPairs`, `Jwk`, `DidKey`, `ControlledIdentifiers`, `Jwt` |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `Notification` model; `WebhookVerifier` (RFC 9421 + RFC 9530) and `HttpExchangeWebhooks` adapter |
-| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; builders with ODRL `Constraint` factories |
+| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; ODRL policies (`AccessPolicy` of `Permission`s, `AccessTarget.resource` / `AccessTarget.collection`, `Constraint` factories), `AccessGrant.approving(request, assigner)` |
 | Type index / search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`; `TypeQuery` builder |
 | Async | `headAsync`, `readAsync`, `readContainerAsync`, `createAsync`, `createContainerAsync`, `updateAsync`, `patchAsync`, `deleteAsync`, `moveAsync`, `discoverStorageAsync`, `getStorageDescriptionAsync` |
 | Parsers | `LinkHeader` (RFC 8288), `WwwAuthenticate`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457) |
@@ -114,7 +114,7 @@ All exceptions are unchecked and extend `LwsException`:
 | Exception | Meaning |
 |---|---|
 | `HttpStatusException` (`status()`, `problem()`, `headers()`) | any error status; subclasses `BadRequestException` 400, `UnauthorizedException` 401 (`challenges()`), `ForbiddenException` 403, `NotFoundException` 404, `MethodNotAllowedException` 405 (`allow()`), `NotAcceptableException` 406, `ConflictException` 409, `GoneException` 410, `PreconditionFailedException` 412, `UnsupportedMediaTypeException` 415 (`acceptPatch()`, `acceptQuery()`), `UnprocessableContentException` 422, `NotImplementedException` 501, `InsufficientStorageException` 507 |
-| `AuthenticationException` (`error()`) | a discovery check (protected resource metadata, storage root, or the realm of an older challenge), the HTTPS or issuer check, or the token exchange failed |
+| `AuthenticationException` (`error()`) | a discovery check (the realm, protected resource metadata, storage root, or the realm of an older challenge), the HTTPS or issuer check, the token exchange, or the token's audience check failed |
 | `LwsProtocolException` | the server response violates the specification |
 | `SignatureVerificationException` | a webhook delivery failed verification |
 | `LwsTransportException` | I/O failure, timeout or interruption |
@@ -133,27 +133,61 @@ KeyPair keys = KeyPairs.generateEd25519();
 ObjectNode cid = ControlledIdentifiers.document(URI.create("https://bot.example/id"), keys.getPublic(), "key-1");
 TokenExchangeAuthenticator bot = TokenExchangeAuthenticator.builder(
         SelfSignedCredentials.forAgent(URI.create("https://bot.example/id"), keys.getPrivate(), "key-1"))
-    .authorizationServerFilter((issuer, storage) -> issuer.getHost().endsWith(".example"))   // optional allow-list
+    .authorizationServerFilter((issuer, realm) -> issuer.getHost().endsWith(".example"))   // optional allow-list
     .build();
 ```
 
-The flow (the LWS OAuth Profile, `lws10-oauth`, "Authorization"): a `401` carries
-`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage that holds the resource.
-Before it asks for a token, the authenticator checks what the `401` told it against the request URL: the
-protected resource metadata (RFC 9728) must be on the requested origin and name the requested URL as its
-`resource`, and the root of the linked storage, read from its description, must be on the requested
-origin. The first authorization server of the metadata that uses HTTPS (loopback hosts excepted, or
-`allowInsecureHttp(true)` for tests) and passes the filter is the issuer; its metadata `issuer` must
-match, and the token is requested for the storage (`resource=<storage>`).
-The request is retried once with the token; later requests carry it up front to URLs inside the storage or
-its root (the longest such scope wins), and to no others. Protected resource metadata, storage description,
+The flow (the LWS OAuth Profile, `lws10-oauth`, "Authorization", since 15 December 2026): a `401` carries
+`WWW-Authenticate: Bearer realm="…", resource_metadata="…"`, the realm an absolute URI that is the token's
+audience. Before it asks for a token, the authenticator checks what the `401` told it against the request URL:
+the protected resource metadata (RFC 9728) must be on the requested origin and name the requested URL as its
+`resource`. The first authorization server of the metadata that uses HTTPS (loopback hosts excepted, or
+`allowInsecureHttp(true)` for tests) and passes the filter is the issuer; its metadata `issuer` must match, and
+the token is requested for the URL requested (`resource=<request URL>`, RFC 8707). The token's `aud` must
+include the realm, or the token is neither presented nor cached. The request is retried once with the token;
+later requests carry it up front to URLs inside the realm, and to no others; a `401` elsewhere asks for a token
+of its own, since the authorization server's mapping of that URL to the realm is half of the realm binding.
+
+The challenges of earlier drafts are still followed. One with `resource_metadata` and no `realm` (the drafts from
+19 October to 14 December 2026) comes with a `Link` to the storage that holds the resource: the root of the
+linked storage, read from its description, must be on the requested origin, the token is requested for the
+storage (`resource=<storage>`) and sent ahead to URLs inside the storage or its root (the longest such scope
+wins), and a `401` elsewhere reuses it. The challenge of the drafts before 19 October 2026,
+`Bearer as_uri="…", realm="…"`, is followed when no challenge has `resource_metadata`: the realm must contain the
+request URL, and is the token's storage and its only scope. Protected resource metadata, storage description,
 authorization server metadata and token requests never follow a redirect; storage descriptions and
-authorization server metadata are cached until `clear()`. A `401` that fails a check is not acted on: no
-token is asked for, and a cached token the request carried is kept. The challenge of the drafts before
-19 October 2026, `Bearer as_uri="…", realm="…"`, is still followed when no challenge has
-`resource_metadata`: the realm must contain the request URL, and is the token's storage and its only
-scope. Redirects of ordinary requests are followed by the client itself, so credentials are re-evaluated
-for every target.
+authorization server metadata are cached until `clear()`. A `401` that fails a check is not acted on: no token is
+asked for, and a cached token the request carried is kept. Redirects of ordinary requests are followed by the
+client itself, so credentials are re-evaluated for every target.
+
+## Access requests and grants
+
+Each policy of an access request is an ODRL `Request`, and each policy of a grant an `Agreement`, made of
+permissions (the LWS ODRL Access Profile, `lws10-odrl-profile`; the documents carry its context and every
+policy its `profile`, `Lws.ODRL_PROFILE`). A target is one Storage Resource, or the asset collection of a
+container (the container and everything in it), narrowed by refinements; a grant's permissions name their
+assigner:
+
+```java
+AccessRequest request = AccessRequest.builder()
+    .storage(storage.id())
+    .access(AccessPolicy.builder()
+        .permission(Permission.builder()
+            .actions(Lws.Access.ACTION_READ)
+            .assignee(agent)
+            .target(AccessTarget.collection(photos, Constraint.formatAnyOf(List.of("image/jpeg", "image/png"))))
+            .constraint(Constraint.purpose(URI.create("https://purpose.example/research")))
+            .constraint(Constraint.notAfter(Instant.parse("2027-06-01T00:00:00Z")))
+            .build())
+        .build())
+    .build();
+URI requested = client.requestAccess(storage.accessRequestService().orElseThrow().serviceEndpoint(), request);
+URI granted = client.grantAccess(storage.accessGrantService().orElseThrow().serviceEndpoint(),
+    AccessGrant.approving(request, owner));
+```
+
+A policy of the drafts before 15 December 2026 (`AccessPolicy`, with its own action, assignee and target) still
+parses, as one permission whose targets are its target values; written again, it takes the new shape.
 
 ## Webhooks
 

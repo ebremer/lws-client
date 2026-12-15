@@ -34,7 +34,21 @@ public final class Lws {
     public static final String OPENID_PROVIDER_SERVICE = LWS_NS + "OpenIdProvider";
     /** Public access assignee (foaf:Agent). */
     public static final String PUBLIC_AGENT = "http://xmlns.com/foaf/0.1/Agent";
-    /** The LWS ODRL-based access profile. */
+    /**
+     * The LWS ODRL Access Profile (lws10-odrl-profile, an ODRL profile since 15 December 2026): a policy's
+     * {@code profile}, and the {@code conformsTo} of the access request and grant services.
+     */
+    public static final String ODRL_PROFILE = "https://www.w3.org/TR/lws10-odrl-profile/";
+    /** The JSON-LD context of the LWS ODRL Access Profile. */
+    public static final String ODRL_CONTEXT = "https://www.w3.org/ns/lws/odrl/v1";
+    /** The datatype of a {@code dateTime} constraint's right operand. */
+    public static final String XSD_DATE_TIME = "xsd:dateTime";
+    /**
+     * The access profile of the drafts before 15 December 2026, still recognised.
+     *
+     * @deprecated use {@link #ODRL_PROFILE}
+     */
+    @Deprecated
     public static final String ACCESS_PROFILE = LWS_NS + "AccessProfile";
 
     /** Link relation types. */
@@ -64,6 +78,18 @@ public final class Lws {
         public static final String TYPE_INDEX = "TypeIndex";
         public static final String ACCESS_REQUEST = "AccessRequest";
         public static final String ACCESS_GRANT = "AccessGrant";
+        /** An ODRL policy in an access request (lws10-odrl-profile). */
+        public static final String REQUEST = "Request";
+        /** An ODRL policy in an access grant (lws10-odrl-profile). */
+        public static final String AGREEMENT = "Agreement";
+        /** An access target that is a container with its members (lws10-odrl-profile). */
+        public static final String ASSET_COLLECTION = "AssetCollection";
+        /**
+         * The policy type of the drafts before 15 December 2026, still read.
+         *
+         * @deprecated policies are ODRL {@link #REQUEST} and {@link #AGREEMENT} policies now
+         */
+        @Deprecated
         public static final String ACCESS_POLICY = "AccessPolicy";
     }
 

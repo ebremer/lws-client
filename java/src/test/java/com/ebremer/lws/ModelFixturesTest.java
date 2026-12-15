@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ebremer.lws.access.AccessDocument;
 import com.ebremer.lws.access.AccessGrant;
 import com.ebremer.lws.access.AccessPolicy;
 import com.ebremer.lws.access.AccessRequest;
 import com.ebremer.lws.access.AccessTarget;
 import com.ebremer.lws.access.Constraint;
+import com.ebremer.lws.access.Permission;
 import com.ebremer.lws.auth.AccessToken;
 import com.ebremer.lws.auth.AuthorizationServerMetadata;
 import com.ebremer.lws.auth.ProtectedResourceMetadata;
@@ -23,7 +25,10 @@ import com.ebremer.lws.notify.Notification;
 import com.ebremer.lws.notify.Subscription;
 import com.ebremer.lws.notify.WebhookSubscriptionRequest;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import java.net.URI;
 import java.net.http.HttpHeaders;
 import java.time.Instant;
@@ -73,7 +78,7 @@ class ModelFixturesTest {
         assertEquals(e.get("typeSearchService").asText(), d.typeSearchService().orElseThrow().serviceEndpoint().toString());
         assertEquals(e.get("accessRequestService").asText(), d.accessRequestService().orElseThrow().serviceEndpoint().toString());
         assertEquals(e.get("accessGrantService").asText(), d.accessGrantService().orElseThrow().serviceEndpoint().toString());
-        assertEquals(List.of(Lws.ACCESS_PROFILE), d.accessGrantService().orElseThrow().conformsTo());
+        assertEquals(List.of(Lws.ODRL_PROFILE), d.accessGrantService().orElseThrow().conformsTo());
         assertEquals(e.get("serviceCount").asInt(), d.services().size());
         List<String> capabilityTypes = new ArrayList<>();
         e.get("capabilityTypes").forEach(t -> capabilityTypes.add(t.asText()));
@@ -305,43 +310,121 @@ class ModelFixturesTest {
         assertThrows(LwsProtocolException.class, () -> Notification.parse(f.get("invalid")));
     }
 
+    /** The first policy and its first permission of a document, in the shape of access.json's expectations. */
+    private static ObjectNode describeAccess(AccessDocument doc) {
+        AccessPolicy policy = doc.access().get(0);
+        Permission permission = policy.permissions().get(0);
+        ObjectNode o = Json.object();
+        o.set("id", doc.id().map(i -> (JsonNode) TextNode.valueOf(i.toString())).orElse(NullNode.getInstance()));
+        o.set("types", Json.stringArray(doc.types()));
+        o.put("storage", doc.storage().toString());
+        o.set("inbox", doc.inbox().map(i -> (JsonNode) TextNode.valueOf(i.toString())).orElse(NullNode.getInstance()));
+        o.set("policyTypes", Json.stringArray(policy.types()));
+        o.set("uid", policy.uid().map(u -> (JsonNode) TextNode.valueOf(u.toString())).orElse(NullNode.getInstance()));
+        o.set("profile", policy.profile().map(pr -> (JsonNode) TextNode.valueOf(pr)).orElse(NullNode.getInstance()));
+        o.set("actions", Json.stringArray(permission.actions()));
+        o.put("assignee", permission.assignee().toString());
+        o.set("assigner", permission.assigner().map(a -> (JsonNode) TextNode.valueOf(a.toString())).orElse(NullNode.getInstance()));
+        ArrayNode targets = o.putArray("targets");
+        for (AccessTarget t : permission.targets()) {
+            ObjectNode to = targets.addObject();
+            to.put("collection", t.isCollection());
+            to.set("resource", t.resource().map(r -> (JsonNode) TextNode.valueOf(r.toString())).orElse(NullNode.getInstance()));
+            to.set("source", t.source().map(r -> (JsonNode) TextNode.valueOf(r.toString())).orElse(NullNode.getInstance()));
+            ArrayNode refinements = to.putArray("refinements");
+            for (Constraint r : t.refinements()) refinements.addArray().add(r.leftOperand()).add(r.operator());
+        }
+        ArrayNode constraints = o.putArray("constraints");
+        for (Constraint c : permission.constraints()) constraints.addArray().add(c.leftOperand()).add(c.operator());
+        return o;
+    }
+
     @Test
     void accessDocuments() {
         JsonNode f = Fixtures.json("responses/access.json");
         AccessRequest req = AccessRequest.parse(f.get("request"));
-        assertEquals(URI.create("https://storage.example/"), req.storage());
-        assertEquals(List.of("read", "create"), req.access().get(0).actions());
-        assertEquals("StorageResource", req.access().get(0).target().orElseThrow().type());
-        assertEquals(2, req.access().get(0).constraints().size());
+        assertEquals(f.get("expected").get("request"), describeAccess(req));
         assertEquals(f.get("request"), req.toJson(), "parsed request round-trips");
 
         AccessGrant grant = AccessGrant.parse(f.get("grant"));
-        assertEquals("isAnyOf", grant.access().get(0).constraints().get(0).operator());
-        assertEquals(f.get("grant"), grant.toJson());
+        assertEquals(f.get("expected").get("grant"), describeAccess(grant));
+        assertEquals(f.get("grant"), grant.toJson(), "parsed grant round-trips");
         assertThrows(LwsProtocolException.class, () -> AccessGrant.parse(f.get("request")));
+
+        // A request of the drafts before 15 December 2026 still parses, and is written again in the new shape.
+        AccessRequest earlier = AccessRequest.parse(f.get("earlierDrafts").get("request"));
+        assertEquals(f.get("earlierDrafts").get("expected"), describeAccess(earlier));
+        JsonNode rewritten = earlier.toJson().get("access").get(0);
+        assertEquals(Json.parse("[\"Request\"]"), rewritten.get("type"));
+        assertEquals(Lws.ODRL_PROFILE, rewritten.get("profile").asText());
+        assertEquals(1, rewritten.get("permission").size());
 
         AccessRequest built = AccessRequest.builder()
                 .storage(URI.create("https://storage.example/"))
                 .inbox(URI.create("https://id.example/agent/inbox/"))
                 .access(AccessPolicy.builder()
-                        .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
-                        .assignee(URI.create("https://id.example/agent"))
-                        .target(AccessTarget.storageResources(URI.create("https://storage.example/root/projects/")))
-                        .constraint(Constraint.purpose(URI.create("https://purpose.example/collaboration")))
-                        .constraint(Constraint.notAfter(Instant.parse("2026-06-09T10:00:00Z")))
+                        .uid(URI.create("https://id.example/agent/requests/1#policy"))
+                        .permission(Permission.builder()
+                                .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
+                                .assignee(URI.create("https://id.example/agent"))
+                                .target(AccessTarget.collection(URI.create("https://storage.example/root/projects/")))
+                                .constraint(Constraint.purpose(URI.create("https://purpose.example/collaboration")))
+                                .constraint(Constraint.notAfter(Instant.parse("2026-06-09T10:00:00Z")))
+                                .build())
                         .build())
                 .build();
         assertEquals(f.get("request"), built.toJson());
-        AccessGrant approved = AccessGrant.approving(built);
+        AccessGrant approved = AccessGrant.approving(built, URI.create("https://id.example/owner"));
         assertEquals(List.of("AccessGrant"), approved.types());
+        JsonNode approvedPolicy = approved.toJson().get("access").get(0);
+        assertEquals(Json.parse("[\"Agreement\"]"), approvedPolicy.get("type"));
+        assertEquals("https://id.example/owner", approvedPolicy.get("permission").get(0).get("assigner").asText());
+
+        // A grant whose permission names no assigner cannot be built.
+        AccessPolicy unassigned = AccessPolicy.builder()
+                .permission(Permission.builder().actions("read").assignee(URI.create("https://id.example/agent"))
+                        .target(AccessTarget.resource(URI.create("https://storage.example/a"))).build())
+                .build();
+        assertThrows(IllegalStateException.class,
+                () -> AccessGrant.builder().storage(URI.create("https://storage.example/")).access(unassigned).build());
+        assertThrows(IllegalStateException.class, () -> Permission.builder().actions("read").assignee(URI.create("https://x.example/")).build(),
+                "a permission needs a target");
 
         // A malformed document from the server is a protocol error, not an argument error.
         ObjectNode badStorage = f.get("request").deepCopy();
         badStorage.put("storage", "not a uri");
         assertThrows(LwsProtocolException.class, () -> AccessRequest.parse(badStorage));
         ObjectNode noAction = f.get("grant").deepCopy();
-        ((ObjectNode) noAction.withArray("access").get(0)).putArray("action");
+        ((ObjectNode) noAction.withArray("access").get(0).withArray("permission").get(0)).putArray("action");
         assertThrows(LwsProtocolException.class, () -> AccessGrant.parse(noAction));
+    }
+
+    @Test
+    void accessConstraintFactories() {
+        for (JsonNode c : Fixtures.json("responses/access.json").get("factories")) {
+            JsonNode arg = c.get("args").get(0);
+            List<URI> uris = new ArrayList<>();
+            List<String> strings = new ArrayList<>();
+            if (arg.isArray()) arg.forEach(a -> {
+                strings.add(a.asText());
+                uris.add(URI.create(a.asText()));
+            });
+            Constraint built = switch (c.get("factory").asText()) {
+                case "purpose" -> Constraint.purpose(URI.create(arg.asText()));
+                case "purposeAnyOf" -> Constraint.purposeAnyOf(uris);
+                case "client" -> Constraint.client(URI.create(arg.asText()));
+                case "notBefore" -> Constraint.notBefore(Instant.parse(arg.asText()));
+                case "notAfter" -> Constraint.notAfter(Instant.parse(arg.asText()));
+                case "format" -> Constraint.format(arg.asText());
+                case "formatAnyOf" -> Constraint.formatAnyOf(strings);
+                case "type" -> Constraint.type(URI.create(arg.asText()));
+                case "typeAnyOf" -> Constraint.typeAnyOf(uris);
+                default -> throw new AssertionError("unknown factory " + c.get("factory"));
+            };
+            ObjectNode json = Json.object().put("leftOperand", built.leftOperand()).put("operator", built.operator());
+            json.set("rightOperand", built.rightOperand());
+            assertEquals(c.get("json"), json, c.get("factory").asText());
+        }
     }
 
     @Test

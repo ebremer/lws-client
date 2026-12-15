@@ -15,6 +15,7 @@ import com.ebremer.lws.internal.Uris;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -35,33 +36,39 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 
 /**
- * The LWS authorization flow (OAuth 2.0 protected resource metadata, RFC 9728, and token exchange, RFC 8693):
+ * The LWS authorization flow (OAuth 2.0 protected resource metadata, RFC 9728, and token exchange, RFC 8693), as
+ * the LWS OAuth Profile (lws10-oauth) has it since 15 December 2026:
  *
  * <ol>
- *   <li>a request is answered {@code 401} with {@code WWW-Authenticate: Bearer resource_metadata="…"} and a
- *       {@code Link} to the storage that holds the resource;</li>
- *   <li>what the {@code 401} told is checked against the request URL (the LWS OAuth Profile, lws10-oauth,
- *       "Discovery Validation by a Client"): the protected resource metadata is on the requested origin and
- *       describes the requested URL, and the root of the linked storage, read from its description, is on the
- *       requested origin;</li>
+ *   <li>a request is answered {@code 401} with {@code WWW-Authenticate: Bearer realm="…", resource_metadata="…"},
+ *       the realm being an absolute URI, the token's audience;</li>
+ *   <li>what the {@code 401} told is checked against the request URL ("Discovery Validation by a Client"): the
+ *       protected resource metadata is on the requested origin and describes the requested URL;</li>
  *   <li>the first authorization server of the metadata that uses HTTPS (loopback hosts excepted) and passes the
  *       optional filter is the issuer; its metadata is read from {@code /.well-known/lws-configuration} and its
  *       {@code issuer} checked;</li>
  *   <li>the {@link CredentialProvider}'s subject token is exchanged for an access token with
- *       {@code resource = storage};</li>
+ *       {@code resource = the request URL} (RFC 8707), and the token's {@code aud} must include the realm, or it is
+ *       neither presented nor cached;</li>
  *   <li>the request is retried once with the token, and the token is sent ahead (until 30 seconds before it
- *       expires) to every URL inside the storage or its root.</li>
+ *       expires) to every URL inside the realm. A {@code 401} at a URL outside the realm asks for a token of its
+ *       own, as the authorization server's mapping of that URL to the realm is half of the realm binding.</li>
  * </ol>
  *
- * <p>The challenge of the drafts before 19 October 2026, {@code Bearer as_uri="…", realm="…"}, is still followed
- * when no {@code Bearer} challenge has {@code resource_metadata}: the request URL must lie inside the realm,
- * {@code as_uri} is the issuer, and the realm is both the token's storage and its only scope.
+ * <p>A challenge with {@code resource_metadata} and no {@code realm} is followed as the drafts from 19 October to 14
+ * December 2026 had it: the {@code 401} links to the storage that holds the resource, whose root, read from its
+ * description, must be on the requested origin; the token is for the storage ({@code resource = storage}) and sent
+ * ahead inside the storage and its root, and a {@code 401} elsewhere reuses it. The challenge of the drafts before 19
+ * October 2026, {@code Bearer as_uri="…", realm="…"}, is still followed when no {@code Bearer} challenge has
+ * {@code resource_metadata}: the request URL must lie inside the realm, {@code as_uri} is the issuer, and the realm
+ * is both the token's storage and its only scope.
  *
  * <p>A challenge that fails a check is not acted on at all: no token is asked for what it named, and a cached
  * token the request carried is kept (a storage can hold a resource whose {@code 401} links to another storage).
  * Metadata, storage description and token requests never follow a redirect.
  *
- * Instances are thread-safe; concurrent requests share a single in-flight exchange per issuer and storage.
+ * Instances are thread-safe; concurrent requests share a single in-flight exchange per issuer, audience and
+ * requested resource.
  */
 public final class TokenExchangeAuthenticator implements Authenticator {
     /** The {@code Accept} of a storage description request, as {@code LwsClient#getStorageDescription} sends it. */
@@ -82,8 +89,12 @@ public final class TokenExchangeAuthenticator implements Authenticator {
     private final Map<String, AuthorizationServerMetadata> metadata = new ConcurrentHashMap<>();
     private final Map<String, StorageDescription> descriptions = new ConcurrentHashMap<>();
 
-    /** Where a challenge leads: the issuer, the storage the token is for, and the scopes it is sent ahead to. */
-    private record Target(URI issuer, URI storage, List<URI> scopes) {}
+    /**
+     * Where a challenge leads: the issuer, the token's audience (the realm, or the storage of the earlier drafts),
+     * the token request's {@code resource}, the realm whose presence in the token's {@code aud} is checked (realm
+     * flow only, else null), and the scopes the token is sent ahead to.
+     */
+    private record Target(URI issuer, URI storage, URI resource, URI realm, List<URI> scopes) {}
 
     /** A cached token, keyed by issuer and storage. */
     private record Entry(URI issuer, URI storage, List<URI> scopes, AccessToken token) {
@@ -152,13 +163,17 @@ public final class TokenExchangeAuthenticator implements Authenticator {
         String key = key(target.issuer(), target.storage());
         Entry cached = tokens.get(key);
         String sent = request.header("Authorization").orElse(null);
+        // A token for a realm is reused only inside its scope: elsewhere the authorization server's mapping of the
+        // URL to the realm needs a token request of its own.
+        boolean reusable = target.realm() == null || target.scopes().stream().anyMatch(s -> Uris.contains(s, request.uri()));
         AccessToken token = null;
         if (cached != null) {
             boolean usedCached = ("Bearer " + cached.token().value()).equals(sent);
-            if (!usedCached && cached.token().isValid(clock.instant(), refreshSkew)) {
+            boolean valid = cached.token().isValid(clock.instant(), refreshSkew);
+            if (!usedCached && valid && reusable) {
                 tokens.replace(key, cached, cached.withScopes(target.scopes()));
                 token = cached.token(); // obtained concurrently, or the URL lies outside its scope
-            } else {
+            } else if (usedCached || !valid) {
                 tokens.remove(key, cached);
             }
         }
@@ -176,7 +191,7 @@ public final class TokenExchangeAuthenticator implements Authenticator {
         Entry e = tokens.get(key(issuer, storage));
         if (e != null && e.token().isValid(clock.instant(), refreshSkew)) return e.token();
         requireSecure(issuer, "authorization server");
-        return obtain(new Target(issuer, storage, List.of(storage))).token();
+        return obtain(new Target(issuer, storage, storage, null, List.of(storage))).token();
     }
 
     /** Forgets all cached tokens, authorization server metadata and storage descriptions. */
@@ -194,7 +209,9 @@ public final class TokenExchangeAuthenticator implements Authenticator {
     private Target discover(URI url, AuthResponse response) {
         List<AuthChallenge> challenges = response.challenges();
         for (AuthChallenge c : challenges) {
-            if (c.isScheme("Bearer") && c.param("resource_metadata").isPresent()) return discover(url, c, response);
+            if (c.isScheme("Bearer") && c.param("resource_metadata").isPresent()) {
+                return c.param("realm").isPresent() ? realm(url, c) : discover(url, c, response);
+            }
         }
         for (AuthChallenge c : challenges) {
             if (c.isScheme("Bearer") && c.asUri().isPresent() && c.realm().isPresent()) return legacy(url, c);
@@ -203,8 +220,46 @@ public final class TokenExchangeAuthenticator implements Authenticator {
     }
 
     /**
-     * The flow of the LWS OAuth Profile (lws10-oauth): protected resource metadata, the storage's description, and the
-     * three checks.
+     * The realm flow (the LWS OAuth Profile since 15 December 2026): the realm is an absolute URI, taken as written;
+     * the protected resource metadata is on the requested origin and describes the requested URL. No storage
+     * description is read; the token request names the requested URL, and the token's audience is checked once it
+     * is issued.
+     */
+    private Target realm(URI url, AuthChallenge challenge) {
+        String rawRealm = challenge.param("realm").orElseThrow();
+        URI realm;
+        try {
+            realm = new URI(rawRealm);
+        } catch (URISyntaxException e) {
+            realm = null;
+        }
+        if (realm == null || !realm.isAbsolute()) {
+            throw new AuthenticationException("The realm " + rawRealm + " of the 401 for " + url + " is not an absolute URI");
+        }
+        String named = challenge.param("resource_metadata").orElseThrow();
+        URI metadataUrl = Uris.resolveOrNull(url, named);
+        if (metadataUrl == null || !Uris.sameOrigin(metadataUrl, url)) {
+            throw new AuthenticationException("Protected resource metadata " + named + " is not on the origin of " + url);
+        }
+        ProtectedResourceMetadata prm = protectedResourceMetadata(metadataUrl);
+        if (!prm.describes(url)) {
+            throw new AuthenticationException("Protected resource metadata " + metadataUrl + " describes " + prm.resource()
+                    + ", not " + url);
+        }
+        for (String s : prm.authorizationServers()) {
+            URI issuer = Uris.resolveOrNull(null, s);
+            if (issuer != null && isSecure(issuer) && (filter == null || filter.test(issuer, realm))) {
+                metadata(issuer);
+                return new Target(issuer, realm, url, realm, List.of(realm));
+            }
+        }
+        throw new AuthenticationException("No authorization server of " + metadataUrl + " uses HTTPS and passes the filter: "
+                + prm.authorizationServers());
+    }
+
+    /**
+     * The flow of the drafts from 19 October to 14 December 2026 (a challenge without {@code realm}): protected
+     * resource metadata, the storage's description, and the three checks.
      */
     private Target discover(URI url, AuthChallenge challenge, AuthResponse response) {
         String named = challenge.param("resource_metadata").orElseThrow();
@@ -229,7 +284,7 @@ public final class TokenExchangeAuthenticator implements Authenticator {
             URI issuer = Uris.resolveOrNull(null, s);
             if (issuer != null && isSecure(issuer) && (filter == null || filter.test(issuer, storage))) {
                 metadata(issuer);
-                return new Target(issuer, storage, List.of(storage, root));
+                return new Target(issuer, storage, storage, null, List.of(storage, root));
             }
         }
         throw new AuthenticationException("No authorization server of " + metadataUrl + " uses HTTPS and passes the filter: "
@@ -248,13 +303,14 @@ public final class TokenExchangeAuthenticator implements Authenticator {
             throw new AuthenticationException("Authorization server " + issuer + " rejected by the authorization server filter");
         }
         metadata(issuer);
-        return new Target(issuer, realm, List.of(realm));
+        return new Target(issuer, realm, realm, null, List.of(realm));
     }
 
     private Entry obtain(Target target) {
         String key = key(target.issuer(), target.storage());
+        String pendingKey = key + " " + target.resource();
         CompletableFuture<Entry> mine = new CompletableFuture<>();
-        CompletableFuture<Entry> existing = inflight.putIfAbsent(key, mine);
+        CompletableFuture<Entry> existing = inflight.putIfAbsent(pendingKey, mine);
         if (existing != null) {
             Entry e;
             try {
@@ -267,7 +323,7 @@ public final class TokenExchangeAuthenticator implements Authenticator {
             return e;
         }
         try {
-            AccessToken token = exchange(target.issuer(), target.storage());
+            AccessToken token = exchange(target);
             Entry entry = new Entry(target.issuer(), target.storage(), target.scopes(), token);
             tokens.put(key, entry);
             mine.complete(entry);
@@ -276,11 +332,13 @@ public final class TokenExchangeAuthenticator implements Authenticator {
             mine.completeExceptionally(e);
             throw e;
         } finally {
-            inflight.remove(key, mine);
+            inflight.remove(pendingKey, mine);
         }
     }
 
-    private AccessToken exchange(URI issuer, URI storage) {
+    private AccessToken exchange(Target target) {
+        URI issuer = target.issuer();
+        URI storage = target.storage();
         AuthorizationServerMetadata md = metadata(issuer);
         requireSecure(md.tokenEndpoint(), "token endpoint");
         if (!md.supportsSubjectTokenType(credentials.tokenType())) {
@@ -289,7 +347,7 @@ public final class TokenExchangeAuthenticator implements Authenticator {
         }
         String subjectToken = credentials.subjectToken(new CredentialContext(issuer, storage, md));
         String form = "grant_type=" + enc(Lws.GRANT_TYPE_TOKEN_EXCHANGE)
-                + "&resource=" + enc(storage.toString())
+                + "&resource=" + enc(target.resource().toString())
                 + "&subject_token=" + enc(subjectToken)
                 + "&subject_token_type=" + enc(credentials.tokenType());
         HttpRequest.Builder rb = HttpRequest.newBuilder(md.tokenEndpoint())
@@ -313,7 +371,39 @@ public final class TokenExchangeAuthenticator implements Authenticator {
                     + (error != null ? ": " + error : "") + (desc != null ? " (" + desc + ")" : ""), error, desc, null);
         }
         if (body == null || !body.isObject()) throw new AuthenticationException("Token endpoint returned no JSON object");
-        return AccessToken.fromTokenResponse(body, clock.instant());
+        AccessToken token = AccessToken.fromTokenResponse(body, clock.instant());
+        // The audience check (client MUST): a token whose aud does not include the realm is not presented.
+        if (target.realm() != null && !audienceIncludes(token.value(), target.realm())) {
+            throw new AuthenticationException("The access token from " + issuer + " for " + target.resource()
+                    + " is not for the realm " + target.realm());
+        }
+        return token;
+    }
+
+    /**
+     * Whether a JWT access token's {@code aud} (a string or an array of strings) includes {@code realm}, compared as
+     * a protected resource metadata's {@code resource} is. A token that is not a JWT includes nothing.
+     */
+    static boolean audienceIncludes(String token, URI realm) {
+        JsonNode aud;
+        try {
+            aud = Jwt.claims(token).get("aud");
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (aud == null) return false;
+        List<JsonNode> values = new ArrayList<>();
+        if (aud.isArray()) aud.forEach(values::add);
+        else values.add(aud);
+        for (JsonNode v : values) {
+            if (!v.isTextual()) continue;
+            try {
+                if (Uris.sameResource(realm, new URI(v.textValue()))) return true;
+            } catch (URISyntaxException e) {
+                // not a URI: not the realm
+            }
+        }
+        return false;
     }
 
     /** The protected resource metadata at {@code url} (not cached: it describes one resource). */
@@ -461,9 +551,10 @@ public final class TokenExchangeAuthenticator implements Authenticator {
 
         /**
          * Decides whether to trust an authorization server (an issuer the protected resource metadata names, or
-         * the {@code as_uri} of a challenge of the drafts before 19 October 2026) for a storage, given as
-         * {@code (issuer, storage)}, before any credential is sent to it. Defaults to trusting every server that
-         * passes the discovery and HTTPS checks.
+         * the {@code as_uri} of a challenge of the drafts before 19 October 2026) for a token's audience, given as
+         * {@code (issuer, realm or storage)}: the challenge's realm, or the storage of the drafts before 15 December
+         * 2026. It is asked before any credential is sent. Defaults to trusting every server that passes the
+         * discovery and HTTPS checks.
          */
         public Builder authorizationServerFilter(BiPredicate<URI, URI> filter) {
             this.filter = filter;

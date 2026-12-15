@@ -12,6 +12,7 @@ import com.ebremer.lws.access.AccessPolicy;
 import com.ebremer.lws.access.AccessRequest;
 import com.ebremer.lws.access.AccessTarget;
 import com.ebremer.lws.access.Constraint;
+import com.ebremer.lws.access.Permission;
 import com.ebremer.lws.auth.BearerTokenAuthenticator;
 import com.ebremer.lws.auth.Jwt;
 import com.ebremer.lws.auth.KeyPairs;
@@ -23,6 +24,7 @@ import com.ebremer.lws.notify.Subscription;
 import com.ebremer.lws.notify.WebhookSubscriptionRequest;
 import com.ebremer.lws.patch.JsonPatch;
 import com.ebremer.lws.patch.JsonPointer;
+import com.ebremer.lws.internal.Json;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
@@ -373,15 +375,24 @@ class ClientHttpTest {
     void accessRequestsAndGrants() {
         URI requests = server.uri("/access/requests/");
         AccessRequest req = AccessRequest.builder().storage(server.uri("/"))
-                .access(AccessPolicy.builder().actions("read").assignee(credentials.agent())
-                        .target(AccessTarget.containers(server.uri("/root/")))
-                        .constraint(Constraint.purpose(URI.create("https://purpose.example/x"))).build())
+                .access(AccessPolicy.builder()
+                        .permission(Permission.builder().actions("read").assignee(credentials.agent())
+                                .target(AccessTarget.collection(server.uri("/root/")))
+                                .constraint(Constraint.purpose(URI.create("https://purpose.example/x"))).build())
+                        .build())
                 .build();
         URI created = client.requestAccess(requests, req);
+        JsonNode sent = req.toJson(); // what requestAccess posts; the round trip below checks the server kept it
+        assertEquals(Json.parse("[\"" + Lws.LWS_CONTEXT + "\", \"" + Lws.ODRL_CONTEXT + "\"]"), sent.get("@context"));
+        assertEquals(Lws.ODRL_PROFILE, sent.get("access").get(0).get("profile").asText());
+        assertEquals("Request", sent.get("access").get(0).get("type").get(0).asText());
         assertEquals(req.toJson(), client.getAccessRequest(created).toJson());
         assertEquals(List.of(created), client.listAccessRequests(requests).map(ContainedResource::id).toList());
-        URI grant = client.grantAccess(server.uri("/access/grants/"), AccessGrant.approving(req));
-        assertEquals(List.of("read"), client.getAccessGrant(grant).access().get(0).actions());
+        URI grant = client.grantAccess(server.uri("/access/grants/"), AccessGrant.approving(req, credentials.agent()));
+        AccessGrant fetchedGrant = client.getAccessGrant(grant);
+        assertEquals(List.of("Agreement"), fetchedGrant.access().get(0).types());
+        assertEquals(List.of("read"), fetchedGrant.access().get(0).permissions().get(0).actions());
+        assertEquals(credentials.agent(), fetchedGrant.access().get(0).permissions().get(0).assigner().orElseThrow());
         client.revokeAccessGrant(grant);
         client.cancelAccessRequest(created);
         assertEquals(0, client.listAccessRequests(requests).count());
@@ -454,15 +465,17 @@ class ClientHttpTest {
         assertEquals(LWS_JSONLD, Lws.MediaType.LWS_JSONLD);
 
         AccessRequest req = AccessRequest.builder().storage(server.uri("/"))
-                .access(AccessPolicy.builder().actions("read").assignee(credentials.agent())
-                        .target(AccessTarget.containers(server.uri("/root/"))).build())
+                .access(AccessPolicy.builder()
+                        .permission(Permission.builder().actions("read").assignee(credentials.agent())
+                                .target(AccessTarget.collection(server.uri("/root/"))).build())
+                        .build())
                 .build();
         URI created = client.requestAccess(server.uri("/access/requests/"), req);
         assertEquals(LWS_JSONLD, sent("POST /access/requests/", "Content-Type"));
         assertEquals(ACCEPT_LWS_JSONLD, sent("POST /access/requests/", "Accept"));
         client.getAccessRequest(created);
         assertEquals(ACCEPT_LWS_JSONLD, sent("GET " + created.getPath(), "Accept"));
-        client.grantAccess(server.uri("/access/grants/"), AccessGrant.approving(req));
+        client.grantAccess(server.uri("/access/grants/"), AccessGrant.approving(req, credentials.agent()));
         assertEquals(LWS_JSONLD, sent("POST /access/grants/", "Content-Type"));
     }
 
