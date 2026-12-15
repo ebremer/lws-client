@@ -343,3 +343,37 @@ func (c *Client) UpdateLinkset(ctx context.Context, linksetURL string, ls *Links
 func (c *Client) PatchLinkset(ctx context.Context, linksetURL string, patch JSONPatch, opts ...CallOption) (*UpdateResult, error) {
 	return c.Patch(ctx, linksetURL, patch, opts...)
 }
+
+// DescriptionURL returns the URI of the resource's description resource
+// (rel="describedby", lws10-core "Auxiliary description resource"), found with
+// a HEAD. Replace the description's content with Update (text/turtle) where
+// the storage allows it.
+func (c *Client) DescriptionURL(ctx context.Context, resourceURL string, opts ...CallOption) (string, error) {
+	m, err := c.Head(ctx, resourceURL, opts...)
+	if err != nil {
+		return "", err
+	}
+	if m.DescribedBy == "" {
+		return "", protocolErr("%s has no describedby link", resourceURL)
+	}
+	return m.DescribedBy, nil
+}
+
+// ReadDescription discovers the description resource of the resource at
+// resourceURL (see DescriptionURL) and reads it: arbitrary RDF about the
+// resource, asked for as text/turtle unless an Accept option says otherwise.
+// The body is returned as it is; the client does not parse RDF.
+//
+// Honoured options: Accept, IfNoneMatch, IfModifiedSince, Header (the HEAD
+// that finds the description sends only Header).
+func (c *Client) ReadDescription(ctx context.Context, resourceURL string, opts ...CallOption) (*Resource, error) {
+	o := applyCallOptions(opts)
+	descURL, err := c.DescriptionURL(ctx, resourceURL, func(r *callOptions) { r.header = o.header.Clone() })
+	if err != nil {
+		return nil, err
+	}
+	if o.accept == "" {
+		opts = append(opts[:len(opts):len(opts)], Accept(MediaTurtle))
+	}
+	return c.Read(ctx, descURL, opts...)
+}

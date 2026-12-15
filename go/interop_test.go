@@ -62,6 +62,10 @@ func TestInterop(t *testing.T) {
 	if !ok || !move.MovesDataResources() || !move.MovesContainers() || move.PreservesIdentifier == nil || *move.PreservesIdentifier {
 		t.Fatalf("move capability %+v %v", move, ok)
 	}
+	const dcTitle = "http://purl.org/dc/terms/title"
+	if exposed, ok := sd.ExposedMetadataCapability(); !ok || !exposed.Exposes(dcTitle) {
+		t.Fatalf("exposed metadata capability %+v %v", exposed, ok)
+	}
 
 	// 2. Container.
 	step("create container")
@@ -88,7 +92,8 @@ func TestInterop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if res.Text() != "Hello, LWS!" || res.ETag == "" || !res.IsDataResource() || res.Parent != C || res.Linkset == "" || res.Storage != base+"/" {
+	if res.Text() != "Hello, LWS!" || res.ETag == "" || !res.IsDataResource() || res.Parent != C || res.Linkset == "" ||
+		res.DescribedBy == "" || res.Storage != base+"/" {
 		t.Fatalf("read metadata %+v body %q", res.ResourceMetadata, res.Text())
 	}
 
@@ -127,16 +132,17 @@ func TestInterop(t *testing.T) {
 		t.Fatalf("patched JSON %v %v", person, err)
 	}
 
-	// 8. Linkset.
-	step("linkset")
+	// 8. Linkset and description.
+	step("linkset and description")
+	const ccBy = "https://creativecommons.org/licenses/by/4.0/"
 	ls, err := c.ReadLinkset(ctx, P)
 	if err != nil {
 		t.Fatalf("read linkset: %v", err)
 	}
-	path := JSONPointer("linkset", "0", "describedby")
-	var value any = []map[string]string{{"href": "https://example.org/shapes/person"}}
-	if len(ls.Linkset.Contexts) > 0 && len(ls.Linkset.Contexts[0].Targets("describedby")) > 0 {
-		path, value = JSONPointer("linkset", "0", "describedby", "-"), map[string]string{"href": "https://example.org/shapes/person"}
+	path := JSONPointer("linkset", "0", "license")
+	var value any = []map[string]string{{"href": ccBy}}
+	if len(ls.Linkset.Contexts) > 0 && len(ls.Linkset.Contexts[0].Targets("license")) > 0 {
+		path, value = JSONPointer("linkset", "0", "license", "-"), map[string]string{"href": ccBy}
 	}
 	if _, err := c.PatchLinkset(ctx, ls.URL, JSONPatch{}.Add(path, value), IfMatch(ls.ETag)); err != nil {
 		t.Fatalf("patch linkset: %v", err)
@@ -146,11 +152,33 @@ func TestInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
-	for _, tg := range ls2.Linkset.Targets("describedby") {
-		found = found || tg.Href == "https://example.org/shapes/person"
+	for _, tg := range ls2.Linkset.Targets("license") {
+		found = found || tg.Href == ccBy
 	}
 	if !found {
-		t.Fatalf("describedby link missing: %+v", ls2.Linkset)
+		t.Fatalf("license link missing: %+v", ls2.Linkset)
+	}
+	pm, err := c.Head(ctx, P)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, ok := pm.Link("license"); !ok || l.Href != ccBy {
+		t.Fatalf("license Link header %+v %v", l, ok)
+	}
+	descURL, err := c.DescriptionURL(ctx, H)
+	if err != nil || descURL != res.DescribedBy {
+		t.Fatalf("description url %q %v, want %q", descURL, err, res.DescribedBy)
+	}
+	turtle := fmt.Sprintf("<%s> <%s> \"Greeting\" .\n", H, dcTitle)
+	if _, err := c.Update(ctx, descURL, strings.NewReader(turtle), MediaTurtle); err != nil {
+		t.Fatalf("update description: %v", err)
+	}
+	desc, err := c.ReadDescription(ctx, H)
+	if err != nil {
+		t.Fatalf("read description: %v", err)
+	}
+	if !strings.HasPrefix(desc.ContentType, MediaTurtle) || !strings.Contains(desc.Text(), "Greeting") {
+		t.Fatalf("description %q %q", desc.ContentType, desc.Text())
 	}
 
 	// 9. Pagination.
@@ -168,14 +196,23 @@ func TestInterop(t *testing.T) {
 		t.Fatalf("first page totalItems %d next %q", page.TotalItems, page.Next)
 	}
 	var members []string
+	title := ""
 	for item, err := range c.ListContainer(ctx, C) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		members = append(members, item.ID)
+		if item.ID == H {
+			if v, ok := item.Property(dcTitle); ok {
+				_ = json.Unmarshal(v, &title)
+			}
+		}
 	}
 	if len(members) != 8 || !contains(members, H) || !contains(members, P) {
 		t.Fatalf("members %v", members)
+	}
+	if title != "Greeting" {
+		t.Fatalf("exposed title of %s = %q", H, title)
 	}
 
 	// 10. Type index / search.

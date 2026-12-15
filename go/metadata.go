@@ -24,15 +24,22 @@ type ResourceMetadata struct {
 	ContentLength int64
 	// ContentRange is the Content-Range of a 206 Partial Content response.
 	ContentRange string
-	// Links holds every Link header, resolved to absolute URIs.
+	// Links holds every Link header, resolved to absolute URIs, links
+	// anchored at other resources included. Link, LinksWithRel and the fields
+	// below take only the resource's own links: those without an anchor, or
+	// anchored at the resource, which is URL, or for a 201 Created the
+	// Location, whose links describe the created resource.
 	Links []Link
 	// Linkset is the URI of the resource's linkset (rel="linkset").
 	Linkset string
+	// DescribedBy is the URI of the resource's description resource
+	// (rel="describedby"): arbitrary RDF about the resource, as text/turtle.
+	DescribedBy string
 	// Parent is the URI of the parent container (rel="up").
 	Parent string
 	// Storage is the URI of the storage (rel="https://www.w3.org/ns/lws#storage").
 	Storage string
-	// Types holds the targets of rel="type" links.
+	// Types holds the targets of the resource's rel="type" links.
 	Types       TypeList
 	Allow       []string
 	AcceptPatch []string
@@ -46,18 +53,43 @@ func (m *ResourceMetadata) IsContainer() bool { return m.Types.Has(TypeContainer
 // IsDataResource reports whether the rel="type" links mark a data resource.
 func (m *ResourceMetadata) IsDataResource() bool { return m.Types.Has(TypeDataResource) }
 
-// Link returns the first link with the given relation type.
-func (m *ResourceMetadata) Link(rel string) (Link, bool) { return findLink(m.Links, rel) }
+// Link returns the resource's first own link with the given relation type
+// (one without an anchor, or anchored at the resource).
+func (m *ResourceMetadata) Link(rel string) (Link, bool) {
+	resource := m.linkContext()
+	for _, l := range m.Links {
+		if relEquals(l.Rel, rel) && l.about(m.URL, resource) {
+			return l, true
+		}
+	}
+	return Link{}, false
+}
 
-// LinksWithRel returns every link with the given relation type.
+// LinksWithRel returns every own link of the resource with the given relation
+// type.
 func (m *ResourceMetadata) LinksWithRel(rel string) []Link {
+	resource := m.linkContext()
 	var out []Link
 	for _, l := range m.Links {
-		if relEquals(l.Rel, rel) {
+		if relEquals(l.Rel, rel) && l.about(m.URL, resource) {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// linkContext returns the URL of the resource the links describe: the
+// response URL, or the Location of a 201 Created, whose links are the created
+// resource's (resolved against the response URL).
+func (m *ResourceMetadata) linkContext() string {
+	if m.StatusCode == http.StatusCreated {
+		if loc := m.Header.Get("Location"); loc != "" {
+			if u := resolveURL(m.URL, loc); u != "" {
+				return u
+			}
+		}
+	}
+	return m.URL
 }
 
 func newMetadata(resp *http.Response) ResourceMetadata {
@@ -86,10 +118,16 @@ func newMetadata(resp *http.Response) ResourceMetadata {
 			m.LastModified = t
 		}
 	}
+	resource := m.linkContext()
 	for _, l := range m.Links {
+		if !l.about(u, resource) {
+			continue
+		}
 		switch {
 		case relEquals(l.Rel, RelLinkset) && m.Linkset == "":
 			m.Linkset = l.Href
+		case relEquals(l.Rel, RelDescribedBy) && m.DescribedBy == "":
+			m.DescribedBy = l.Href
 		case relEquals(l.Rel, RelUp) && m.Parent == "":
 			m.Parent = l.Href
 		case l.Rel == RelStorage && m.Storage == "":

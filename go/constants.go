@@ -25,12 +25,15 @@ const (
 const (
 	RelStorage = LWSNamespace + "storage"
 	RelLinkset = "linkset"
-	RelUp      = "up"
-	RelType    = "type"
-	RelFirst   = "first"
-	RelNext    = "next"
-	RelPrev    = "prev"
-	RelLast    = "last"
+	// RelDescribedBy links a resource to its auxiliary description resource
+	// (lws10-core "Metadata").
+	RelDescribedBy = "describedby"
+	RelUp          = "up"
+	RelType        = "type"
+	RelFirst       = "first"
+	RelNext        = "next"
+	RelPrev        = "prev"
+	RelLast        = "last"
 )
 
 // Resource types. The short terms "Container", "DataResource" and
@@ -63,8 +66,11 @@ const (
 	// for it after MediaCID.
 	//
 	// Deprecated: use [MediaCID].
-	MediaLWSCID       = "application/lws+cid"
-	MediaLinksetJSON  = "application/linkset+json"
+	MediaLWSCID      = "application/lws+cid"
+	MediaLinksetJSON = "application/linkset+json"
+	// MediaTurtle is Turtle, the media type every description resource is
+	// available in (lws10-core "Auxiliary description resource").
+	MediaTurtle       = "text/turtle"
 	MediaJSONPatch    = "application/json-patch+json"
 	MediaLWSQueryJSON = "application/lws-query+json"
 	MediaLDJSON       = "application/ld+json"
@@ -96,6 +102,10 @@ const (
 	// CapabilityMoveResource is the capability of a storage that moves
 	// resources between containers (see [StorageDescription.MoveCapability]).
 	CapabilityMoveResource = "MoveResource"
+	// CapabilityExposedMetadata is the capability of a storage whose container
+	// listings carry properties from members' description resources (see
+	// [StorageDescription.ExposedMetadataCapability]).
+	CapabilityExposedMetadata = "ExposedMetadata"
 )
 
 // OAuth 2.0 token exchange and authentication suite token types.

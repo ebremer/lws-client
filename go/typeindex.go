@@ -54,7 +54,7 @@ func (c *Client) ReadTypeIndex(ctx context.Context, url string, opts ...CallOpti
 		p.Types = append(p.Types, it.ID)
 	}
 	var cp ContainerPage
-	cp.setPagination(ParseLinkHeader(base, resp.Header.Values("Link")...))
+	cp.setPagination(ParseLinkHeader(base, resp.Header.Values("Link")...), base)
 	p.First, p.Next, p.Prev, p.Last = cp.First, cp.Next, cp.Prev, cp.Last
 	return p, nil
 }

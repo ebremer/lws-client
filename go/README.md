@@ -3,8 +3,9 @@
 A Go client for the W3C **Linked Web Storage (LWS)** protocol — the LWS 1.0 core protocol plus the
 OpenID Connect, SAML 2.0 and self-signed (Controlled Identifier / `did:key`) authentication suites,
 Webhook notifications, access requests/grants and the Type Index / Type Search services — targeting
-the W3C LWS Working Group specifications as of 2026-12-03 (the drafts of 3 December 2026,
-`w3c/lws-protocol` commit `c301ba4`, with the core Working Draft of 3 December 2026).
+the W3C LWS Working Group specifications as of 2026-12-14 (`w3c/lws-protocol` commit `dee55cc`: the
+core protocol's editor's draft of 14 December 2026, which gives metadata a section of its own, with
+linksets, description resources and exposed metadata).
 
 * Zero dependencies — only the Go standard library (`net/http`, `encoding/json`, `crypto/*`, `iter`).
 * `context.Context` on every network call, lazy pagination with `iter.Seq2`, `errors.Is` /
@@ -99,10 +100,10 @@ Each method documents the options it honours.
 
 | Area | Methods |
 |---|---|
-| Discovery | `DiscoverStorage(ctx, resourceURL)`, `GetStorageDescription(ctx, storageURL)` → `*StorageDescription` (`StorageRoot()`, `Service(type)`, `NotificationService()`, `AccessRequestService()`, `AccessGrantService()`, `TypeIndexService()`, `TypeSearchService()`, `Capability(type)`, `MoveCapability()` → `MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources()`, `MovesContainers()`), `VerificationMethod(id)`) |
-| Read | `Head`, `Read` (→ `*Resource`, `NotModified` on 304), `ReadStream`, `ReadContainer` (→ `*ContainerPage`), `ListContainer` / `ListContainerPages` (`iter.Seq2`); a `ContainedResource` lists its `Representations` (`Format`, `Size`), and its `Format` and `Size` are the first one's |
+| Discovery | `DiscoverStorage(ctx, resourceURL)`, `GetStorageDescription(ctx, storageURL)` → `*StorageDescription` (`StorageRoot()`, `Service(type)`, `NotificationService()`, `AccessRequestService()`, `AccessGrantService()`, `TypeIndexService()`, `TypeSearchService()`, `Capability(type)`, `MoveCapability()` → `MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources()`, `MovesContainers()`), `ExposedMetadataCapability()` → `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `VerificationMethod(id)`) |
+| Read | `Head`, `Read` (→ `*Resource`, `NotModified` on 304), `ReadStream`, `ReadContainer` (→ `*ContainerPage`), `ListContainer` / `ListContainerPages` (`iter.Seq2`); a `ContainedResource` lists its `Representations` (`Format`, `Size`), and its `Format` and `Size` are the first one's; its `Properties` are the exposed metadata (members named by absolute IRIs, as raw JSON), and `Property(iri)` finds one |
 | Write | `Create`, `CreateJSON`, `CreateContainer` (→ `*CreateResult`), `Update` (PUT), `Patch` (`JSONPatch`), `PatchRaw`, `Delete` |
-| Metadata | `LinksetURL`, `ReadLinkset`, `ReadLinksetAt` (→ `*LinksetDocument`), `UpdateLinkset`, `PatchLinkset`; `Linkset` model with `Links`, `Targets`, `TargetsFor`, `Add`, `Remove` |
+| Metadata | `LinksetURL`, `ReadLinkset`, `ReadLinksetAt` (→ `*LinksetDocument`), `UpdateLinkset`, `PatchLinkset`; `Linkset` model with `Links`, `Targets`, `TargetsFor`, `Add`, `Remove`; `DescriptionURL`, `ReadDescription` (→ `*Resource`, `text/turtle` unless `Accept` says otherwise) for the description resource |
 | Move | `Move(ctx, resourceURL, destinationURL)` (→ `*MoveResult`: `Location`, `Linkset`, `IdentifierPreserved`, `ETag`): reads the linkset and patches its `up` link, conditionally on its ETag; `MovePatch` builds that patch |
 | Notifications | `Subscribe`, `SubscribeWebhook`, `ListSubscriptions`, `GetSubscription`, `Unsubscribe`; `ParseNotification` (activities with `IsCreate()`, `IsUpdate()`, `IsDelete()`, `IsMove()`); `WebhookVerifier` (`Verify`, `VerifyRequest`, `Handler`) |
 | Access | `RequestAccess`, `ListAccessRequests`, `GetAccessRequest`, `CancelAccessRequest`, `GrantAccess`, `ListAccessGrants`, `GetAccessGrant`, `RevokeAccessGrant`; builders `NewAccessRequest`, `NewAccessGrant`, `NewAccessPolicy(...).WithTarget(...).WithConstraints(...)`, constraint helpers `PurposeConstraint`, `ClientConstraint`, `FormatAnyOf`, `TypeAnyOf`, `NotBefore`, `NotAfter`, … |
@@ -114,6 +115,15 @@ it and asks for it first, then for `application/lws+json`, the media type of the
 23 November 2026, which it still reads, as it does `application/json`. Storage descriptions are asked
 for as `application/cid` (`MediaCID`), then `application/lws+cid`. A listed member of the earlier
 drafts, with a `format` and `size` of its own, reads as one representation.
+
+A read returns the resource's whole linkset as `Link` headers, links anchored at other resources
+included. `ResourceMetadata.Links` keeps every one; `Link(rel)`, `LinksWithRel(rel)` and the fields
+`Linkset`, `DescribedBy`, `Parent`, `Storage` and `Types` (and a page's `First`/`Next`/`Prev`/`Last`)
+take only the resource's own: those without an `anchor`, or anchored at the resource
+(`Link.IsOwn`), which for a `201 Created` is its `Location`, the created resource. In a linkset, `linkset`, `describedby` and the storage link are read-only; read
+the linkset, change the copy and put it back, rather than build one from nothing. The description
+resource holds arbitrary RDF about the resource; replace it with `Update(ctx, url, body,
+lws.MediaTurtle)` where the storage allows it.
 
 ### Authentication
 

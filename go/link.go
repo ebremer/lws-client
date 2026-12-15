@@ -32,6 +32,28 @@ func (l Link) Type() string { return l.Params["type"] }
 // Anchor returns the "anchor" parameter (the link context), if any.
 func (l Link) Anchor() string { return l.Params["anchor"] }
 
+// IsOwn reports whether the link is about the resource at resourceURL: it has
+// no anchor, or its anchor resolves (against resourceURL) to resourceURL,
+// scheme and host compared case-insensitively and default ports dropped. A
+// fragment makes the anchor another resource. lws10-core sends a resource's
+// whole linkset as Link headers, links anchored at other resources included.
+func (l Link) IsOwn(resourceURL string) bool { return l.about(resourceURL, resourceURL) }
+
+// about reports whether the link's context is the resource at resource: it
+// has no anchor, or its anchor, resolved against base (the URL of the
+// response that carried it), is resource.
+func (l Link) about(base, resource string) bool {
+	anchor, ok := l.Params["anchor"]
+	if !ok {
+		return true
+	}
+	resolved := base // an empty reference is the base itself
+	if anchor != "" {
+		resolved = resolveURL(base, anchor)
+	}
+	return SameResource(resolved, resource)
+}
+
 // String serialises the link as a Link header field value:
 // <href>; rel="rel"; name="value".
 func (l Link) String() string {
@@ -194,10 +216,11 @@ func resolveURL(base, ref string) string {
 	return resolveRef(b, ref)
 }
 
-// findLink returns the first link with the given relation type.
-func findLink(links []Link, rel string) (Link, bool) {
+// findOwnLink returns the first link with the given relation type that is
+// about the resource at resourceURL (see [Link.IsOwn]).
+func findOwnLink(links []Link, rel, resourceURL string) (Link, bool) {
 	for _, l := range links {
-		if relEquals(l.Rel, rel) {
+		if relEquals(l.Rel, rel) && l.IsOwn(resourceURL) {
 			return l, true
 		}
 	}

@@ -53,7 +53,23 @@ type ContainedResource struct {
 	// unparseable (see ModifiedRaw).
 	Modified    time.Time
 	ModifiedRaw string
-	Raw         json.RawMessage
+	// Properties is the exposed metadata (lws10-core "Enriching contained
+	// resource descriptions"): the item's members whose names are absolute
+	// IRIs, in document order, with their JSON-LD values as received. A
+	// storage with an ExposedMetadata capability copies them from the
+	// member's description resource.
+	Properties []ExposedProperty
+	Raw        json.RawMessage
+}
+
+// ExposedProperty is a member of a listed item whose name is an absolute IRI.
+type ExposedProperty struct {
+	// IRI is the member's name: the property's full IRI.
+	IRI string
+	// Value is the member's JSON-LD value as received: a string, a value or
+	// node object ({"@value": …} or {"@id": …}), or an array of them. The
+	// client does not interpret RDF.
+	Value json.RawMessage
 }
 
 // Representation is a representation of a listed data resource: one member
@@ -76,6 +92,17 @@ func (r ContainedResource) IsDataResource() bool { return r.Types.Has(TypeDataRe
 
 // HasType reports whether the member has the given type.
 func (r ContainedResource) HasType(t string) bool { return r.Types.Has(t) }
+
+// Property returns the JSON value of the item's member named iri (an exposed
+// property), as received.
+func (r ContainedResource) Property(iri string) (json.RawMessage, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(r.Raw, &obj) != nil {
+		return nil, false
+	}
+	v, ok := obj[iri]
+	return v, ok
+}
 
 type containerJSON struct {
 	ID         string            `json:"id"`
@@ -117,12 +144,17 @@ func ParseContainerPage(data []byte, baseURL string, linkHeaders ...string) (*Co
 		p.Items = append(p.Items, item)
 	}
 	links := ParseLinkHeader(baseURL, linkHeaders...)
-	p.setPagination(links)
+	p.setPagination(links, baseURL)
 	return p, nil
 }
 
-func (p *ContainerPage) setPagination(links []Link) {
+// setPagination takes the pagination URIs from the page's own links (see
+// [Link.IsOwn]).
+func (p *ContainerPage) setPagination(links []Link, pageURL string) {
 	for _, l := range links {
+		if !l.IsOwn(pageURL) {
+			continue
+		}
 		switch {
 		case relEquals(l.Rel, RelFirst) && p.First == "":
 			p.First = l.Href
@@ -153,6 +185,7 @@ func parseContainedResource(raw json.RawMessage, baseURL string) (ContainedResou
 		Types:           item.Type,
 		Representations: parseRepresentations(raw, item.Representations),
 		Size:            -1,
+		Properties:      exposedProperties(raw),
 		Raw:             append(json.RawMessage(nil), raw...),
 	}
 	if len(r.Representations) > 0 {
@@ -166,6 +199,47 @@ func parseContainedResource(raw json.RawMessage, baseURL string) (ContainedResou
 		}
 	}
 	return r, nil
+}
+
+// exposedProperties returns the members of the item object raw whose names
+// are absolute IRIs, in document order.
+func exposedProperties(raw json.RawMessage) []ExposedProperty {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	var out []ExposedProperty
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return out
+		}
+		name, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return out
+		}
+		if isAbsoluteIRI(name) {
+			out = append(out, ExposedProperty{IRI: name, Value: value})
+		}
+	}
+	return out
+}
+
+// isAbsoluteIRI reports whether s begins with a scheme and a colon.
+func isAbsoluteIRI(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ':':
+			return i > 0
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
+		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // parseRepresentations reads the representations an item describes: its

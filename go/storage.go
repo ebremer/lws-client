@@ -293,6 +293,83 @@ func (sd *StorageDescription) MoveCapability() (MoveCapability, bool) {
 	return m, true
 }
 
+// ExposedMetadataCapability is a storage's ExposedMetadata capability
+// (lws10-core "Storage Capabilities"): its container listings carry, for each
+// member, the values of these properties in the member's description resource
+// (see [ContainedResource.Properties]).
+type ExposedMetadataCapability struct {
+	// Properties lists the exposed properties' IRIs, as received: a single
+	// string counts as a list of one, a node object as its string "@id" (or
+	// "id"), and any other entry is skipped. It is empty when the capability
+	// lists none.
+	Properties []string
+	Raw        map[string]json.RawMessage
+}
+
+// Exposes reports whether listings may carry the property iri (compared
+// exactly).
+func (x ExposedMetadataCapability) Exposes(iri string) bool {
+	for _, p := range x.Properties {
+		if p == iri {
+			return true
+		}
+	}
+	return false
+}
+
+// ExposedMetadataCapability returns the storage's ExposedMetadata capability.
+// Without one, its container listings carry no properties from description
+// resources.
+func (sd *StorageDescription) ExposedMetadataCapability() (ExposedMetadataCapability, bool) {
+	c, ok := sd.Capability(CapabilityExposedMetadata)
+	if !ok {
+		return ExposedMetadataCapability{}, false
+	}
+	x := ExposedMetadataCapability{Properties: []string{}, Raw: c.Raw}
+	raw := bytes.TrimSpace(c.Raw["properties"])
+	var entries []json.RawMessage
+	switch {
+	case len(raw) == 0 || bytes.Equal(raw, []byte("null")):
+	case raw[0] == '[':
+		_ = json.Unmarshal(raw, &entries)
+	default:
+		entries = []json.RawMessage{raw}
+	}
+	for _, e := range entries {
+		if iri, ok := iriOf(e); ok {
+			x.Properties = append(x.Properties, iri)
+		}
+	}
+	return x, true
+}
+
+// iriOf reads an IRI of an ExposedMetadata capability's "properties": a
+// string, or a node object's string "@id" (else "id").
+func iriOf(raw json.RawMessage) (string, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return "", false
+	}
+	var s string
+	switch raw[0] {
+	case '"':
+		if json.Unmarshal(raw, &s) == nil {
+			return s, true
+		}
+	case '{':
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(raw, &obj) != nil {
+			return "", false
+		}
+		for _, key := range []string{"@id", "id"} {
+			if v := bytes.TrimSpace(obj[key]); len(v) > 0 && v[0] == '"' && json.Unmarshal(v, &s) == nil {
+				return s, true
+			}
+		}
+	}
+	return "", false
+}
+
 // NotificationService returns the NotificationService, if advertised.
 func (sd *StorageDescription) NotificationService() (Service, bool) {
 	return sd.Service(ServiceNotification)
@@ -402,7 +479,7 @@ func (c *Client) storageLink(ctx context.Context, resourceURL string, opts []Cal
 		}
 		// A 401 may still advertise the storage; a 405/501 means HEAD is not
 		// supported, so fall back to GET.
-		if l, ok := findLink(ParseLinkHeader(he.URL, he.Header.Values("Link")...), RelStorage); ok {
+		if l, ok := findOwnLink(ParseLinkHeader(he.URL, he.Header.Values("Link")...), RelStorage, he.URL); ok {
 			return l.Href, nil
 		}
 		if he.StatusCode != http.StatusMethodNotAllowed && he.StatusCode != http.StatusNotImplemented {

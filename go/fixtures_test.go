@@ -642,6 +642,11 @@ func TestFixtureStorageDescription(t *testing.T) {
 			Capability json.RawMessage
 			Expected   json.RawMessage
 		}
+		ExposedMetadataCapabilities []struct {
+			Name       string
+			Capability json.RawMessage
+			Expected   json.RawMessage
+		}
 		Invalid struct {
 			NotStorage json.RawMessage
 			NoRoot     json.RawMessage
@@ -661,6 +666,7 @@ func TestFixtureStorageDescription(t *testing.T) {
 		ServiceCount                  int
 		CapabilityTypes               []string
 		MoveCapability                json.RawMessage
+		ExposedMetadataCapability     json.RawMessage
 		CustomService                 struct{ Type, ID, ServiceEndpoint string }
 	}
 	_ = json.Unmarshal(f.Expected, &want)
@@ -719,6 +725,22 @@ func TestFixtureStorageDescription(t *testing.T) {
 		}
 		checkMoveCapability(t, mc.Name, sd, mc.Expected)
 	}
+	checkExposedMetadata(t, "storage description", sd, want.ExposedMetadataCapability)
+	if c, ok := sd.Capability(CapabilityExposedMetadata); !ok || !reflect.DeepEqual(c.Types, TypeList{"ExposedMetadata"}) {
+		t.Errorf("Capability(ExposedMetadata) = %+v, %v", c, ok)
+	}
+	for _, xc := range f.ExposedMetadataCapabilities {
+		doc := map[string]any{"id": "https://storage.example/", "type": "Storage"}
+		if string(xc.Capability) != "null" {
+			doc["capability"] = xc.Capability
+		}
+		data, _ := json.Marshal(doc)
+		sd, err := ParseStorageDescription(data, "")
+		if err != nil {
+			t.Fatalf("%s: %v", xc.Name, err)
+		}
+		checkExposedMetadata(t, xc.Name, sd, xc.Expected)
+	}
 	if _, err := ParseStorageDescription(f.Invalid.NotStorage, ""); err == nil {
 		t.Error("non-Storage document accepted")
 	} else {
@@ -762,6 +784,36 @@ func checkMoveCapability(t *testing.T, name string, sd *StorageDescription, expe
 	}
 }
 
+// checkExposedMetadata compares sd.ExposedMetadataCapability() with a
+// fixture's expectation (null: none).
+func checkExposedMetadata(t *testing.T, name string, sd *StorageDescription, expected json.RawMessage) {
+	t.Helper()
+	x, ok := sd.ExposedMetadataCapability()
+	if string(expected) == "null" {
+		if ok {
+			t.Errorf("%s: exposed metadata capability %+v, want none", name, x)
+		}
+		return
+	}
+	var want struct {
+		Properties []string
+		Exposes    *string
+		NotExposed string
+	}
+	if err := json.Unmarshal(expected, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !ok || x.Properties == nil || !reflect.DeepEqual(x.Properties, want.Properties) {
+		t.Errorf("%s: exposed metadata capability %+v (found %v), want %s", name, x, ok, expected)
+	}
+	if want.Exposes != nil && !x.Exposes(*want.Exposes) {
+		t.Errorf("%s: Exposes(%s) = false", name, *want.Exposes)
+	}
+	if x.Exposes(want.NotExposed) {
+		t.Errorf("%s: Exposes(%s) = true", name, want.NotExposed)
+	}
+}
+
 func TestFixtureContainerPage(t *testing.T) {
 	var f responseFixture
 	fixture(t, "responses/container-page.json", &f)
@@ -783,6 +835,7 @@ func TestFixtureContainerPage(t *testing.T) {
 			ModifiedRaw string
 			Types       []string
 			HasType     string
+			Properties  map[string]json.RawMessage
 		}
 	}
 	_ = json.Unmarshal(f.Expected, &want)
@@ -838,6 +891,25 @@ func TestFixtureContainerPage(t *testing.T) {
 		if w.HasType != "" && !g.HasType(w.HasType) {
 			t.Errorf("item %d lacks type %s", i, w.HasType)
 		}
+		if len(g.Properties) != len(w.Properties) {
+			t.Errorf("item %d properties %+v, want %v", i, g.Properties, w.Properties)
+		}
+		for _, gp := range g.Properties {
+			wv, ok := w.Properties[gp.IRI]
+			if !ok || !jsonEqual(t, gp.Value, wv) {
+				t.Errorf("item %d property %s = %s, want %s", i, gp.IRI, gp.Value, wv)
+			}
+			if v, ok := g.Property(gp.IRI); !ok || !jsonEqual(t, v, wv) {
+				t.Errorf("item %d Property(%s) = %s, %v", i, gp.IRI, v, ok)
+			}
+		}
+		if _, ok := g.Property("http://purl.org/dc/terms/description"); ok {
+			t.Errorf("item %d has a property it was not given", i)
+		}
+	}
+	// The properties keep the document's order.
+	if ps := page.Items[0].Properties; len(ps) != 2 || ps[0].IRI != "http://purl.org/dc/terms/title" || ps[1].IRI != "http://www.w3.org/ns/dcat#keyword" {
+		t.Errorf("properties order %+v", ps)
 	}
 }
 
@@ -881,7 +953,7 @@ func TestFixtureLinkset(t *testing.T) {
 		out, _ := json.Marshal(ls)
 		t.Errorf("round trip = %s", out)
 	}
-	if ls.Targets("describedby")[0].Attr("type") != "application/schema+json" {
+	if ls.Targets(RelDescribedBy)[0].Attr("type") != MediaTurtle {
 		t.Error("target attribute lost")
 	}
 	op := want.AfterAdd.Operation
@@ -895,6 +967,66 @@ func TestFixtureLinkset(t *testing.T) {
 	}
 	if !ls.Remove(op.Anchor, op.Rel, "") || len(ls.Targets(op.Rel)) != 0 {
 		t.Error("remove failed")
+	}
+}
+
+func TestFixtureResourceMetadata(t *testing.T) {
+	var f struct {
+		Cases []struct {
+			Name     string
+			URL      string
+			Status   int
+			Headers  map[string]json.RawMessage
+			Expected struct {
+				Linkset, Parent, Storage    string
+				DescribedBy                 *string
+				Types                       []string
+				IsContainer, IsDataResource bool
+				LinkCount                   int
+				Link                        map[string]*string
+				Links                       map[string][]string
+			}
+		}
+	}
+	fixture(t, "responses/resource-metadata.json", &f)
+	for _, c := range f.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			cr := canned(t, c.Status, c.Headers, nil)
+			req, err := http.NewRequest(http.MethodHead, c.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := newMetadata(&http.Response{StatusCode: cr.status, Header: cr.header, Request: req})
+			w := c.Expected
+			describedBy := ""
+			if w.DescribedBy != nil {
+				describedBy = *w.DescribedBy
+			}
+			if m.Linkset != w.Linkset || m.DescribedBy != describedBy || m.Parent != w.Parent || m.Storage != w.Storage ||
+				!reflect.DeepEqual([]string(m.Types), w.Types) || m.IsContainer() != w.IsContainer ||
+				m.IsDataResource() != w.IsDataResource || len(m.Links) != w.LinkCount {
+				t.Errorf("metadata = %+v", m)
+			}
+			for rel, href := range w.Link {
+				l, ok := m.Link(rel)
+				if href == nil {
+					if ok {
+						t.Errorf("Link(%s) = %+v, want none", rel, l)
+					}
+				} else if !ok || l.Href != *href {
+					t.Errorf("Link(%s) = %+v, %v, want %s", rel, l, ok, *href)
+				}
+			}
+			for rel, hrefs := range w.Links {
+				got := []string{}
+				for _, l := range m.LinksWithRel(rel) {
+					got = append(got, l.Href)
+				}
+				if !reflect.DeepEqual(got, hrefs) {
+					t.Errorf("LinksWithRel(%s) = %v, want %v", rel, got, hrefs)
+				}
+			}
+		})
 	}
 }
 

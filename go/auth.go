@@ -513,7 +513,7 @@ func (a *TokenExchangeAuthenticator) discover(ctx context.Context, requested *ur
 	if !SameOrigin(mdURL, target) {
 		return nil, authErr("protected resource metadata %s is not on the origin of %s", mdURL, target)
 	}
-	link, ok := findLink(ParseLinkHeader(target, header.Values("Link")...), RelStorage)
+	link, ok := findOwnLink(ParseLinkHeader(target, header.Values("Link")...), RelStorage, target)
 	if !ok {
 		return nil, authErr("the 401 of %s has no %s link", target, RelStorage)
 	}

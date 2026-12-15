@@ -265,10 +265,13 @@ func TestPagination(t *testing.T) {
 }
 
 func TestLinksetOperations(t *testing.T) {
+	// A user-defined relation: lws10-core makes describedby a read-only link to
+	// the description resource.
+	const shapeRel = "http://www.w3.org/ns/ldp#constrainedBy"
 	s := newMemServer(t)
 	c := NewClient()
 	cr, err := c.CreateJSON(ctx, s.URL("/root/"), map[string]int{"a": 1}, Slug("p.json"),
-		Links(NewLink("https://example.org/schema", "describedby")))
+		Links(NewLink("https://example.org/schema", shapeRel)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +283,7 @@ func TestLinksetOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.URL != lsURL || doc.ETag == "" || len(doc.Linkset.Targets("describedby")) != 1 || !contains(doc.Allow, "PATCH") {
+	if doc.URL != lsURL || doc.ETag == "" || len(doc.Linkset.Targets(shapeRel)) != 1 || !contains(doc.Allow, "PATCH") {
 		t.Fatalf("linkset doc = %+v", doc)
 	}
 	patch := JSONPatch{}.Add(JSONPointer("linkset", "0", "https://example.org/rel/reviewer"), []map[string]string{{"href": "https://id.example/bob"}})
@@ -295,27 +298,79 @@ func TestLinksetOperations(t *testing.T) {
 		t.Fatalf("patched linkset = %+v", doc2.Linkset)
 	}
 	ls := doc2.Linkset
-	ls.Remove(ls.Contexts[0].Anchor, "describedby", "")
+	ls.Remove(ls.Contexts[0].Anchor, shapeRel, "")
 	ls.Add(ls.Contexts[0].Anchor, "license", "https://creativecommons.org/licenses/by/4.0/", map[string]any{"title": "CC BY"})
 	if _, err := c.UpdateLinkset(ctx, doc2.URL, ls, IfMatch(doc2.ETag)); err != nil {
 		t.Fatal(err)
 	}
 	doc3, _ := c.ReadLinkset(ctx, cr.Location)
-	if len(doc3.Linkset.Targets("describedby")) != 0 || doc3.Linkset.Targets("license")[0].Attr("title") != "CC BY" {
+	if len(doc3.Linkset.Targets(shapeRel)) != 0 || doc3.Linkset.Targets("license")[0].Attr("title") != "CC BY" {
 		t.Errorf("replaced linkset = %+v", doc3.Linkset)
 	}
 	// Content + links in one update with Prefer: set-linkset.
 	if _, err := c.Update(ctx, cr.Location, strings.NewReader(`{"a":2}`), MediaJSON, SetLinkset(),
-		Links(NewLink("https://example.org/other", "describedby"))); err != nil {
+		Links(NewLink("https://example.org/other", shapeRel))); err != nil {
 		t.Fatal(err)
 	}
 	hdr := s.headers[len(s.headers)-1]
-	if hdr.Get("Prefer") != PreferSetLinkset || !strings.Contains(hdr.Get("Link"), "describedby") {
+	if hdr.Get("Prefer") != PreferSetLinkset || !strings.Contains(hdr.Get("Link"), shapeRel) {
 		t.Errorf("update headers = %v", hdr)
 	}
 	doc4, _ := c.ReadLinkset(ctx, cr.Location)
-	if tg := doc4.Linkset.Targets("describedby"); len(tg) != 1 || tg[0].Href != "https://example.org/other" {
+	if tg := doc4.Linkset.Targets(shapeRel); len(tg) != 1 || tg[0].Href != "https://example.org/other" {
 		t.Errorf("set-linkset result = %+v", doc4.Linkset)
+	}
+}
+
+func TestDescriptionOperations(t *testing.T) {
+	const resource = "https://storage.example/alice/notes.txt"
+	const turtle = `<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> "Notes" .` + "\n"
+	var requests []*http.Request
+	hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req)
+		switch u := req.URL.String(); {
+		case req.Method == http.MethodHead && u == resource:
+			// A describedby link anchored at another resource comes first.
+			return respond(req, 200, http.Header{"Link": {
+				`</bob/x.desc>; rel="describedby"; anchor="/bob/x"`,
+				`</alice/notes.txt.desc>; rel="describedby"; type="text/turtle"`,
+			}}, nil), nil
+		case req.Method == http.MethodHead && u == "https://storage.example/alice/bare.txt":
+			return respond(req, 200, http.Header{"Link": {`</alice/bare.txt.meta>; rel="linkset"`}}, nil), nil
+		case req.Method == http.MethodGet && u == resource+".desc":
+			accept := req.Header.Get("Accept")
+			body := turtle
+			if accept == MediaLDJSON {
+				body = "{}"
+			}
+			return respond(req, 200, http.Header{"Content-Type": {accept}, "Etag": {`"d-1"`}}, []byte(body)), nil
+		}
+		return respond(req, 404, http.Header{}, nil), nil
+	})}
+	c := NewClient(WithHTTPClient(hc))
+	got, err := c.DescriptionURL(ctx, resource)
+	if err != nil || got != resource+".desc" {
+		t.Fatalf("DescriptionURL = %q, %v", got, err)
+	}
+	var pe *ProtocolError
+	if _, err := c.DescriptionURL(ctx, "https://storage.example/alice/bare.txt"); !errors.As(err, &pe) {
+		t.Errorf("without describedby: err = %v, want a ProtocolError", err)
+	}
+	d, err := c.ReadDescription(ctx, resource, Header("X-Test", "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := requests[len(requests)-1]
+	if d.URL != resource+".desc" || d.ETag != `"d-1"` || d.Text() != turtle ||
+		get.Header.Get("Accept") != MediaTurtle || get.Header.Get("X-Test") != "1" {
+		t.Errorf("ReadDescription = %+v (Accept %q)", d, get.Header.Get("Accept"))
+	}
+	if head := requests[len(requests)-2]; head.Method != http.MethodHead || head.Header.Get("X-Test") != "1" {
+		t.Errorf("discovery request %s %v", head.Method, head.Header)
+	}
+	ld, err := c.ReadDescription(ctx, resource, Accept(MediaLDJSON))
+	if err != nil || ld.Text() != "{}" || requests[len(requests)-1].Header.Get("Accept") != MediaLDJSON {
+		t.Errorf("ReadDescription with Accept = %+v, %v", ld, err)
 	}
 }
 
