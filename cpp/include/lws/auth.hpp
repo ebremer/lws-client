@@ -140,7 +140,8 @@ struct TokenExchangeOptions {
     /// Allow plain-http authorization servers on non-loopback hosts (testing only).
     bool allow_insecure_http = false;
     /// Optional policy deciding whether credentials may be sent to an authorization server, for a
-    /// token for `storage`. Of the servers the protected resource metadata names, the first that
+    /// token whose audience is `storage`: the realm URI of the challenge, or the storage of the drafts
+    /// before 15 December 2026. Of the servers the protected resource metadata names, the first that
     /// passes is used.
     std::function<bool(std::string_view issuer, std::string_view storage)> authorization_server_filter;
     /// Lifetime assumed when neither expires_in nor a JWT exp is available.
@@ -157,20 +158,24 @@ struct AccessToken {
     std::string token_type{};
     std::chrono::system_clock::time_point expires_at{};
     std::string issuer{};
-    std::string storage{};  ///< the storage it is for (the token request's resource)
-    /// URLs, each treated as a directory, the token is sent to without waiting for a 401: the storage
-    /// and its storage root (the realm, for the challenge of the drafts before 19 October 2026). Only
-    /// the retry of a request whose 401 passed the discovery checks carries it outside them.
+    std::string storage{};  ///< its audience: the realm URI, or the storage of the earlier drafts
+    /// URLs, each treated as a directory, the token is sent to without waiting for a 401: the realm
+    /// (the storage and its storage root, for a challenge without a realm of the drafts from 19 October
+    /// to 14 December 2026). Only the retry of a request whose 401 passed the discovery checks carries
+    /// it outside them.
     std::vector<std::string> scopes{};
 };
 
-/// The LWS authorization flow (design/client-api.md §6.2): on a 401 Bearer challenge with
-/// resource_metadata it reads the protected resource metadata (RFC 9728) and the description of the
-/// storage the 401 links to, makes the three discovery checks, discovers the authorization server
-/// metadata, exchanges a subject token from the CredentialProvider for an access token (RFC 8693)
-/// and retries. The as_uri/realm challenge of the drafts before 19 October 2026 is still followed.
-/// Tokens are cached per (issuer, storage) and sent proactively to URLs inside the storage and its
-/// storage root; the retry of the request that drew the 401 carries the token wherever it is.
+/// The LWS authorization flow (design/client-api.md §6.2): on a 401 Bearer challenge with a realm and
+/// resource_metadata it reads the protected resource metadata (RFC 9728) and checks it, discovers the
+/// authorization server metadata, exchanges a subject token from the CredentialProvider for an access
+/// token for the URL requested (RFC 8693, RFC 8707), checks that the token's aud includes the realm,
+/// and retries (the LWS OAuth Profile since 15 December 2026). A challenge with resource_metadata and
+/// no realm is followed as the drafts from 19 October to 14 December 2026 had it (the storage the 401
+/// links to, its root on the requested origin, a token for the storage), and the as_uri/realm challenge
+/// of the drafts before 19 October 2026 as those had it. Tokens are cached per (issuer, realm or
+/// storage) and sent proactively to URLs inside the realm (or the storage and its root); the retry of
+/// the request that drew the 401 carries the token wherever it is.
 class TokenExchangeAuthenticator final : public Authenticator {
 public:
     explicit TokenExchangeAuthenticator(std::shared_ptr<CredentialProvider> credentials,
@@ -191,11 +196,14 @@ public:
     AuthorizationServerMetadata metadata(std::string_view issuer, HttpTransport& transport);
 
 private:
-    /// Where a 401 leads: the authorization server, the storage the token is for and the token's scopes.
+    /// Where a 401 leads: the authorization server, the token's audience (realm or storage), its scopes,
+    /// the token request's resource, and the realm whose presence in the token's aud is checked.
     struct Discovery {
         std::string issuer;
         std::string storage;
         std::vector<std::string> scopes;
+        std::string resource;
+        std::optional<std::string> realm{};
     };
 
     std::chrono::system_clock::time_point now() const;
@@ -203,7 +211,10 @@ private:
     bool acceptable_issuer(std::string_view issuer, std::string_view storage) const;
     Discovery discover(const HttpRequest& request, const HttpResponse& response, const AuthChallenge& challenge,
                        HttpTransport& transport);
+    Discovery discover_realm(const HttpRequest& request, const AuthChallenge& challenge, HttpTransport& transport);
     Discovery discover_legacy(const HttpRequest& request, const AuthChallenge& challenge) const;
+    ProtectedResourceMetadata checked_metadata(const HttpRequest& request, const AuthChallenge& challenge,
+                                               HttpTransport& transport);
     StorageDescription storage_description(const std::string& storage_url, HttpTransport& transport);
 
     std::shared_ptr<CredentialProvider> credentials_;

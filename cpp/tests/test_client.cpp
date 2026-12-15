@@ -434,7 +434,10 @@ TEST(ClientAccess, RequestsAndGrants) {
 
     const auto grant_url = client.grant_access("https://access.example/grant/", AccessGrant::from_json(f["grant"]));
     EXPECT_EQ(grant_url, "https://access.example/grant/g1");
-    EXPECT_EQ(client.get_access_grant(grant_url).access.at(0).actions, std::vector<std::string>{"read"});
+    const auto grant = client.get_access_grant(grant_url);
+    EXPECT_EQ(grant.id, "https://access.example/grant/1");
+    EXPECT_EQ(grant.access.at(0).permissions.at(0).actions, std::vector<std::string>{"read"});
+    EXPECT_EQ(nlohmann::json::parse(transport->requests().at(transport->requests().size() - 2).body), f["grant"]);
     EXPECT_EQ(client.list_access_grants("https://access.example/grant/").to_vector().size(), 1u);
     client.revoke_access_grant(grant_url);
     EXPECT_EQ(transport->requests().back().method, "DELETE");

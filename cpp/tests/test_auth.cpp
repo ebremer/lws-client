@@ -542,6 +542,18 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
     SCOPED_TRACE(c["name"].get<std::string>() + " with {A} = " + a);
     const std::string request = c["request"];
     const std::string token_endpoint = a + "/as/token";
+    // The case's access token: its own, a JWT of its claims (signature "c2ln", which clients do not check), or
+    // the shared token-1.
+    std::string access_token = token_response["access_token"].get<std::string>();
+    if (c.contains("accessToken")) {
+        access_token = c["accessToken"].get<std::string>();
+    } else if (c.contains("accessTokenClaims")) {
+        const nlohmann::json header = {{"alg", "ES256"}, {"typ", "at+jwt"}};
+        access_token = base64url_encode(header.dump()) + "." + base64url_encode(c["accessTokenClaims"].dump()) + ".c2ln";
+    }
+    auto token_body = token_response;
+    token_body["access_token"] = access_token;
+    const std::string bearer = "Bearer " + access_token;
     const auto ok = [] { return make_response(200, {{"Content-Type", "text/plain"}}, "ok"); };
     std::atomic<bool> later{false};  // the expected.then requests, answered 200 with or without a token
     auto auth = std::make_shared<TokenExchangeAuthenticator>(std::make_shared<OpenIdCredentials>("id-token"));
@@ -549,7 +561,7 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
         [&](const HttpRequest& r) {
             if (later) return ok();
             if (r.method == "GET" && r.url == request) {
-                if (r.headers.get("authorization") == "Bearer token-1") return ok();
+                if (r.headers.get("authorization") == bearer) return ok();
                 HttpHeaders challenge;
                 for (auto it = c["challenge"].begin(); it != c["challenge"].end(); ++it)
                     challenge.add(it.key(), it.value().get<std::string>());
@@ -562,7 +574,7 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
                     headers.add(it.key(), it.value().get<std::string>());
                 return make_response(d["status"].get<int>(), headers, d["body"].is_null() ? std::string() : d["body"].dump());
             }
-            if (r.method == "POST" && r.url == token_endpoint) return json_response(200, token_response, "application/json");
+            if (r.method == "POST" && r.url == token_endpoint) return json_response(200, token_body, "application/json");
             return make_response(404);
         },
         auth);
@@ -603,7 +615,7 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
         client.read(t["request"].get<std::string>());
         const auto sent = transport->requests();
         ASSERT_EQ(sent.size(), 1u);
-        EXPECT_EQ(sent[0].headers.get("authorization") == std::optional<std::string>("Bearer token-1"),
+        EXPECT_EQ(sent[0].headers.get("authorization") == std::optional<std::string>(bearer),
                   t["sendsToken"].get<bool>())
             << t["request"];
     }
@@ -613,7 +625,7 @@ void run_discovery_case(const nlohmann::json& tmpl, const nlohmann::json& token_
 
 TEST(TokenExchange, DiscoveryFixtures) {
     const auto f = fixture("discovery.json");
-    ASSERT_EQ(f["cases"].size(), 18u);
+    ASSERT_EQ(f["cases"].size(), 27u);
     // Two https origins, and two loopback origins served by one listener (plain http allowed on loopback).
     for (const auto& [a, b] : {std::pair{std::string("https://storage-a.example"), std::string("https://storage-b.example")},
                                std::pair{std::string("http://127.0.0.1:8787"), std::string("http://localhost:8787")}})

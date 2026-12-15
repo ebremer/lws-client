@@ -1,10 +1,11 @@
 # lws-client for C++
 
 A C++20 client for the [W3C Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol,
-tracking the LWS Working Group specifications as of **2026-12-14** (`w3c/lws-protocol` dee55cc: the core
-protocol's editor's draft of 14 December 2026, which gives metadata a section of its own with linkset and
-description resources and exposed metadata, the LWS OAuth Profile, the LWS Access Requests and Grants and the
-LWS ODRL Access Profile;
+tracking the LWS Working Group specifications as of **2026-12-15** (`w3c/lws-protocol` c7e94f0: the core
+protocol's editor's draft of 15 December 2026, which gives metadata a section of its own with linkset and
+description resources and exposed metadata; the LWS OAuth Profile, whose `401` names a realm, the token's
+audience; the LWS Access Requests and Grants and the LWS ODRL Access Profile, an ODRL profile of `Request` and
+`Agreement` policies;
 OpenID Connect / SAML 2.0 / self-signed CID authentication suites, webhook notifications, type index and
 type search). It is one of six sibling clients in
 [ebremer/lws-client](https://github.com/ebremer/lws-client) that share one API contract
@@ -119,22 +120,26 @@ client.remove(folder.location, {.recursive = true});     // Depth: infinity
 
 ### Authentication
 
-On the first `401`, `TokenExchangeAuthenticator` reads the protected resource metadata (RFC 9728)
-that the challenge's `resource_metadata` names, and the description of the storage the `401` links
-to. Before it asks for a token it makes the three checks of the LWS OAuth Profile's "Discovery
-Validation by a Client": the metadata is on the requested origin, it describes the very URL requested, and the
-storage's root is on the requested origin too. A challenge that fails one is not acted on (an
-`AuthenticationError`), and a token the client already holds is kept. The authenticator then takes
-the first authorization server the metadata names that uses https (loopback hosts excepted) and
-passes the optional filter, discovers its metadata (`/.well-known/lws-configuration`), exchanges a
-credential for an access token for the storage (RFC 8693, `resource` = the storage) and retries.
-None of these discovery requests carries credentials or follows a redirect. Tokens are cached per
-(issuer, storage) and sent proactively to URLs inside the storage and its storage root (the longest
-match wins). The retry of the request that drew the `401` carries the token even outside them, as
-that URL has just passed the checks; later requests there get no token up front, and their `401`
-reuses the cached token without a new exchange. Storage descriptions are cached until `clear()`. The `as_uri`/`realm` challenge of the
-drafts before 19 October 2026 is still followed: the realm must contain the URL, and is the token's
-resource and scope.
+On the first `401` with `Bearer realm="…", resource_metadata="…"` (the LWS OAuth Profile since 15 December
+2026), `TokenExchangeAuthenticator` reads the protected resource metadata (RFC 9728) and checks, as the
+profile's "Discovery Validation by a Client" asks, that it is on the requested origin and describes the very
+URL requested. A challenge that fails a check is not acted on (an `AuthenticationError`), and a token the
+client already holds is kept. The authenticator then takes the first authorization server the metadata names
+that uses https (loopback hosts excepted) and passes the optional filter, discovers its metadata
+(`/.well-known/lws-configuration`), exchanges a credential for an access token for the URL requested
+(RFC 8693, `resource` per RFC 8707), and checks that the token's `aud` includes the realm: a token that is
+not for the realm is never presented. None of these discovery requests carries credentials or follows a
+redirect. Tokens are cached per (issuer, realm) and sent proactively to URLs inside the realm (the longest
+match wins). The retry of the request that drew the `401` carries the token even outside the realm, as that
+URL has just passed the checks; a later `401` outside it asks for a token of its own, since the
+authorization server's mapping of that URL to the realm is half of the realm binding.
+
+The challenges of earlier drafts are still followed. One with `resource_metadata` and no realm (19 October
+to 14 December 2026) also has the client read the description of the storage the `401` links to, check that
+its root is on the requested origin, and ask for a token for the storage, which it sends ahead inside the
+storage and its root, and reuses for a later `401` elsewhere without a new exchange (storage descriptions are
+cached until `clear()`). The `as_uri`/`realm` challenge of the drafts before 19 October 2026: the realm must
+contain the URL, and is the token's resource and scope.
 
 ```cpp
 // Self-signed identity (lws10-authn-ssi-cid) with a did:key agent:
@@ -214,11 +219,15 @@ for (const lws::Activity& a : n.notification.activities) { /* a.is_update(), a.i
 ### Access requests, type index and search
 
 ```cpp
+// An ODRL Request policy of the LWS ODRL Access Profile: permissions with targets (a resource, or a
+// container with everything in it, narrowed by refinements) and constraints. A grant's policies are
+// Agreements, whose permissions also name their assigner.
 std::string request_url = client.request_access(storage.access_request_service()->service_endpoint,
     {.storage = storage.id,
-     .access = {{.actions = {"read"}, .assignee = creds->agent_id(),
-                 .target = lws::AccessTarget{.values = {folder.location}},
-                 .constraints = {lws::Constraint::purpose("https://purpose.example/research")}}}});
+     .access = {{.permissions = {{
+         .actions = {"read"}, .assignee = creds->agent_id(),
+         .targets = {lws::AccessTarget::collection(folder.location, {lws::Constraint::format("text/plain")})},
+         .constraints = {lws::Constraint::purpose("https://purpose.example/research")}}}}}});
 
 for (const std::string& type : client.list_types(storage.type_index_service()->service_endpoint)) { … }
 
@@ -240,7 +249,7 @@ for (const auto& hit : client.search_all(storage.type_search_service()->service_
 | Auth | `Authenticator` (`authorize`, `handle_challenge`, `authorize_retry`), `BearerTokenAuthenticator`, `TokenExchangeAuthenticator(TokenExchangeOptions{allow_insecure_http, authorization_server_filter, …})` with `cached_tokens()` → `AccessToken{issuer, storage, scopes, …}` and `clear()`, `ProtectedResourceMetadata`, `CredentialProvider` (`CredentialContext{issuer, storage, metadata}`), `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials::{did_key, for_agent}` |
 | Keys | `PrivateKey::{generate, from_jwk, from_pem}`, `public_jwk()`, `private_jwk()`, `to_pem()`, `sign()`, `did_key()`; `PublicKey::{from_jwk, verify}`; `did_key_from_public_jwk()`, `controlled_identifier_document()`; `sign_jwt`, `verify_jwt`, `decode_jwt_payload` |
 | Notifications | `subscribe(service_url or StorageDescription, WebhookSubscriptionRequest{topics, inbox, expires})` → `Subscription`; `list_subscriptions`, `get_subscription`, `unsubscribe`; `parse_notification()` → `Notification{storage, activities}` (`is_create()`, `is_update()`, `is_delete()`, `is_move()`); `WebhookVerifier(Client or fetcher, WebhookVerifierOptions)` `.verify(...)` → `VerifiedNotification` |
-| Access | `request_access`, `list_access_requests`, `get_access_request`, `cancel_access_request`, `grant_access`, `list_access_grants`, `get_access_grant`, `revoke_access_grant`; `AccessRequest`, `AccessGrant`, `AccessPolicy`, `AccessTarget`, `Constraint::{purpose, client, format, type, not_before, not_after, …}` |
+| Access | `request_access`, `list_access_requests`, `get_access_request`, `cancel_access_request`, `grant_access`, `list_access_grants`, `get_access_grant`, `revoke_access_grant`; `AccessRequest`, `AccessGrant` (with `id`), `AccessPolicy` (`types`, `uid`, `profile`, `permissions`), `Permission` (`actions`, `assignee`, `assigner`, `targets`, `constraints`), `AccessTarget::{for_resource, collection}`, `Constraint::{purpose, client, not_before, not_after}` and refinements `Constraint::{format, type, …}`; policies of the drafts before 15 December 2026 still parse |
 | Types | `read_type_index`, `list_types` → `TypeRange`; `search_types(url, TypeQuery)` (HTTP `QUERY`) → `SearchPage`; `search_all`; `accepted_query_formats` |
 | Low level | `execute(HttpRequest)`, `execute_checked(HttpRequest)`, `parse_link_header(s)`, `parse_www_authenticate`, `sf::parse_dictionary`, `JsonPointer`, `resolve_url`, `url_within_realm`, `same_origin`, `same_resource`, `is_own_link` |
 | Errors | `Error` ← `HttpError` (← `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `MethodNotAllowedError`, `NotAcceptableError`, `ConflictError`, `GoneError`, `PreconditionFailedError`, `UnsupportedMediaTypeError`, `UnprocessableContentError`, `NotImplementedError`, `InsufficientStorageError`), `AuthenticationError`, `ProtocolError` (← `ParseError`), `SignatureVerificationError`, `TransportError` |
@@ -250,14 +259,14 @@ Naming follows C++ conventions (`snake_case`); `delete` is a keyword, so the del
 
 ## Tests and interop
 
-`ctest` runs 90 tests: every parser and model against the shared fixtures in
+`ctest` runs 96 tests: every parser and model against the shared fixtures in
 [`../conformance/fixtures`](../conformance) (including all 13 RFC 9421 webhook vectors, the
 did:key/JWT vectors and the moves of `move.json`), every client operation against an in-process mock
-transport, the full 401 → protected resource metadata → storage description → authorization server
-metadata → token exchange → retry flow with all 18 cases of `discovery.json` (for two https origins
-and for two loopback origins), and the end-to-end interop scenario, which runs when
-`LWS_TEST_SERVER` points at the [mock server](../testing/mock-server) (start it with
-`--legacy-challenge` to run it through the `as_uri`/`realm` challenge of the earlier drafts):
+transport, the full 401 → protected resource metadata (→ storage description, in the earlier drafts' flow) → authorization server
+metadata → token exchange → audience check → retry flow with all 27 cases of `discovery.json` (for two https
+origins and for two loopback origins), and the end-to-end interop scenario, which runs when
+`LWS_TEST_SERVER` points at the [mock server](../testing/mock-server) (start it with `--storage-challenge` or
+`--legacy-challenge` to run it through the challenges of the earlier drafts):
 
 ```sh
 node testing/mock-server/server.mjs --port 8787 &

@@ -278,11 +278,52 @@ bool TokenExchangeAuthenticator::acceptable_issuer(std::string_view issuer, std:
     return !options_.authorization_server_filter || options_.authorization_server_filter(issuer, storage);
 }
 
+ProtectedResourceMetadata TokenExchangeAuthenticator::checked_metadata(const HttpRequest& request,
+                                                                       const AuthChallenge& challenge,
+                                                                       HttpTransport& transport) {
+    // 2. The metadata is on the requested origin.
+    const std::string metadata_url = resolve_url(request.url, *challenge.resource_metadata());
+    if (!same_origin(metadata_url, request.url))
+        throw AuthenticationError("protected resource metadata " + metadata_url + " is not on the origin of " +
+                                  request.url);
+    // 4. The protected resource metadata names the authorization servers.
+    const HttpResponse resp = discovery_get(transport, metadata_url, "application/json", "protected resource metadata");
+    if (resp.status != 200)
+        throw AuthenticationError("protected resource metadata request failed with HTTP " + std::to_string(resp.status) +
+                                  ": " + metadata_url);
+    const auto json = nlohmann::json::parse(resp.body, nullptr, false);
+    if (json.is_discarded()) throw AuthenticationError("protected resource metadata is not valid JSON: " + metadata_url);
+    auto prm = ProtectedResourceMetadata::from_json(json);
+    // 5. It describes the resource requested, and no other.
+    if (!same_resource(request.url, prm.resource))
+        throw AuthenticationError("protected resource metadata " + metadata_url + " describes " + prm.resource +
+                                  ", not " + request.url);
+    return prm;
+}
+
+TokenExchangeAuthenticator::Discovery TokenExchangeAuthenticator::discover_realm(const HttpRequest& request,
+                                                                               const AuthChallenge& challenge,
+                                                                               HttpTransport& transport) {
+    // R1. The realm is an absolute URI, taken as written.
+    const std::string realm = *challenge.realm();
+    const auto parsed = Url::parse(realm);
+    if (!parsed || !parsed->is_absolute())
+        throw AuthenticationError("the realm " + realm + " of the 401 for " + request.url + " is not an absolute URI");
+    // R2. The metadata's origin and the resource it describes; no storage description is read.
+    const auto prm = checked_metadata(request, challenge, transport);
+    // R3. The first authorization server that is secure and that the policy accepts, for the realm.
+    for (const auto& issuer : prm.authorization_servers)
+        if (acceptable_issuer(issuer, realm)) return Discovery{issuer, realm, {realm}, request.url, realm};
+    throw AuthenticationError("none of the authorization servers named for " + request.url +
+                              " uses https and passes the authorization server filter");
+}
+
 TokenExchangeAuthenticator::Discovery TokenExchangeAuthenticator::discover(const HttpRequest& request,
                                                                          const HttpResponse& response,
                                                                          const AuthChallenge& challenge,
                                                                          HttpTransport& transport) {
-    // 2. The metadata is on the requested origin.
+    // The storage flow of the drafts from 19 October to 14 December 2026 (a challenge without a realm).
+    // 2. The metadata is on the requested origin (checked first: it is not fetched otherwise).
     const std::string metadata_url = resolve_url(request.url, *challenge.resource_metadata());
     if (!same_origin(metadata_url, request.url))
         throw AuthenticationError("protected resource metadata " + metadata_url + " is not on the origin of " +
@@ -296,18 +337,8 @@ TokenExchangeAuthenticator::Discovery TokenExchangeAuthenticator::discover(const
         }
     }
     if (!storage) throw AuthenticationError("the 401 for " + request.url + " links to no storage");
-    // 4. The protected resource metadata names the authorization servers.
-    const HttpResponse resp = discovery_get(transport, metadata_url, "application/json", "protected resource metadata");
-    if (resp.status != 200)
-        throw AuthenticationError("protected resource metadata request failed with HTTP " + std::to_string(resp.status) +
-                                  ": " + metadata_url);
-    const auto json = nlohmann::json::parse(resp.body, nullptr, false);
-    if (json.is_discarded()) throw AuthenticationError("protected resource metadata is not valid JSON: " + metadata_url);
-    const auto prm = ProtectedResourceMetadata::from_json(json);
-    // 5. It describes the resource requested, and no other.
-    if (!same_resource(request.url, prm.resource))
-        throw AuthenticationError("protected resource metadata " + metadata_url + " describes " + prm.resource +
-                                  ", not " + request.url);
+    // 4.–5. The protected resource metadata, which describes the resource requested.
+    const auto prm = checked_metadata(request, challenge, transport);
     // 6. The storage's root is on the requested origin, so a token for it cannot be replayed elsewhere.
     const auto description = storage_description(*storage, transport);
     std::string root;
@@ -321,7 +352,7 @@ TokenExchangeAuthenticator::Discovery TokenExchangeAuthenticator::discover(const
                                   request.url);
     // 7.–9. The first authorization server that is secure and that the policy accepts.
     for (const auto& issuer : prm.authorization_servers)
-        if (acceptable_issuer(issuer, *storage)) return Discovery{issuer, *storage, {*storage, root}};
+        if (acceptable_issuer(issuer, *storage)) return Discovery{issuer, *storage, {*storage, root}, *storage};
     throw AuthenticationError("none of the authorization servers named for " + request.url +
                               " uses https and passes the authorization server filter");
 }
@@ -337,7 +368,7 @@ TokenExchangeAuthenticator::Discovery TokenExchangeAuthenticator::discover_legac
     require_secure(as_uri, options_.allow_insecure_http, "authorization server");
     if (options_.authorization_server_filter && !options_.authorization_server_filter(as_uri, realm))
         throw AuthenticationError("authorization server rejected by policy: " + as_uri);
-    return Discovery{as_uri, realm, {realm}};
+    return Discovery{as_uri, realm, {realm}, realm};
 }
 
 bool TokenExchangeAuthenticator::handle_challenge(const HttpRequest& request, const HttpResponse& response,
@@ -356,10 +387,12 @@ bool TokenExchangeAuthenticator::handle_challenge(const HttpRequest& request, co
     }
     if (!challenge && !legacy) return false;
 
-    // The challenge is acted on only once it checks out (steps 2–10): one that names another storage (a
-    // decoy) must not cost the client its token.
-    const Discovery found =
-        challenge ? discover(request, response, *challenge, transport) : discover_legacy(request, *legacy);
+    // The challenge is acted on only once it checks out (steps 2–10, R1–R6): one that names another storage
+    // (a decoy) must not cost the client its token. A challenge with a realm is the realm flow's (LWS OAuth
+    // Profile since 15 December 2026); one without, the storage flow of the drafts before.
+    const Discovery found = !challenge                ? discover_legacy(request, *legacy)
+                            : challenge->realm()      ? discover_realm(request, *challenge, transport)
+                                                      : discover(request, response, *challenge, transport);
     const auto md = metadata(found.issuer, transport);
     const std::string token_type = credentials_->token_type();
     if (!md.subject_token_types_supported.empty() &&
@@ -380,8 +413,13 @@ bool TokenExchangeAuthenticator::handle_challenge(const HttpRequest& request, co
 
     std::lock_guard exchange(exchange_mutex_);
     // A fresh token for this issuer and storage is reused: one obtained by another thread meanwhile, or
-    // one held already for a request outside its scope. The retry carries it either way.
-    {
+    // one held already for a request outside its scope. The retry carries it either way. A token for a realm
+    // is reused only inside its scope (R8): elsewhere the authorization server's mapping of the URL to the
+    // realm, half of the realm binding, needs a token request of its own.
+    const bool reusable =
+        !found.realm || std::any_of(found.scopes.begin(), found.scopes.end(),
+                                    [&](const std::string& scope) { return url_within_realm(request.url, scope); });
+    if (reusable) {
         const auto limit = now() + options_.refresh_skew;
         std::lock_guard lock(mutex_);
         for (const auto& t : tokens_) {
@@ -401,7 +439,7 @@ bool TokenExchangeAuthenticator::handle_challenge(const HttpRequest& request, co
     token_req.headers.set("Content-Type", std::string(media::form));
     token_req.headers.set("Accept", "application/json");
     token_req.body = "grant_type=" + form_url_encode(oauth::grant_type_token_exchange) +
-                     "&resource=" + form_url_encode(found.storage) + "&subject_token=" + form_url_encode(subject_token) +
+                     "&resource=" + form_url_encode(found.resource) + "&subject_token=" + form_url_encode(subject_token) +
                      "&subject_token_type=" + form_url_encode(token_type);
     HttpResponse token_resp;
     try {
@@ -431,6 +469,20 @@ bool TokenExchangeAuthenticator::handle_challenge(const HttpRequest& request, co
 
     AccessToken token;
     token.value = body["access_token"].get<std::string>();
+    // R6. The audience check (client MUST): a token whose aud does not include the realm is not presented.
+    if (found.realm) {
+        bool included = false;
+        if (auto payload = decode_jwt_payload(token.value); payload && payload->contains("aud")) {
+            const auto& aud = (*payload)["aud"];
+            const auto matches = [&](const nlohmann::json& a) {
+                return a.is_string() && same_resource(*found.realm, a.get<std::string>());
+            };
+            included = aud.is_array() ? std::any_of(aud.begin(), aud.end(), matches) : matches(aud);
+        }
+        if (!included)
+            throw AuthenticationError("the access token from " + found.issuer + " for " + found.resource +
+                                      " is not for the realm " + *found.realm);
+    }
     token.token_type = "Bearer";
     token.issuer = found.issuer;
     token.storage = found.storage;

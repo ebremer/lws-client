@@ -148,24 +148,33 @@ TEST(Interop, Scenario) {
     EXPECT_FALSE(client.get_subscription(sub.subscription).subscription.empty());
     client.unsubscribe(sub.subscription);
 
-    // 12. Access requests / grants
-    const AccessPolicy policy{
+    // 12. Access requests / grants (ODRL policies of the LWS ODRL Access Profile)
+    const Permission permission{
         .actions = {"read"},
         .assignee = creds->agent_id(),
-        .target = AccessTarget{.type = "StorageResource", .values = {C}},
+        .targets = {AccessTarget::collection(C)},
         .constraints = {Constraint::purpose("https://purpose.example/collaboration")},
     };
-    const auto request_url =
-        client.request_access(sd.access_request_service()->service_endpoint, {.storage = sd.id, .access = {policy}});
+    const auto request_url = client.request_access(sd.access_request_service()->service_endpoint,
+                                                   {.storage = sd.id, .access = {AccessPolicy{.permissions = {permission}}}});
     const auto request = client.get_access_request(request_url);
     EXPECT_EQ(request.storage, sd.id);
     ASSERT_EQ(request.access.size(), 1u);
-    EXPECT_EQ(request.access[0].assignee, creds->agent_id());
+    EXPECT_EQ(request.access[0].profile, std::string(access::odrl_profile));
+    ASSERT_EQ(request.access[0].permissions.size(), 1u);
+    EXPECT_EQ(request.access[0].permissions[0].assignee, creds->agent_id());
+    ASSERT_EQ(request.access[0].permissions[0].targets.size(), 1u);
+    EXPECT_EQ(request.access[0].permissions[0].targets[0].source, C);
     std::vector<std::string> requests;
     for (const auto& r : client.list_access_requests(sd.access_request_service()->service_endpoint)) requests.push_back(r.id);
     EXPECT_TRUE(contains(requests, request_url));
-    const auto grant_url = client.grant_access(sd.access_grant_service()->service_endpoint, {.storage = sd.id, .access = {policy}});
-    EXPECT_EQ(client.get_access_grant(grant_url).access.at(0).actions, std::vector<std::string>{"read"});
+    auto agreed = permission;
+    agreed.assigner = creds->agent_id();
+    const auto grant_url = client.grant_access(sd.access_grant_service()->service_endpoint,
+                                               {.storage = sd.id, .access = {AccessPolicy{.permissions = {agreed}}}});
+    const auto grant = client.get_access_grant(grant_url);
+    EXPECT_EQ(grant.access.at(0).types, std::vector<std::string>{"Agreement"});
+    EXPECT_EQ(grant.access.at(0).permissions.at(0).actions, std::vector<std::string>{"read"});
     client.revoke_access_grant(grant_url);
     client.cancel_access_request(request_url);
 

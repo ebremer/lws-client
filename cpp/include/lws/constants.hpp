@@ -103,10 +103,24 @@ inline constexpr std::string_view openid_provider_service = "https://www.w3.org/
 
 /// Access requests and grants (ODRL-based Access Profile).
 namespace access {
+/// The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`.
+inline constexpr std::string_view odrl_profile = "https://www.w3.org/TR/lws10-odrl-profile/";
+/// The JSON-LD context of the LWS ODRL Access Profile.
+inline constexpr std::string_view odrl_context = "https://www.w3.org/ns/lws/odrl/v1";
+/// The access profile of the drafts before 15 December 2026 (deprecated: use odrl_profile).
 inline constexpr std::string_view profile = "https://www.w3.org/ns/lws#AccessProfile";
 inline constexpr std::string_view type_access_request = "AccessRequest";
 inline constexpr std::string_view type_access_grant = "AccessGrant";
+/// An ODRL policy in an access request.
+inline constexpr std::string_view type_request = "Request";
+/// An ODRL policy in an access grant.
+inline constexpr std::string_view type_agreement = "Agreement";
+/// A container target with its members.
+inline constexpr std::string_view type_asset_collection = "AssetCollection";
+/// The policy type of the drafts before 15 December 2026 (deprecated, still read).
 inline constexpr std::string_view type_access_policy = "AccessPolicy";
+/// The datatype of a dateTime constraint's right operand.
+inline constexpr std::string_view xsd_date_time = "xsd:dateTime";
 inline constexpr std::string_view action_read = "read";
 inline constexpr std::string_view action_modify = "modify";
 inline constexpr std::string_view action_create = "create";

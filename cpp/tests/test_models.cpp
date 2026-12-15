@@ -386,19 +386,48 @@ TEST(MoveModel, ResponsesFromFixtures) {
     EXPECT_THROW(MoveResult::from_response("https://storage.example/a.txt", garbage.url, garbage), ProtocolError);
 }
 
-TEST(AccessModel, ParseAndBuild) {
+namespace {
+
+// The first policy and its first permission of an access document, in the shape of access.json's expectations.
+template <typename Doc>
+nlohmann::json describe_access(const Doc& doc) {
+    const auto& policy = doc.access.at(0);
+    const auto& permission = policy.permissions.at(0);
+    const auto opt = [](const std::optional<std::string>& v) { return v ? nlohmann::json(*v) : nlohmann::json(nullptr); };
+    nlohmann::json targets = nlohmann::json::array();
+    for (const auto& t : permission.targets) {
+        nlohmann::json refinements = nlohmann::json::array();
+        for (const auto& r : t.refinements) refinements.push_back({r.left_operand, r.op});
+        targets.push_back({{"collection", t.is_collection()}, {"resource", opt(t.resource)}, {"source", opt(t.source)},
+                           {"refinements", refinements}});
+    }
+    nlohmann::json constraints = nlohmann::json::array();
+    for (const auto& c : permission.constraints) constraints.push_back({c.left_operand, c.op});
+    return {{"id", opt(doc.id)},
+            {"types", doc.types},
+            {"storage", doc.storage},
+            {"inbox", opt(doc.inbox)},
+            {"policyTypes", policy.types},
+            {"uid", opt(policy.uid)},
+            {"profile", opt(policy.profile)},
+            {"actions", permission.actions},
+            {"assignee", permission.assignee},
+            {"assigner", opt(permission.assigner)},
+            {"targets", targets},
+            {"constraints", constraints}};
+}
+
+}  // namespace
+
+TEST(AccessModel, ParseAndRoundTrip) {
     const auto f = fixture("responses/access.json");
     const auto request = AccessRequest::from_json(f["request"]);
     EXPECT_TRUE(request.has_type("AccessRequest"));
-    EXPECT_EQ(request.storage, "https://storage.example/");
-    EXPECT_EQ(request.inbox, "https://id.example/agent/inbox/");
-    ASSERT_EQ(request.access.size(), 1u);
-    EXPECT_EQ(request.access[0].actions, (std::vector<std::string>{"read", "create"}));
-    EXPECT_EQ(request.access[0].constraints.size(), 2u);
+    EXPECT_EQ(describe_access(request), f["expected"]["request"]);
     EXPECT_EQ(request.to_json(), f["request"]);
 
     const auto grant = AccessGrant::from_json(f["grant"]);
-    EXPECT_EQ(grant.access[0].constraints[0].right_operand, nlohmann::json::array({"image/jpeg", "image/png"}));
+    EXPECT_EQ(describe_access(grant), f["expected"]["grant"]);
     EXPECT_EQ(grant.to_json(), f["grant"]);
     EXPECT_THROW(AccessGrant::from_json(f["request"]), ProtocolError);
     // A malformed document from the server is a protocol error.
@@ -408,30 +437,82 @@ TEST(AccessModel, ParseAndBuild) {
     auto no_access = f["grant"];
     no_access["access"] = nlohmann::json::array();
     EXPECT_THROW(AccessGrant::from_json(no_access), ProtocolError);
-    auto no_action = f["grant"];
-    no_action["access"][0]["action"] = nlohmann::json::array();
-    EXPECT_THROW(AccessGrant::from_json(no_action), ProtocolError);
+}
 
+TEST(AccessModel, EarlierDrafts) {
+    const auto f = fixture("responses/access.json")["earlierDrafts"];
+    const auto request = AccessRequest::from_json(f["request"]);
+    EXPECT_EQ(describe_access(request), f["expected"]);
+    // Written again, it takes the new shape: AccessPolicy gives way to Request, and it gets the profile.
+    const auto written = request.to_json();
+    EXPECT_EQ(written["access"][0]["type"], nlohmann::json::array({"Request"}));
+    EXPECT_EQ(written["access"][0]["profile"], std::string(access::odrl_profile));
+    EXPECT_EQ(written["access"][0]["permission"].size(), 1u);
+    EXPECT_EQ(written["@context"], nlohmann::json::array({std::string(ns::lws_context), std::string(access::odrl_context)}));
+}
+
+TEST(AccessModel, Factories) {
+    const auto f = fixture("responses/access.json");
+    const auto strings = [](const nlohmann::json& j) { return j.get<std::vector<std::string>>(); };
+    for (const auto& x : f["factories"]) {
+        const std::string name = x["factory"];
+        const auto& arg = x["args"][0];
+        Constraint c;
+        if (name == "purpose") c = Constraint::purpose(arg);
+        else if (name == "purposeAnyOf") c = Constraint::purpose_any_of(strings(arg));
+        else if (name == "client") c = Constraint::client(arg);
+        else if (name == "notBefore") c = Constraint::not_before(arg);
+        else if (name == "notAfter") c = Constraint::not_after(arg);
+        else if (name == "format") c = Constraint::format(arg);
+        else if (name == "formatAnyOf") c = Constraint::format_any_of(strings(arg));
+        else if (name == "type") c = Constraint::type(arg);
+        else if (name == "typeAnyOf") c = Constraint::type_any_of(strings(arg));
+        else ADD_FAILURE() << "unknown factory " << name;
+        EXPECT_EQ(c.to_json(), x["json"]) << name;
+    }
+}
+
+TEST(AccessModel, BuildAndValidate) {
+    const auto f = fixture("responses/access.json");
     // Builder expectation (designated initializers).
     AccessRequest built{
         .storage = "https://storage.example/",
         .inbox = "https://id.example/agent/inbox/",
         .access = {AccessPolicy{
-            .actions = {"read", "create"},
-            .assignee = "https://id.example/agent",
-            .target = AccessTarget{.type = "StorageResource", .values = {"https://storage.example/root/projects/"}},
-            .constraints = {Constraint::purpose("https://purpose.example/collaboration"),
-                            Constraint::not_after("2026-06-09T10:00:00Z")},
+            .uid = "https://id.example/agent/requests/1#policy",
+            .permissions = {Permission{
+                .actions = {"read", "create"},
+                .assignee = "https://id.example/agent",
+                .targets = {AccessTarget::collection("https://storage.example/root/projects/")},
+                .constraints = {Constraint::purpose("https://purpose.example/collaboration"),
+                                Constraint::not_after("2026-06-09T10:00:00Z")},
+            }},
         }},
     };
     EXPECT_EQ(built.to_json(), f["request"]);
 
+    const Permission read{.actions = {"read"}, .assignee = "https://id.example/agent",
+                          .targets = {AccessTarget::for_resource("https://storage.example/a")}};
     AccessGrant invalid{.storage = "https://storage.example/"};
     EXPECT_THROW(invalid.to_json(), std::invalid_argument);
-    AccessGrant no_assignee{.storage = "s", .access = {AccessPolicy{.actions = {"read"}}}};
-    EXPECT_THROW(no_assignee.to_json(), std::invalid_argument);
-    EXPECT_EQ(Constraint::format_any_of({"a/b"}).to_json()["operator"], "isAnyOf");
-    EXPECT_EQ(Constraint::not_before("x").to_json()["operator"], "gteq");
+    AccessGrant no_assigner{.storage = "https://storage.example/", .access = {AccessPolicy{.permissions = {read}}}};
+    EXPECT_THROW(no_assigner.to_json(), std::invalid_argument);  // a grant's permissions need an assigner
+    auto with_assigner = read;
+    with_assigner.assigner = "https://id.example/owner";
+    AccessGrant grant{.storage = "https://storage.example/", .access = {AccessPolicy{.permissions = {with_assigner}}}};
+    EXPECT_EQ(grant.to_json()["access"][0]["type"], nlohmann::json::array({"Agreement"}));
+    AccessRequest request{.storage = "https://storage.example/", .access = {AccessPolicy{.permissions = {read}}}};
+    EXPECT_EQ(request.to_json()["access"][0]["permission"][0]["target"], "https://storage.example/a");
+    AccessRequest no_permission{.storage = "https://storage.example/", .access = {AccessPolicy{}}};
+    EXPECT_THROW(no_permission.to_json(), std::invalid_argument);
+    auto no_target = read;
+    no_target.targets.clear();
+    AccessRequest targetless{.storage = "https://storage.example/", .access = {AccessPolicy{.permissions = {no_target}}}};
+    EXPECT_THROW(targetless.to_json(), std::invalid_argument);
+    auto no_assignee = read;
+    no_assignee.assignee.clear();
+    AccessRequest assigneeless{.storage = "https://storage.example/", .access = {AccessPolicy{.permissions = {no_assignee}}}};
+    EXPECT_THROW(assigneeless.to_json(), std::invalid_argument);
 }
 
 TEST(TypeIndexModel, IndexAndSearchPages) {
