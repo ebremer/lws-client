@@ -380,6 +380,38 @@ impl GuestClient for LwsClient {
         run(self.client.linkset_url(url.as_str()), |u| u.to_string())
     }
 
+    fn description_url(&self, url: String) -> Result<String, Error> {
+        run(self.client.description_url(url.as_str()), |u| u.to_string())
+    }
+
+    fn read_description(&self, url: String, options: ReadOptions) -> Result<ReadResult, Error> {
+        let mut request = self.client.read_description(url.as_str());
+        if let Some(accept) = &options.accept {
+            request = request.accept(accept);
+        }
+        match (options.range_start, options.range_end) {
+            (Some(start), Some(end)) => {
+                request = request.header("range", &format!("bytes={start}-{end}"))
+            }
+            (Some(start), None) => request = request.header("range", &format!("bytes={start}-")),
+            (None, Some(_)) => return Err(invalid("range-end needs range-start")),
+            (None, None) => {}
+        }
+        if let Some(etag) = &options.if_none_match {
+            request = request.header("if-none-match", etag);
+        }
+        if let Some(preference) = &options.prefer {
+            request = request.header("prefer", preference);
+        }
+        let request = with_headers(request, &options.headers, |r, n, v| r.header(n, v));
+        run(request.send(), |r| ReadResult {
+            metadata: convert::metadata(&r.metadata),
+            content_range: r.metadata.content_range().map(str::to_owned),
+            body: r.body.to_vec(),
+            not_modified: r.not_modified,
+        })
+    }
+
     fn read_linkset(&self, url: String) -> Result<LinksetDocument, Error> {
         run(self.client.read_linkset(url.as_str()), |d| {
             convert::linkset_document(&d)

@@ -12,7 +12,7 @@ use lws_client::{
 use serde_json::{Map, Value};
 
 use crate::bindings::ebremer::lws::types::{
-    Created, Error, ErrorKind, Header, HttpError, Item, Link as WitLink,
+    Created, Error, ErrorKind, ExposedMetadataCapability, Header, HttpError, Item, Link as WitLink,
     LinksetDocument as WitLinkset, Metadata, MoveCapability, Moved, Page, PatchOp, PatchOperation,
     QueryGroup, Representation, Service, StorageDescription as WitStorage,
     Subscription as WitSubscription, TypeIndexPage as WitTypeIndexPage, TypeQuery, Updated,
@@ -273,6 +273,7 @@ pub(crate) fn metadata(m: &ResourceMetadata) -> Metadata {
             })
             .collect(),
         linkset: opt_url(m.linkset()),
+        described_by: opt_url(m.described_by()),
         parent: opt_url(m.parent()),
         storage: opt_url(m.storage()),
         types: m.types().into_iter().map(str::to_owned).collect(),
@@ -297,6 +298,7 @@ pub(crate) fn item(i: &ContainedResource) -> Item {
         format: i.format.clone(),
         size: i.size,
         modified: i.modified_raw.clone(),
+        properties: Value::Object(i.properties.clone()).to_string(),
     }
 }
 
@@ -407,6 +409,12 @@ pub(crate) fn storage(s: &StorageDescription) -> WitStorage {
             applies_to: m.applies_to,
             preserves_identifier: m.preserves_identifier,
             raw: Value::Object(m.raw).to_string(),
+        }),
+        exposed_metadata_capability: s.exposed_metadata_capability().map(|x| {
+            ExposedMetadataCapability {
+                properties: x.properties,
+                raw: Value::Object(x.raw).to_string(),
+            }
         }),
         raw: s.raw.to_string(),
     }

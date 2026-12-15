@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The lws-client as a WebAssembly component: a client of the W3C Linked Web Storage (LWS)
-// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-12-03.
+// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-12-14.
 // It is the Rust client of ../rust, built for wasm32-wasip2; its requests go out through the
 // host's wasi:http, and the host does TLS.
 //
@@ -36,9 +36,15 @@ interface types {
         last-modified: option<string>,
         content-type: option<string>,
         content-length: option<u64>,
+        /// Every link, as received (links anchored at other resources included).
         links: list<link>,
-        /// The target of `rel="linkset"`.
+        /// The target of the resource's own `rel="linkset"`. Like every accessor by relation, it
+        /// takes only the resource's own links: those without an `anchor`, or anchored at the
+        /// resource (for a `201 Created`, at its `Location`).
         linkset: option<string>,
+        /// The target of `rel="describedby"`: the description resource (arbitrary RDF about the
+        /// resource, available as `text/turtle`).
+        described-by: option<string>,
         /// The target of `rel="up"`: the parent container.
         parent: option<string>,
         /// The target of `rel="https://www.w3.org/ns/lws#storage"`.
@@ -114,6 +120,9 @@ interface types {
         size: option<u64>,
         /// When it last changed, as the server wrote it.
         modified: option<string>,
+        /// Exposed metadata: the item's members named by absolute IRIs, with their JSON-LD values
+        /// as received, as a JSON object (`{}` when there are none).
+        properties: json,
     }
 
     /// A page of a container listing or of search results.
@@ -177,6 +186,15 @@ interface types {
         raw: json,
     }
 
+    /// The `ExposedMetadata` capability of a storage: its container listings carry, for each
+    /// member, the values of these properties in the member's description resource.
+    record exposed-metadata-capability {
+        /// The exposed properties' IRIs, as described (empty when the capability lists none).
+        properties: list<string>,
+        /// The capability's JSON-LD object.
+        raw: json,
+    }
+
     /// A storage description.
     record storage-description {
         id: string,
@@ -188,6 +206,9 @@ interface types {
         /// The `MoveResource` capability; none when the storage describes none, and then the `up`
         /// link is not modifiable.
         move-capability: option<move-capability>,
+        /// The `ExposedMetadata` capability; none when the storage describes none, and then its
+        /// listings carry no properties from description resources.
+        exposed-metadata-capability: option<exposed-metadata-capability>,
         /// The whole document.
         raw: json,
     }
@@ -477,6 +498,14 @@ interface client {
         read-linkset-document: func(linkset-url: string) -> result<linkset-document, error>;
         update-linkset: func(linkset-url: string, linkset: json, options: update-options) -> result<updated, error>;
         patch-linkset: func(linkset-url: string, patch: list<patch-operation>, options: update-options) -> result<updated, error>;
+
+        // Description resources
+        /// The description resource of a resource, from its `rel="describedby"`. Replace its content
+        /// with `update` (`text/turtle`) where the storage allows it.
+        description-url: func(url: string) -> result<string, error>;
+        /// The description resource of a resource, asked for as `text/turtle` unless `accept` says
+        /// otherwise; the body as it is (the component does not parse RDF).
+        read-description: func(url: string, options: read-options) -> result<read-result, error>;
 
         // Moving
         /// Moves a resource (a container with everything in it) into the container `destination`:
