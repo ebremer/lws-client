@@ -276,12 +276,15 @@ type AccessToken struct {
 	ExpiresAt time.Time
 	// Issuer is the authorization server that issued the token.
 	Issuer string
-	// Storage is the storage the token is for (its audience).
+	// Storage is the token's audience: the realm URI of the 401 (the LWS
+	// OAuth Profile since 15 December 2026), or the storage of the earlier
+	// drafts.
 	Storage string
 	// Scope lists the URLs the token is sent to ahead of a 401, each with
-	// everything below it: the storage and its root (for the LWS challenge of
-	// the drafts before 19 October 2026, the realm). Elsewhere it is only sent
-	// in the retry of a request whose 401 passed the checks.
+	// everything below it: the realm (also for the challenge of the drafts
+	// before 19 October 2026), or the storage and its root (the drafts from 19
+	// October to 14 December 2026). Elsewhere it is only sent in the retry of
+	// a request whose 401 passed the checks.
 	Scope []string
 }
 
@@ -298,7 +301,8 @@ type TokenExchangeOptions struct {
 	AllowInsecureHTTP bool
 	// AuthorizationServerFilter, if set, must approve every authorization
 	// server (its issuer) before credentials are sent to it; storage is the
-	// storage the token would be for.
+	// token's audience: the realm URI of the 401, or the storage of the drafts
+	// before 15 December 2026.
 	AuthorizationServerFilter func(issuer, storage string) bool
 	// Clock returns the current time (default time.Now).
 	Clock func() time.Time
@@ -306,24 +310,30 @@ type TokenExchangeOptions struct {
 
 // TokenExchangeAuthenticator implements the LWS authorization flow
 // (the LWS OAuth Profile, lws10-oauth, "Authorization"). On a 401 whose Bearer
-// challenge names protected resource metadata (RFC 9728) it checks what the
-// 401 told it against the URL that drew it, as the profile requires before
-// any token request: the metadata is on the requested origin and describes
-// that URL, and the root of the storage the 401 links to is on that origin
-// too. It then fetches the metadata of the first acceptable authorization
-// server, exchanges a subject token from its CredentialProvider for an access
-// token for the storage (OAuth 2.0 Token Exchange) and retries. The challenge of the drafts
-// before 19 October 2026 (as_uri and realm, without resource_metadata) is
-// still followed, after its realm check.
+// challenge names a realm and protected resource metadata (RFC 9728), the
+// profile since 15 December 2026, it checks what the 401 told it against the
+// URL that drew it, as the profile requires before any token request: the
+// realm is an absolute URI, and the metadata is on the requested origin and
+// describes that URL. It then fetches the metadata of the first acceptable
+// authorization server, exchanges a subject token from its CredentialProvider
+// for an access token for that URL (OAuth 2.0 Token Exchange, the resource
+// parameter of RFC 8707), checks that the token's aud includes the realm, and
+// retries. A challenge with resource_metadata and no realm is followed as the
+// drafts from 19 October to 14 December 2026 had it (the root of the storage
+// the 401 links to is on the requested origin, and the token is for that
+// storage), and the challenge of the drafts before 19 October 2026 (as_uri and
+// realm, without resource_metadata) after its realm check.
 //
-// Access tokens are cached per (issuer, storage) and sent proactively to URLs
-// inside the storage or its root (for the older challenge, the realm); the
+// Access tokens are cached per (issuer, realm or storage) and sent
+// proactively to URLs inside the realm (or the storage and its root); the
 // retry after a 401 also carries the token to a URL outside them, which has
-// just passed the checks, but later requests there get none up front.
-// Concurrent exchanges for the same storage are coalesced. Metadata, storage
-// description and token requests never follow a redirect. A 401 that fails a
-// check costs the client nothing: no token is requested for it, and a cached
-// token the request carried stays cached.
+// just passed the checks, but later requests there get none up front. A
+// token for a realm is reused only inside the realm: elsewhere the
+// authorization server's mapping of the URL to the realm needs a token
+// request of its own. Concurrent exchanges for the same URL are coalesced.
+// Metadata, storage description and token requests never follow a redirect.
+// A 401 that fails a check costs the client nothing: no token is requested
+// for it, and a cached token the request carried stays cached.
 type TokenExchangeAuthenticator struct {
 	provider CredentialProvider
 	opts     TokenExchangeOptions
@@ -333,10 +343,14 @@ type TokenExchangeAuthenticator struct {
 	metadata     map[string]*AuthorizationServerMetadata
 	descriptions map[string]*StorageDescription
 	tokens       map[tokenKey]*AccessToken
-	inflight     map[tokenKey]*flight
+	inflight     map[flightKey]*flight
 }
 
 type tokenKey struct{ issuer, storage string }
+
+// flightKey identifies one token request: the issuer, the audience and the
+// resource asked for.
+type flightKey struct{ issuer, storage, resource string }
 
 type flight struct {
 	done  chan struct{}
@@ -345,9 +359,12 @@ type flight struct {
 }
 
 // discovery is what a 401 names once it passes its checks: the authorization
-// server to ask, the storage the token is for and the token's scope.
+// server to ask, the token's audience (storage), the token request's resource,
+// the realm whose presence in the token's aud is checked (the realm flow
+// only) and the token's scope.
 type discovery struct {
 	issuer, storage string
+	resource, realm string
 	scope           []string
 }
 
@@ -375,7 +392,7 @@ func NewTokenExchangeAuthenticator(provider CredentialProvider, opts *TokenExcha
 		metadata:     map[string]*AuthorizationServerMetadata{},
 		descriptions: map[string]*StorageDescription{},
 		tokens:       map[tokenKey]*AccessToken{},
-		inflight:     map[tokenKey]*flight{},
+		inflight:     map[flightKey]*flight{},
 	}
 	if opts != nil {
 		a.opts = *opts
@@ -439,7 +456,8 @@ func (a *TokenExchangeAuthenticator) Authorize(ctx context.Context, req *http.Re
 }
 
 // HandleChallenge implements Authenticator. A 401 without a Bearer challenge
-// that has resource_metadata, or as_uri and realm, is left to the caller.
+// that has resource_metadata, or as_uri and realm, is left to the caller. A
+// challenge with resource_metadata and a realm follows the realm flow.
 func (a *TokenExchangeAuthenticator) HandleChallenge(ctx context.Context, req *http.Request, resp *http.Response) (bool, error) {
 	// The URL that drew the 401 is that of the last redirect, if any.
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -449,7 +467,11 @@ func (a *TokenExchangeAuthenticator) HandleChallenge(ctx context.Context, req *h
 	var d *discovery
 	var err error
 	if ch, ok := bearerChallenge(challenges, "resource_metadata"); ok {
-		d, err = a.discover(ctx, req.URL, ch.ResourceMetadata(), resp.Header)
+		if realm, hasRealm := ch.Params["realm"]; hasRealm {
+			d, err = a.discoverWithRealm(ctx, req.URL, ch.ResourceMetadata(), realm)
+		} else {
+			d, err = a.discover(ctx, req.URL, ch.ResourceMetadata(), resp.Header)
+		}
 	} else if ch, ok := bearerChallenge(challenges, "as_uri", "realm"); ok {
 		d, err = a.discoverRealm(req.URL, ch.AsURI(), ch.Realm())
 	} else {
@@ -540,11 +562,50 @@ func (a *TokenExchangeAuthenticator) discover(ctx context.Context, requested *ur
 	for _, issuer := range prm.AuthorizationServers {
 		err := a.checkIssuer(issuer, storage)
 		if err == nil {
-			return &discovery{issuer: issuer, storage: storage, scope: []string{storage, root}}, nil
+			return &discovery{issuer: issuer, storage: storage, resource: storage, scope: []string{storage, root}}, nil
 		}
 		if first == nil {
 			first = err
 		}
+	}
+	return nil, first
+}
+
+// discoverWithRealm runs the checks of the realm flow (the LWS OAuth Profile
+// since 15 December 2026), in order: the realm is an absolute URI, the
+// metadata is on the requested origin and describes the URL requested. No
+// storage description is read. The token request names the URL requested,
+// and the realm, the token's audience and scope, is checked against the
+// token's aud once it is issued. The issuer is the first of the metadata's
+// authorization servers that passes checkIssuer.
+func (a *TokenExchangeAuthenticator) discoverWithRealm(ctx context.Context, requested *url.URL, resourceMetadata, realm string) (*discovery, error) {
+	target := requested.String()
+	if !isAbsoluteIRI(realm) {
+		return nil, authErr("the realm %q of the 401 of %s is not an absolute URI", realm, target)
+	}
+	mdURL := resolveRef(requested, resourceMetadata)
+	if !SameOrigin(mdURL, target) {
+		return nil, authErr("protected resource metadata %s is not on the origin of %s", mdURL, target)
+	}
+	prm, err := FetchProtectedResourceMetadata(ctx, a.hc, mdURL)
+	if err != nil {
+		return nil, err
+	}
+	if !SameResource(target, prm.Resource) {
+		return nil, authErr("protected resource metadata %s describes %s, not %s", mdURL, prm.Resource, target)
+	}
+	var first error
+	for _, issuer := range prm.AuthorizationServers {
+		err := a.checkIssuer(issuer, realm)
+		if err == nil {
+			return &discovery{issuer: issuer, storage: realm, resource: target, realm: realm, scope: []string{realm}}, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	if first == nil {
+		first = authErr("protected resource metadata %s names no authorization server", mdURL)
 	}
 	return nil, first
 }
@@ -559,7 +620,7 @@ func (a *TokenExchangeAuthenticator) discoverRealm(requested *url.URL, asURI, re
 	if err := a.checkIssuer(asURI, realm); err != nil {
 		return nil, err
 	}
-	return &discovery{issuer: asURI, storage: realm, scope: []string{realm}}, nil
+	return &discovery{issuer: asURI, storage: realm, resource: realm, scope: []string{realm}}, nil
 }
 
 // storageDescription returns the (cached) description of storage, read with
@@ -595,19 +656,22 @@ func (a *TokenExchangeAuthenticator) Exchange(ctx context.Context, issuer, stora
 	if err := a.checkIssuer(issuer, storage); err != nil {
 		return nil, err
 	}
-	return a.token(ctx, &discovery{issuer: issuer, storage: storage, scope: append([]string{storage}, scope...)})
+	return a.token(ctx, &discovery{issuer: issuer, storage: storage, resource: storage, scope: append([]string{storage}, scope...)})
 }
 
 // token returns the cached token of d's issuer and storage, or exchanges one;
-// concurrent exchanges for the same issuer and storage are coalesced.
+// concurrent exchanges for the same issuer, storage and resource are
+// coalesced. A token for a realm is reused only for a resource inside its
+// scope.
 func (a *TokenExchangeAuthenticator) token(ctx context.Context, d *discovery) (*AccessToken, error) {
 	key := tokenKey{d.issuer, d.storage}
+	fkey := flightKey{d.issuer, d.storage, d.resource}
 	a.mu.Lock()
-	if t := a.tokens[key]; a.valid(t) {
+	if t := a.tokens[key]; a.valid(t) && (d.realm == "" || inScope(t.Scope, d.resource)) {
 		a.mu.Unlock()
 		return t, nil
 	}
-	if f, ok := a.inflight[key]; ok {
+	if f, ok := a.inflight[fkey]; ok {
 		a.mu.Unlock()
 		select {
 		case <-f.done:
@@ -617,13 +681,13 @@ func (a *TokenExchangeAuthenticator) token(ctx context.Context, d *discovery) (*
 		}
 	}
 	f := &flight{done: make(chan struct{})}
-	a.inflight[key] = f
+	a.inflight[fkey] = f
 	a.mu.Unlock()
 
 	f.token, f.err = a.exchange(ctx, d)
 
 	a.mu.Lock()
-	delete(a.inflight, key)
+	delete(a.inflight, fkey)
 	if f.err == nil {
 		a.tokens[key] = f.token
 	}
@@ -700,9 +764,14 @@ func (a *TokenExchangeAuthenticator) exchange(ctx context.Context, d *discovery)
 	if err != nil {
 		return nil, &AuthenticationError{Message: "credential provider failed", Err: err}
 	}
-	tr, err := ExchangeToken(ctx, a.hc, md.TokenEndpoint, d.storage, subject, tokenType)
+	tr, err := ExchangeToken(ctx, a.hc, md.TokenEndpoint, d.resource, subject, tokenType)
 	if err != nil {
 		return nil, err
+	}
+	// The audience check of the realm flow (client MUST): a token whose aud
+	// does not include the realm is neither presented nor cached.
+	if d.realm != "" && !audienceIncludes(tr.AccessToken, d.realm) {
+		return nil, authErr("the access token from %s for %s is not for the realm %s", d.issuer, d.resource, d.realm)
 	}
 	expires := tokenExpiry(tr, a.opts.Clock())
 	return &AccessToken{Value: tr.AccessToken, Type: tr.TokenType, ExpiresAt: expires, Issuer: d.issuer, Storage: d.storage, Scope: d.scope}, nil
@@ -828,6 +897,40 @@ func tokenExpiry(tr *TokenResponse, now time.Time) time.Time {
 		}
 	}
 	return now.Add(5 * time.Minute)
+}
+
+// audienceIncludes reports whether the JWT access token's aud (a string or
+// an array of strings) includes realm, compared as SameResource compares a
+// metadata resource. A token that is not a JWT has no audience to check.
+func audienceIncludes(token, realm string) bool {
+	_, claims, err := DecodeJWT(token)
+	if err != nil {
+		return false
+	}
+	var values []any
+	switch aud := claims["aud"].(type) {
+	case string:
+		values = []any{aud}
+	case []any:
+		values = aud
+	}
+	for _, v := range values {
+		if s, ok := v.(string); ok && SameResource(realm, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// inScope reports whether target lies inside one of the scope URLs, each
+// taken as a directory.
+func inScope(scope []string, target string) bool {
+	for _, s := range scope {
+		if RealmContains(s, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {

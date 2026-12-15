@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -306,15 +307,17 @@ func TestInterop(t *testing.T) {
 
 	// 12. Access requests and grants.
 	step("access requests and grants")
-	policy := NewAccessPolicy(creds.Agent(), ActionRead).
-		WithTarget("StorageResource", C).
+	permission := NewPermission(creds.Agent(), ActionRead).
+		WithTargets(CollectionTarget(C)).
 		WithConstraints(PurposeConstraint("https://purpose.example/collaboration"))
-	reqURL, err := c.RequestAccess(ctx, reqSvc.ServiceEndpoint, NewAccessRequest(sd.ID, policy))
+	reqURL, err := c.RequestAccess(ctx, reqSvc.ServiceEndpoint, NewAccessRequest(sd.ID, NewAccessPolicy(permission)))
 	if err != nil {
 		t.Fatalf("request access: %v", err)
 	}
 	ar, err := c.GetAccessRequest(ctx, reqURL)
-	if err != nil || ar.Storage != sd.ID || ar.Access[0].Assignee != creds.Agent() || ar.Access[0].Target.Values[0] != C {
+	if err != nil || ar.Storage != sd.ID || len(ar.Access) != 1 || ar.Access[0].Profile != ODRLProfile ||
+		len(ar.Access[0].Permissions) != 1 || ar.Access[0].Permissions[0].Assignee != creds.Agent() ||
+		len(ar.Access[0].Permissions[0].Targets) != 1 || ar.Access[0].Permissions[0].Targets[0].Source != C {
 		t.Fatalf("access request %+v %v", ar, err)
 	}
 	listedReq := false
@@ -327,11 +330,13 @@ func TestInterop(t *testing.T) {
 	if !listedReq {
 		t.Errorf("access request not listed")
 	}
-	grantURL, err := c.GrantAccess(ctx, grantSvc.ServiceEndpoint, NewAccessGrant(sd.ID, policy))
+	grantURL, err := c.GrantAccess(ctx, grantSvc.ServiceEndpoint, NewAccessGrant(sd.ID, NewAccessPolicy(permission.WithAssigner(creds.Agent()))))
 	if err != nil {
 		t.Fatalf("grant access: %v", err)
 	}
-	if g, err := c.GetAccessGrant(ctx, grantURL); err != nil || !g.Types.Has(TypeAccessGrant) {
+	if g, err := c.GetAccessGrant(ctx, grantURL); err != nil || !g.Types.Has(TypeAccessGrant) || len(g.Access) != 1 ||
+		!reflect.DeepEqual([]string(g.Access[0].Types), []string{TypeAgreement}) || len(g.Access[0].Permissions) != 1 ||
+		!reflect.DeepEqual(g.Access[0].Permissions[0].Actions, []string{ActionRead}) {
 		t.Fatalf("access grant %+v %v", g, err)
 	}
 	if err := c.RevokeAccessGrant(ctx, grantURL); err != nil {

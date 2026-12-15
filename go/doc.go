@@ -47,10 +47,10 @@
 // [TokenExchangeAuthenticator] with a [CredentialProvider] for one of the
 // authentication suites — [OpenIDCredentials], [SAMLCredentials] or
 // [SelfSignedCredentials] — and the client transparently handles the
-// 401 → protected resource metadata (RFC 9728) → storage description →
-// authorization server metadata → token exchange → retry flow, with the
+// 401 (realm and protected resource metadata, RFC 9728) → authorization
+// server metadata → token exchange → audience check → retry flow, with the
 // discovery checks the LWS OAuth Profile requires before any token request,
-// caching access tokens per authorization server and storage:
+// caching access tokens per authorization server and realm:
 //
 //	key, _ := lws.GenerateP256Key()
 //	creds, _ := lws.NewDIDKeyCredentials(key, nil)

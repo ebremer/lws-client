@@ -694,6 +694,9 @@ func TestFixtureStorageDescription(t *testing.T) {
 	if !reflect.DeepEqual(ns.SubscriptionTypes(), want.NotificationSubscriptionTypes) {
 		t.Errorf("subscription types %v", ns.SubscriptionTypes())
 	}
+	if gs, _ := sd.AccessGrantService(); !reflect.DeepEqual(gs.ConformsTo(), []string{ODRLProfile}) {
+		t.Errorf("access grant service conforms to %v", gs.ConformsTo())
+	}
 	if len(sd.Services) != want.ServiceCount {
 		t.Errorf("services = %d", len(sd.Services))
 	}
@@ -1080,18 +1083,93 @@ func TestFixtureNotification(t *testing.T) {
 	}
 }
 
+// accessExpectation is how access.json describes a document: its first
+// policy and that policy's first permission.
+type accessExpectation struct {
+	ID          *string
+	Types       []string
+	Storage     string
+	Inbox       *string
+	PolicyTypes []string
+	UID         *string
+	Profile     *string
+	Actions     []string
+	Assignee    string
+	Assigner    *string
+	Targets     []struct {
+		Collection  bool
+		Resource    *string
+		Source      *string
+		Refinements [][2]string
+	}
+	Constraints [][2]string
+}
+
+func optional(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func checkAccessDocument(t *testing.T, what, id string, types TypeList, storage, inbox string, access []AccessPolicy, want accessExpectation) {
+	t.Helper()
+	if id != optional(want.ID) || !reflect.DeepEqual([]string(types), want.Types) || storage != want.Storage || inbox != optional(want.Inbox) {
+		t.Errorf("%s: id %q types %v storage %q inbox %q", what, id, types, storage, inbox)
+	}
+	if len(access) == 0 || len(access[0].Permissions) == 0 {
+		t.Fatalf("%s: no policy or permission: %+v", what, access)
+	}
+	policy, perm := access[0], access[0].Permissions[0]
+	if !reflect.DeepEqual([]string(policy.Types), want.PolicyTypes) || policy.UID != optional(want.UID) || policy.Profile != optional(want.Profile) {
+		t.Errorf("%s: policy %+v", what, policy)
+	}
+	if !reflect.DeepEqual(perm.Actions, want.Actions) || perm.Assignee != want.Assignee || perm.Assigner != optional(want.Assigner) {
+		t.Errorf("%s: permission %+v", what, perm)
+	}
+	if len(perm.Targets) != len(want.Targets) {
+		t.Fatalf("%s: targets %+v", what, perm.Targets)
+	}
+	for i, wt := range want.Targets {
+		got := perm.Targets[i]
+		var refinements [][2]string
+		for _, r := range got.Refinements {
+			refinements = append(refinements, [2]string{r.LeftOperand, r.Operator})
+		}
+		if got.IsCollection() != wt.Collection || got.Resource != optional(wt.Resource) || got.Source != optional(wt.Source) ||
+			len(refinements) != len(wt.Refinements) || (len(refinements) > 0 && !reflect.DeepEqual(refinements, wt.Refinements)) {
+			t.Errorf("%s: target %d = %+v", what, i, got)
+		}
+	}
+	var constraints [][2]string
+	for _, c := range perm.Constraints {
+		constraints = append(constraints, [2]string{c.LeftOperand, c.Operator})
+	}
+	if !reflect.DeepEqual(constraints, want.Constraints) {
+		t.Errorf("%s: constraints %v", what, constraints)
+	}
+}
+
 func TestFixtureAccess(t *testing.T) {
-	var f struct{ Request, Grant json.RawMessage }
+	var f struct {
+		Request, Grant json.RawMessage
+		Expected       struct{ Request, Grant accessExpectation }
+		Factories      []struct {
+			Factory string
+			Args    []json.RawMessage
+			JSON    json.RawMessage
+		}
+		EarlierDrafts struct {
+			Request  json.RawMessage
+			Expected accessExpectation
+		}
+	}
 	fixture(t, "responses/access.json", &f)
 	var req AccessRequest
 	if err := json.Unmarshal(f.Request, &req); err != nil {
 		t.Fatal(err)
 	}
-	if req.Storage != "https://storage.example/" || req.Inbox != "https://id.example/agent/inbox/" ||
-		len(req.Access) != 1 || req.Access[0].Assignee != "https://id.example/agent" ||
-		len(req.Access[0].Constraints) != 2 || req.Access[0].Target.Values[0] != "https://storage.example/root/projects/" {
-		t.Errorf("request = %+v", req)
-	}
+	checkAccessDocument(t, "request", req.ID, req.Types, req.Storage, req.Inbox, req.Access, f.Expected.Request)
 	if !jsonEqual(t, req, f.Request) {
 		out, _ := json.Marshal(req)
 		t.Errorf("request round trip = %s", out)
@@ -1100,19 +1178,91 @@ func TestFixtureAccess(t *testing.T) {
 	if err := json.Unmarshal(f.Grant, &grant); err != nil {
 		t.Fatal(err)
 	}
+	checkAccessDocument(t, "grant", grant.ID, grant.Types, grant.Storage, grant.Inbox, grant.Access, f.Expected.Grant)
 	if !jsonEqual(t, grant, f.Grant) {
 		out, _ := json.Marshal(grant)
 		t.Errorf("grant round trip = %s", out)
 	}
-	if !reflect.DeepEqual(grant.Access[0].Constraints[0].RightOperand, []any{"image/jpeg", "image/png"}) {
-		t.Errorf("rightOperand = %#v", grant.Access[0].Constraints[0].RightOperand)
+
+	// The drafts before 15 December 2026: read, and written again in the new shape.
+	var earlier AccessRequest
+	if err := json.Unmarshal(f.EarlierDrafts.Request, &earlier); err != nil {
+		t.Fatal(err)
 	}
+	checkAccessDocument(t, "earlier request", earlier.ID, earlier.Types, earlier.Storage, earlier.Inbox, earlier.Access, f.EarlierDrafts.Expected)
+	var written struct {
+		Access []struct {
+			Type       []string
+			Profile    string
+			Permission []json.RawMessage
+		}
+	}
+	if out, err := json.Marshal(earlier); err != nil {
+		t.Fatal(err)
+	} else if err := json.Unmarshal(out, &written); err != nil || len(written.Access) != 1 ||
+		!reflect.DeepEqual(written.Access[0].Type, []string{TypeRequest}) || written.Access[0].Profile != ODRLProfile || len(written.Access[0].Permission) != 1 {
+		t.Errorf("earlier request written = %s", out)
+	}
+
+	// Factories.
+	for _, fc := range f.Factories {
+		var c Constraint
+		switch fc.Factory {
+		case "purpose", "client", "format", "type", "notBefore", "notAfter":
+			var arg string
+			if err := json.Unmarshal(fc.Args[0], &arg); err != nil {
+				t.Fatal(err)
+			}
+			switch fc.Factory {
+			case "purpose":
+				c = PurposeConstraint(arg)
+			case "client":
+				c = ClientConstraint(arg)
+			case "format":
+				c = FormatConstraint(arg)
+			case "type":
+				c = TypeConstraint(arg)
+			default:
+				at, err := time.Parse(time.RFC3339, arg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if fc.Factory == "notBefore" {
+					c = NotBefore(at)
+				} else {
+					c = NotAfter(at)
+				}
+			}
+		default:
+			var args []string
+			if err := json.Unmarshal(fc.Args[0], &args); err != nil {
+				t.Fatal(err)
+			}
+			switch fc.Factory {
+			case "purposeAnyOf":
+				c = PurposeAnyOf(args...)
+			case "formatAnyOf":
+				c = FormatAnyOf(args...)
+			case "typeAnyOf":
+				c = TypeAnyOf(args...)
+			default:
+				t.Fatalf("unknown factory %s", fc.Factory)
+			}
+		}
+		if !jsonEqual(t, c, fc.JSON) {
+			out, _ := json.Marshal(c)
+			t.Errorf("%s = %s", fc.Factory, out)
+		}
+	}
+
 	// Builder expectation.
 	built := NewAccessRequest("https://storage.example/",
-		NewAccessPolicy("https://id.example/agent", ActionRead, ActionCreate).
-			WithTarget("StorageResource", "https://storage.example/root/projects/").
-			WithConstraints(PurposeConstraint("https://purpose.example/collaboration"),
-				NotAfter(time.Date(2026, 6, 9, 10, 0, 0, 0, time.UTC))))
+		NewAccessPolicy(
+			NewPermission("https://id.example/agent", ActionRead, ActionCreate).
+				WithTargets(CollectionTarget("https://storage.example/root/projects/")).
+				WithConstraints(PurposeConstraint("https://purpose.example/collaboration"),
+					NotAfter(time.Date(2026, 6, 9, 10, 0, 0, 0, time.UTC))),
+		).WithUID("https://id.example/agent/requests/1#policy"))
 	built.Inbox = "https://id.example/agent/inbox/"
 	if !jsonEqual(t, built, f.Request) {
 		out, _ := json.Marshal(built)
@@ -1122,11 +1272,24 @@ func TestFixtureAccess(t *testing.T) {
 	if err := json.Unmarshal(f.Grant, &req); err == nil {
 		t.Error("grant decoded as request")
 	}
-	if err := NewAccessRequest("", NewAccessPolicy("a", ActionRead)).Validate(); err == nil {
+	target := ResourceTarget("https://s/a")
+	if err := NewAccessRequest("", NewAccessPolicy(NewPermission("a", ActionRead).WithTargets(target))).Validate(); err == nil {
 		t.Error("missing storage accepted")
 	}
-	if _, err := json.Marshal(NewAccessGrant("https://s/", NewAccessPolicy("https://a"))); err == nil {
-		t.Error("policy without actions accepted")
+	if _, err := json.Marshal(NewAccessGrant("https://s/", NewAccessPolicy(NewPermission("https://a").WithAssigner("https://o").WithTargets(target)))); err == nil {
+		t.Error("permission without actions accepted")
+	}
+	if _, err := json.Marshal(NewAccessGrant("https://s/", NewAccessPolicy(NewPermission("https://a", ActionRead).WithTargets(target)))); err == nil {
+		t.Error("grant permission without an assigner accepted")
+	}
+	if _, err := json.Marshal(NewAccessRequest("https://s/", NewAccessPolicy(NewPermission("https://a", ActionRead)))); err == nil {
+		t.Error("permission without a target accepted")
+	}
+	if _, err := json.Marshal(NewAccessRequest("https://s/", NewAccessPolicy())); err == nil {
+		t.Error("policy without permissions accepted")
+	}
+	if _, err := json.Marshal(NewAccessRequest("https://s/", NewAccessPolicy(NewPermission("https://a", ActionRead).WithTargets(target)))); err != nil {
+		t.Errorf("a request without an assigner: %v", err)
 	}
 }
 
@@ -1288,13 +1451,18 @@ func TestFixtureOAuth(t *testing.T) {
 // TestFixtureDiscovery runs every case of discovery.json through a
 // TokenExchangeAuthenticator with default options, against a loopback server
 // that is {A} as http://127.0.0.1:<port> and {B} as http://localhost:<port>.
+// Each case has its own access token: its accessToken, else a JWT of its
+// accessTokenClaims (signature "c2ln", which no client checks), else that of
+// tokenResponse.
 func TestFixtureDiscovery(t *testing.T) {
 	var f struct {
 		TokenResponse json.RawMessage
 		Cases         []struct {
-			Name      string
-			Request   string
-			Challenge map[string]string
+			Name              string
+			Request           string
+			AccessToken       *string
+			AccessTokenClaims json.RawMessage
+			Challenge         map[string]string
 			Documents map[string]struct {
 				Status  int
 				Headers map[string]json.RawMessage
@@ -1322,6 +1490,8 @@ func TestFixtureDiscovery(t *testing.T) {
 				sub           func(string) string
 				documents     map[string]cannedResponse
 				later         = map[string]bool{} // the URLs of expected.then
+				accessToken   string              // the case's access token
+				tokenJSON     []byte              // the token response, with that token
 			)
 			authorization = map[string]string{}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1338,14 +1508,14 @@ func TestFixtureDiscovery(t *testing.T) {
 					tokenRequests = append(tokenRequests, [2]string{u, r.PostForm.Get("resource")})
 					mu.Unlock()
 					w.Header().Set("Content-Type", MediaJSON)
-					_, _ = w.Write(f.TokenResponse)
+					_, _ = w.Write(tokenJSON)
 				case r.Method == http.MethodGet && isDocument:
 					for k, vs := range doc.header {
 						w.Header()[k] = vs
 					}
 					w.WriteHeader(doc.status)
 					_, _ = w.Write(doc.body)
-				case u == sub(c.Request) && r.Header.Get("Authorization") != "Bearer token-1":
+				case u == sub(c.Request) && r.Header.Get("Authorization") != "Bearer "+accessToken:
 					for k, v := range c.Challenge {
 						w.Header().Set(k, sub(v))
 					}
@@ -1359,6 +1529,23 @@ func TestFixtureDiscovery(t *testing.T) {
 			}))
 			defer srv.Close()
 			sub = strings.NewReplacer("{A}", srv.URL, "{B}", strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)).Replace
+			var tokenBody map[string]any
+			if err := json.Unmarshal(f.TokenResponse, &tokenBody); err != nil {
+				t.Fatal(err)
+			}
+			accessToken, _ = tokenBody["access_token"].(string)
+			switch {
+			case c.AccessToken != nil:
+				accessToken = *c.AccessToken
+			case len(c.AccessTokenClaims) > 0:
+				enc := base64.RawURLEncoding.EncodeToString
+				accessToken = enc([]byte(`{"alg":"ES256","typ":"at+jwt"}`)) + "." + enc([]byte(sub(string(c.AccessTokenClaims)))) + ".c2ln"
+			}
+			tokenBody["access_token"] = accessToken
+			var err error
+			if tokenJSON, err = json.Marshal(tokenBody); err != nil {
+				t.Fatal(err)
+			}
 			documents = map[string]cannedResponse{}
 			for u, d := range c.Documents {
 				headers := map[string]json.RawMessage{}
@@ -1412,7 +1599,7 @@ func TestFixtureDiscovery(t *testing.T) {
 					t.Fatalf("then %s: %v", u, err)
 				}
 				mu.Lock()
-				if sent := authorization[u] == "Bearer token-1"; sent != then.SendsToken {
+				if sent := authorization[u] == "Bearer "+accessToken; sent != then.SendsToken {
 					t.Errorf("then %s: token sent %v, want %v", u, sent, then.SendsToken)
 				}
 				mu.Unlock()

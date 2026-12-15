@@ -88,12 +88,13 @@ func ExampleDIDKeyFromPublicKey() {
 
 func ExampleNewAccessRequest() {
 	req := lws.NewAccessRequest("https://storage.example/",
-		lws.NewAccessPolicy("https://id.example/agent", lws.ActionRead).
-			WithTarget("StorageResource", "https://storage.example/root/projects/").
-			WithConstraints(lws.PurposeConstraint("https://purpose.example/collaboration")))
+		lws.NewAccessPolicy(
+			lws.NewPermission("https://id.example/agent", lws.ActionRead).
+				WithTargets(lws.CollectionTarget("https://storage.example/root/projects/")).
+				WithConstraints(lws.PurposeConstraint("https://purpose.example/collaboration"))))
 	out, _ := json.Marshal(req)
 	fmt.Println(string(out))
-	// Output: {"@context":["https://www.w3.org/ns/lws/v1"],"access":[{"type":["AccessPolicy"],"action":["read"],"assignee":"https://id.example/agent","target":{"type":"StorageResource","value":["https://storage.example/root/projects/"]},"constraint":[{"leftOperand":"purpose","operator":"eq","rightOperand":"https://purpose.example/collaboration"}]}],"storage":"https://storage.example/","type":["AccessRequest"]}
+	// Output: {"@context":["https://www.w3.org/ns/lws/v1","https://www.w3.org/ns/lws/odrl/v1"],"access":[{"type":["Request"],"profile":"https://www.w3.org/TR/lws10-odrl-profile/","permission":[{"action":["read"],"assignee":"https://id.example/agent","target":{"type":"AssetCollection","source":"https://storage.example/root/projects/"},"constraint":[{"leftOperand":"purpose","operator":"eq","rightOperand":{"id":"https://purpose.example/collaboration"}}]}]}],"storage":"https://storage.example/","type":["AccessRequest"]}
 }
 
 func ExampleWebhookVerifier_Handler() {

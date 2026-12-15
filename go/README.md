@@ -3,16 +3,18 @@
 A Go client for the W3C **Linked Web Storage (LWS)** protocol — the LWS 1.0 core protocol plus the
 OpenID Connect, SAML 2.0 and self-signed (Controlled Identifier / `did:key`) authentication suites,
 Webhook notifications, access requests/grants and the Type Index / Type Search services — targeting
-the W3C LWS Working Group specifications as of 2026-12-14 (`w3c/lws-protocol` commit `dee55cc`: the
-core protocol's editor's draft of 14 December 2026, which gives metadata a section of its own, with
-linksets, description resources and exposed metadata).
+the W3C LWS Working Group specifications as of 2026-12-15 (`w3c/lws-protocol` commit `c7e94f0`: the
+core protocol's editor's draft of 15 December 2026, which gives metadata a section of its own, with
+linksets, description resources and exposed metadata; the LWS OAuth Profile, whose `401` names a realm,
+the access token's audience; and the LWS ODRL Access Profile, whose policies are ODRL Requests and
+Agreements).
 
 * Zero dependencies — only the Go standard library (`net/http`, `encoding/json`, `crypto/*`, `iter`).
 * `context.Context` on every network call, lazy pagination with `iter.Seq2`, `errors.Is` /
   `errors.As`-friendly errors.
 * Transparent OAuth 2.0 token exchange, found through protected resource metadata (RFC 9728) and
-  the discovery checks of the LWS OAuth Profile (`lws10-oauth`), with per-storage token caching and
-  single-flight refresh.
+  the discovery and audience checks of the LWS OAuth Profile (`lws10-oauth`), with per-realm token
+  caching and single-flight refresh.
 * RFC 9421 / RFC 9530 webhook signature verification with an `http.Handler` helper.
 * MIT licensed.
 
@@ -106,7 +108,7 @@ Each method documents the options it honours.
 | Metadata | `LinksetURL`, `ReadLinkset`, `ReadLinksetAt` (→ `*LinksetDocument`), `UpdateLinkset`, `PatchLinkset`; `Linkset` model with `Links`, `Targets`, `TargetsFor`, `Add`, `Remove`; `DescriptionURL`, `ReadDescription` (→ `*Resource`, `text/turtle` unless `Accept` says otherwise) for the description resource |
 | Move | `Move(ctx, resourceURL, destinationURL)` (→ `*MoveResult`: `Location`, `Linkset`, `IdentifierPreserved`, `ETag`): reads the linkset and patches its `up` link, conditionally on its ETag; `MovePatch` builds that patch |
 | Notifications | `Subscribe`, `SubscribeWebhook`, `ListSubscriptions`, `GetSubscription`, `Unsubscribe`; `ParseNotification` (activities with `IsCreate()`, `IsUpdate()`, `IsDelete()`, `IsMove()`); `WebhookVerifier` (`Verify`, `VerifyRequest`, `Handler`) |
-| Access | `RequestAccess`, `ListAccessRequests`, `GetAccessRequest`, `CancelAccessRequest`, `GrantAccess`, `ListAccessGrants`, `GetAccessGrant`, `RevokeAccessGrant`; builders `NewAccessRequest`, `NewAccessGrant`, `NewAccessPolicy(...).WithTarget(...).WithConstraints(...)`, constraint helpers `PurposeConstraint`, `ClientConstraint`, `FormatAnyOf`, `TypeAnyOf`, `NotBefore`, `NotAfter`, … |
+| Access | `RequestAccess`, `ListAccessRequests`, `GetAccessRequest`, `CancelAccessRequest`, `GrantAccess`, `ListAccessGrants`, `GetAccessGrant`, `RevokeAccessGrant`; ODRL policies (`AccessPolicy{Types, UID, Profile, Permissions}`) built with `NewAccessRequest`, `NewAccessGrant`, `NewAccessPolicy(permissions...).WithUID(...)`, `NewPermission(assignee, actions...).WithTargets(...).WithAssigner(...).WithConstraints(...)`; targets `ResourceTarget(uri)`, `CollectionTarget(container, refinements...)`; constraint helpers `PurposeConstraint`, `ClientConstraint`, `NotBefore`, `NotAfter`, refinement helpers `FormatConstraint`, `FormatAnyOf`, `TypeConstraint`, `TypeAnyOf` |
 | Type index/search | `ReadTypeIndex`, `ListTypes`, `SearchTypes` (HTTP `QUERY`), `SearchPage`, `SearchAll`, `AcceptedQueryFormats`; `NewTypeQuery().AnyOf(...).AllOf(...).RelationAnyOf(rel, ...)` |
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
@@ -129,7 +131,7 @@ lws.MediaTurtle)` where the storage allows it.
 
 | Type | Suite / purpose |
 |---|---|
-| `TokenExchangeAuthenticator` | LWS flow: 401 challenge (`resource_metadata`) → protected resource metadata (RFC 9728) → storage description → AS metadata (`/.well-known/lws-configuration`) → RFC 8693 token exchange for the storage → retry; cached per (issuer, storage); options `AllowInsecureHTTP`, `AuthorizationServerFilter(issuer, storage)`, `HTTPClient`, `Clock` |
+| `TokenExchangeAuthenticator` | LWS flow: 401 challenge (`realm`, `resource_metadata`) → protected resource metadata (RFC 9728) → AS metadata (`/.well-known/lws-configuration`) → RFC 8693 token exchange for the URL requested → audience check against the realm → retry; cached per (issuer, realm); options `AllowInsecureHTTP`, `AuthorizationServerFilter(issuer, realm)`, `HTTPClient`, `Clock` |
 | `BearerTokenAuthenticator` | a known access token (optionally scoped to a realm) |
 | `OpenIDCredentials` | OpenID Connect ID tokens (`urn:ietf:params:oauth:token-type:id_token`) |
 | `SAMLCredentials` | SAML 2.0 assertions (`…:saml2`), `EncodeSAMLAssertion` |
@@ -143,24 +145,48 @@ Implement the two-method `Authenticator` interface for anything else (cookies, D
 
 #### What happens on a 401
 
-A storage answers `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` with rel
-`https://www.w3.org/ns/lws#storage`. Before it asks for a token, the `TokenExchangeAuthenticator`
+A resource server answers `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"` (the
+LWS OAuth Profile since 15 December 2026). Before it asks for a token, the `TokenExchangeAuthenticator`
 checks what the `401` told it against the URL that drew it (the LWS OAuth Profile's "Discovery
-Validation by a Client"): the metadata URL has the requested URL's scheme and authority (`SameOrigin`); the protected
-resource metadata (`FetchProtectedResourceMetadata`, `ProtectedResourceMetadata`) names exactly that
-URL (`SameResource`); and the root of the storage the `Link` names, read from its description (cached
-until `ClearTokens`), is on the same origin. The first of the metadata's `authorization_servers` that
-is `https` (or loopback, or `AllowInsecureHTTP`) and passes the filter is asked for a token whose
-`resource` is the storage. The retry of the request carries the token, even to a URL outside the
-storage and its root, as that URL has just passed the checks; later requests send it ahead only to URLs
-inside the storage and its root, and nowhere else (not across redirects either). None of these requests
-follows a redirect. A `401` that
-fails a check gets an `*AuthenticationError`, no token request, and does not cost the client the token
-it has.
+Validation by a Client"): the realm is an absolute URI; the metadata URL has the requested URL's scheme
+and authority (`SameOrigin`); and the protected resource metadata (`FetchProtectedResourceMetadata`,
+`ProtectedResourceMetadata`) names exactly that URL (`SameResource`). The first of the metadata's
+`authorization_servers` that is `https` (or loopback, or `AllowInsecureHTTP`) and passes the filter is
+asked for a token whose `resource` is the URL requested (RFC 8707). The token's `aud` must then include
+the realm, or the token is neither presented nor cached. The retry of the request carries the token,
+even to a URL outside the realm, as that URL has just passed the checks; later requests send it ahead
+only to URLs inside the realm, and nowhere else (not across redirects either), and a `401` outside the
+realm asks for a token of its own. None of these requests follows a redirect. A `401` that fails a check
+gets an `*AuthenticationError`, no token request, and does not cost the client the token it has.
+
+From servers of the drafts from 19 October to 14 December 2026, whose challenge has `resource_metadata`
+and no realm, the flow of those drafts is followed: the `401` links to the storage
+(`https://www.w3.org/ns/lws#storage`), whose root, read from its description (cached until
+`ClearTokens`), must be on the requested origin; the token's `resource` is the storage, and it is sent
+ahead to URLs inside the storage and its root.
 
 From servers of the drafts before 19 October 2026, which send `Bearer as_uri="…", realm="…"` and no
 `resource_metadata`, the challenge is still followed: the realm must contain the requested URL
 (`RealmContains`), and is then the token's `resource` and the only place it is sent.
+
+### Access requests and grants
+
+Each policy of an access request is an ODRL `Request`, and each policy of a grant an `Agreement`, made of
+permissions (the LWS ODRL Access Profile, `lws10-odrl-profile`). A target is one resource
+(`ResourceTarget`) or a container with everything in it, optionally narrowed by refinements
+(`CollectionTarget`); a grant's permissions name their assigner:
+
+```go
+permission := lws.NewPermission("https://id.example/agent", lws.ActionRead).
+	WithTargets(lws.CollectionTarget(photos, lws.FormatAnyOf("image/jpeg", "image/png"))).
+	WithConstraints(lws.PurposeConstraint("https://purpose.example/research"),
+		lws.NotAfter(time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)))
+reqURL, err := client.RequestAccess(ctx, reqSvc.ServiceEndpoint,
+	lws.NewAccessRequest(storage.ID, lws.NewAccessPolicy(permission)))
+```
+
+Policies of the drafts before 15 December 2026 (`AccessPolicy`, with their own action, assignee and
+target) still decode, as one permission each, and are written again in the new shape.
 
 ### Webhook receiver
 

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -981,18 +982,32 @@ func TestAccessAPI(t *testing.T) {
 	sd, _ := c.GetStorageDescription(ctx, s.URL("/"))
 	reqSvc, _ := sd.AccessRequestService()
 	grantSvc, _ := sd.AccessGrantService()
-	policy := NewAccessPolicy("did:key:zAgent", ActionRead).
-		WithTarget("StorageResource", s.URL("/root/")).
+	permission := NewPermission("did:key:zAgent", ActionRead).
+		WithTargets(CollectionTarget(s.URL("/root/"), FormatConstraint("text/plain")), ResourceTarget(s.URL("/root/a.txt"))).
 		WithConstraints(PurposeConstraint("https://purpose.example/collaboration"), ClientConstraint("https://app.example/id"))
-	req := NewAccessRequest(sd.ID, policy)
+	req := NewAccessRequest(sd.ID, NewAccessPolicy(permission))
 	req.Inbox = "https://id.example/inbox/"
 	reqURL, err := c.RequestAccess(ctx, reqSvc.ServiceEndpoint, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.GetAccessRequest(ctx, reqURL)
-	if err != nil || got.Storage != sd.ID || got.Inbox != req.Inbox || got.Access[0].Assignee != "did:key:zAgent" || len(got.Raw) == 0 {
+	if err != nil || got.Storage != sd.ID || got.Inbox != req.Inbox || len(got.Access) != 1 || len(got.Access[0].Permissions) != 1 ||
+		got.Access[0].Permissions[0].Assignee != "did:key:zAgent" || len(got.Access[0].Permissions[0].Targets) != 2 || len(got.Raw) == 0 {
 		t.Fatalf("request = %+v %v", got, err)
+	}
+	var sent struct {
+		Context []string `json:"@context"`
+		Access  []struct {
+			Type       []string
+			Profile    string
+			Permission []struct{ Target []json.RawMessage }
+		}
+	}
+	if err := json.Unmarshal(got.Raw, &sent); err != nil || !reflect.DeepEqual(sent.Context, []string{LWSContext, ODRLContext}) ||
+		!reflect.DeepEqual(sent.Access[0].Type, []string{TypeRequest}) || sent.Access[0].Profile != ODRLProfile ||
+		len(sent.Access[0].Permission[0].Target) != 2 {
+		t.Errorf("request sent as %s (%v)", got.Raw, err)
 	}
 	n := 0
 	for item, err := range c.ListAccessRequests(ctx, reqSvc.ServiceEndpoint) {
@@ -1006,7 +1021,10 @@ func TestAccessAPI(t *testing.T) {
 	if n != 1 {
 		t.Error("request not listed")
 	}
-	grantURL, err := c.GrantAccess(ctx, grantSvc.ServiceEndpoint, NewAccessGrant(sd.ID, policy))
+	if _, err := c.GrantAccess(ctx, grantSvc.ServiceEndpoint, NewAccessGrant(sd.ID, NewAccessPolicy(permission))); err == nil {
+		t.Error("grant without an assigner sent")
+	}
+	grantURL, err := c.GrantAccess(ctx, grantSvc.ServiceEndpoint, NewAccessGrant(sd.ID, NewAccessPolicy(permission.WithAssigner("did:key:zOwner"))))
 	if err != nil {
 		t.Fatal(err)
 	}

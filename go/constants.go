@@ -121,12 +121,34 @@ const (
 	WellKnownOAuthProtectedResource = "/.well-known/oauth-protected-resource"
 )
 
-// Access requests and grants (ODRL-based Access Profile).
+// Access requests and grants (lws10-access), with the LWS ODRL Access
+// Profile (lws10-odrl-profile).
 const (
+	// ODRLProfile is the LWS ODRL Access Profile: a policy's profile, and the
+	// access services' conformsTo.
+	ODRLProfile = "https://www.w3.org/TR/lws10-odrl-profile/"
+	// ODRLContext is the LWS ODRL Access Profile's JSON-LD context.
+	ODRLContext = "https://www.w3.org/ns/lws/odrl/v1"
+	// AccessProfile is the access profile of the drafts before 15 December
+	// 2026.
+	//
+	// Deprecated: use ODRLProfile.
 	AccessProfile     = LWSNamespace + "AccessProfile"
 	TypeAccessRequest = "AccessRequest"
 	TypeAccessGrant   = "AccessGrant"
-	TypeAccessPolicy  = "AccessPolicy"
+	// TypeRequest is the ODRL policy type of an access request's policies.
+	TypeRequest = "Request"
+	// TypeAgreement is the ODRL policy type of an access grant's policies.
+	TypeAgreement = "Agreement"
+	// TypeAssetCollection is a container target with its members.
+	TypeAssetCollection = "AssetCollection"
+	// TypeAccessPolicy is the policy type of the drafts before 15 December
+	// 2026, still read.
+	//
+	// Deprecated: policies are ODRL Requests and Agreements.
+	TypeAccessPolicy = "AccessPolicy"
+	// XSDDateTime is the datatype of a dateTime right operand.
+	XSDDateTime = "xsd:dateTime"
 
 	ActionRead   = "read"
 	ActionModify = "modify"
