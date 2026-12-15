@@ -20,7 +20,18 @@ public object Vocabulary {
     public const val WELL_KNOWN_LWS_CONFIGURATION: String = "/.well-known/lws-configuration"
     public const val WELL_KNOWN_OAUTH_PROTECTED_RESOURCE: String = "/.well-known/oauth-protected-resource"
     public const val OPENID_PROVIDER_SERVICE: String = "https://www.w3.org/ns/lws#OpenIdProvider"
+    /** The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`. */
+    public const val ODRL_PROFILE: String = "https://www.w3.org/TR/lws10-odrl-profile/"
+
+    /** The JSON-LD context of the LWS ODRL Access Profile. */
+    public const val ODRL_CONTEXT: String = "https://www.w3.org/ns/lws/odrl/v1"
+
+    /** The access profile of the drafts before 15 December 2026, still recognised. */
+    @Deprecated("The access profile is the ODRL profile since 15 December 2026", ReplaceWith("Vocabulary.ODRL_PROFILE"))
     public const val ACCESS_PROFILE: String = "https://www.w3.org/ns/lws#AccessProfile"
+
+    /** The datatype of a `dateTime` constraint's right operand. */
+    public const val XSD_DATE_TIME: String = "xsd:dateTime"
     public const val PUBLIC_AGENT: String = "http://xmlns.com/foaf/0.1/Agent"
 
     /** The full IRI of a type value: `Container` and `lws:Container` become `https://www.w3.org/ns/lws#Container`. */
@@ -66,6 +77,18 @@ public object ResourceType {
     public const val TYPE_INDEX: String = "TypeIndex"
     public const val ACCESS_REQUEST: String = "AccessRequest"
     public const val ACCESS_GRANT: String = "AccessGrant"
+
+    /** An ODRL policy in an access request. */
+    public const val ODRL_REQUEST: String = "Request"
+
+    /** An ODRL policy in an access grant. */
+    public const val AGREEMENT: String = "Agreement"
+
+    /** A container target with its members. */
+    public const val ASSET_COLLECTION: String = "AssetCollection"
+
+    /** The policy type of the drafts before 15 December 2026, still read. */
+    @Deprecated("Policies are ODRL Request and Agreement policies since 15 December 2026")
     public const val ACCESS_POLICY: String = "AccessPolicy"
 }
 

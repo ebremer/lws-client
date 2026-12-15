@@ -1,12 +1,12 @@
 # LWS Client for Kotlin
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-12-14 (the drafts of 14 December 2026, `w3c/lws-protocol` commit `dee55cc`, with
-the core editor's draft of 14 December 2026): discovery, resources and containers, moves between containers, linkset
+specifications, as they stood on 2026-12-15 (the drafts of 15 December 2026, `w3c/lws-protocol` commit `c7e94f0`, with
+the core editor's draft of 15 December 2026): discovery, resources and containers, moves between containers, linkset
 metadata and description resources, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token
-exchange with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites,
-webhook notifications with RFC 9421 signature verification, access requests and grants, and the type index / type
-search services.
+exchange for the realm of a `401` with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`)
+authentication suites, webhook notifications with RFC 9421 signature verification, access requests and grants with
+the ODRL access profile, and the type index / type search services.
 
 * Kotlin 2.2 or later on JDK 17 or later; depends on kotlinx-coroutines and kotlinx-serialization-json only
 * Operations are `suspend` functions, cancelled with the coroutine that calls them; options are named arguments
@@ -109,7 +109,7 @@ signed notifications). Run them with `./gradlew -q quickstart --args=http://loca
 | Description resources | `descriptionUrl`, `readDescription` (`accept =`, `text/turtle` by default); replace one with `update(url, turtle, MediaType.TURTLE)` |
 | Moving | `move(resource, destination)` (`ifMatch =`), a `MoveResult`; whether the storage allows it is `StorageDescription.moveCapability()` |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `WebhookVerifier` |
-| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant` |
+| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; ODRL policies (`AccessPolicy`) of `Permission`s with `AccessTarget`s and `Constraint`s |
 | Type index and search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats` |
 | Anything else | `request(method, url, body, contentType)` through the same authentication and redirect pipeline |
 
@@ -211,22 +211,27 @@ activities (`activity.isMove`, with `origin` and `target`).
 
 ## Authentication
 
-`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile (`lws10-oauth`). A `401` carries
-`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage that holds the resource; before it asks
-for a token, the authenticator checks that the protected resource metadata (RFC 9728) is on the requested origin,
-reads it and checks that it describes the URL requested, reads the storage description and checks that the storage
-root is on the requested origin too. Then it takes the first authorization server of the metadata that uses HTTPS
-(loopback hosts excepted) and that your `authorizationServerFilter` accepts, reads the server's metadata, exchanges
-a subject token for an access token for the storage, and sends the request once more. None of these requests follows
-a redirect, and a check that fails stops the flow before any credential is sent, without dropping a token that still
-works. Tokens are reused for every URL inside the storage and its root until 30 seconds before they expire, and are
-not sent ahead anywhere else, redirects included (the retry of a request whose own challenge passed the checks
-carries it). Concurrent requests that meet the same challenge share one exchange. Storage descriptions are cached
-until `clear()`.
+`TokenExchangeAuthenticator` runs the flow of the LWS OAuth Profile (`lws10-oauth`, as it stands since 15 December
+2026). A `401` carries `WWW-Authenticate: Bearer realm="…", resource_metadata="…"`, the realm being the protection
+space of the resource and the audience of a token for it. Before it asks for a token, the authenticator checks that
+the realm is an absolute URI and that the protected resource metadata (RFC 9728) is on the requested origin, reads it
+and checks that it describes the URL requested. Then it takes the first authorization server of the metadata that
+uses HTTPS (loopback hosts excepted) and that your `authorizationServerFilter` accepts, reads the server's metadata,
+exchanges a subject token for an access token for the URL requested (`resource`, RFC 8707), checks that the token's
+`aud` includes the realm (it presents no other token), and sends the request once more. None of these requests
+follows a redirect, and a check that fails stops the flow before any credential is sent, without dropping a token
+that still works. Tokens are reused for every URL inside the realm until 30 seconds before they expire, and are not
+sent ahead anywhere else, redirects included (the retry of a request whose own challenge passed the checks carries
+it); a `401` outside the realm gets a token of its own, since the authorization server's mapping of each URL to its
+realm is half of the realm binding. Concurrent requests that meet the same challenge share one exchange.
 
-The `Bearer as_uri="…", realm="…"` challenge of the drafts before 19 October 2026 is still followed, for servers
-that have not moved to RFC 9728: the request must lie inside the realm, and the realm is the token's resource and
-scope.
+The challenges of earlier drafts are still followed. One with `resource_metadata` and no realm (the drafts from 19
+October to 14 December 2026) also needs a `Link` to the storage that holds the resource: the authenticator reads the
+storage description and checks that the storage root is on the requested origin, asks for a token for the storage,
+reuses it for every URL inside the storage and its root, and reuses it for a later `401` outside them too. Storage
+descriptions are cached until `clear()`. The `Bearer as_uri="…", realm="…"` challenge of the drafts before 19 October
+2026, for servers that have not moved to RFC 9728, needs the request to lie inside the realm, which is then the
+token's resource and scope.
 
 | Suite | Credentials |
 |---|---|
@@ -238,9 +243,38 @@ scope.
 
 Keys round-trip as JWKs (`key.jwk()` and `SigningKey.fromJwk(jwk)`) and convert to and from JCA key pairs
 (`SigningKey.of(keyPair)`, `key.toKeyPair()`). Options of the flow: `allowInsecureHttp =` (testing only),
-`authorizationServerFilter =` (`{ issuer, storage -> … }`: decide which servers may receive your credentials),
+`authorizationServerFilter =` (`{ issuer, audience -> … }`: decide which servers may receive your credentials for a
+token whose audience is the realm, or the storage of the earlier drafts),
 `refreshMargin =`, `timeout =`, `transport =`, `clock =`. A credential provider is asked with a `CredentialContext`
-of `issuer`, `storage` and the server's `metadata`. Keys, tokens and credentials stay out of `toString()`.
+of `issuer`, `storage` (the token's audience: the realm, or the storage) and the server's `metadata`. Keys, tokens and credentials stay out of `toString()`.
+
+## Access requests and grants
+
+The policies of access requests and grants follow the LWS ODRL Access Profile (`lws10-odrl-profile`, an ODRL profile
+since 15 December 2026). A request's policies are ODRL `Request`s and a grant's `Agreement`s, written with the
+profile's URL (`Vocabulary.ODRL_PROFILE`) and the context `Vocabulary.ODRL_CONTEXT`. Each is made of `Permission`s:
+actions, an assignee (`Vocabulary.PUBLIC_AGENT` for everyone), in a grant an assigner, one or more targets and
+constraints. A target is one Storage Resource (`AccessTarget.resource(uri)`; a container as a single resource does
+not cover its members) or the asset collection of a container (`AccessTarget.collection(container, refinements…)`):
+the container and everything in it that passes every refinement.
+
+```kotlin
+val permission = Permission(
+    actions = listOf(AccessAction.READ),
+    assignee = "https://id.example/agent",
+    targets = listOf(AccessTarget.collection("https://storage.example/photos/", Constraint.formatAnyOf("image/jpeg", "image/png"))),
+    constraints = listOf(Constraint.purpose("https://purpose.example/research"), Constraint.notAfter("2027-06-01T00:00:00Z")),
+)
+val location = client.requestAccess(requests, AccessRequest(storage.id, listOf(AccessPolicy(listOf(permission)))))
+// A grant's permissions name their assigner.
+client.grantAccess(grants, AccessGrant(storage.id, listOf(AccessPolicy(listOf(Permission(permission.actions, permission.assignee, permission.targets, assigner = owner))))))
+```
+
+`Constraint`'s factories write a URI as a node object (`purpose`, `type`: `{"id": …}`), a date-time as a value object
+(`notBefore`, `notAfter`: `{"@value": …, "type": "xsd:dateTime"}`), and a client identifier or media type as a string;
+`format` and `type` are refinements of an asset collection. A policy of the drafts before 15 December 2026 (type
+`AccessPolicy`, with its own action, assignee, target and constraints) still parses, as a policy of one permission
+whose targets are single resources, and is written again in the new shape.
 
 ## Webhooks
 

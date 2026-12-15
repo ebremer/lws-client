@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.net.URI
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -42,7 +43,20 @@ class DiscoveryFixtureTest {
         }
     }
 
-    private suspend fun run(case: JsonObject, a: String, tokenResponse: JsonObject) {
+    /** The JWT of a case's `accessTokenClaims`: header `{"alg":"ES256","typ":"at+jwt"}`, signature segment `c2ln`. */
+    private fun jwt(claims: JsonElement): String {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val part = { e: JsonElement -> encoder.encodeToString(e.toString().toByteArray(Charsets.UTF_8)) }
+        return part(JsonObject(mapOf("alg" to JsonPrimitive("ES256"), "typ" to JsonPrimitive("at+jwt")))) + "." + part(claims) + ".c2ln"
+    }
+
+    private suspend fun run(case: JsonObject, a: String, sharedTokenResponse: JsonObject) {
+        // The case's access token: its own, a JWT of its claims, or the shared token-1.
+        val accessToken = (case["accessToken"] as? JsonPrimitive)?.content
+            ?: case["accessTokenClaims"]?.let(::jwt)
+            ?: sharedTokenResponse.str("access_token")
+        val tokenResponse = JsonObject(sharedTokenResponse + ("access_token" to JsonPrimitive(accessToken)))
+        val bearer = "Bearer $accessToken"
         val request = case.str("request")
         val challenge = case.obj("challenge").entries.map { it.key to it.value.str }.toTypedArray()
         val documents = case.obj("documents")
@@ -54,7 +68,7 @@ class DiscoveryFixtureTest {
             val document = documents[u] as? JsonObject
             when {
                 r.method == "POST" && u == "$a/as/token" -> response(r, 200, "Content-Type" to "application/json", body = tokenResponse)
-                u == request && r.headers["authorization"] == "Bearer token-1" -> response(r, 200, "Content-Type" to "text/plain", body = "ok")
+                u == request && r.headers["authorization"] == bearer -> response(r, 200, "Content-Type" to "text/plain", body = "ok")
                 u == request -> response(r, 401, *challenge)
                 later && then.any { it.str("request") == u } -> response(r, 200, "Content-Type" to "text/plain", body = "ok")
                 r.method == "GET" && document != null -> response(
@@ -69,7 +83,7 @@ class DiscoveryFixtureTest {
         when (val outcome = expected.str("outcome")) {
             "ok" -> {
                 assertEquals("ok", client.read(URI(request)).text())
-                assertEquals(listOf(null, "Bearer token-1"), transport.requests.filter { it.url == URI(request) }.map { it.headers["authorization"] }, "retried once")
+                assertEquals(listOf(null, bearer), transport.requests.filter { it.url == URI(request) }.map { it.headers["authorization"] }, "retried once")
             }
             "AuthenticationError" -> assertFailsWith<AuthenticationException> { client.read(URI(request)) }
             "UnauthorizedError" -> assertFailsWith<UnauthorizedException> { client.read(URI(request)) }
@@ -89,7 +103,7 @@ class DiscoveryFixtureTest {
         later = true
         for (t in then) {
             assertEquals("ok", client.read(URI(t.str("request"))).text())
-            assertEquals(if (t.flag("sendsToken")) "Bearer token-1" else null, transport.last.headers["authorization"], t.str("request"))
+            assertEquals(if (t.flag("sendsToken")) bearer else null, transport.last.headers["authorization"], t.str("request"))
         }
     }
 }

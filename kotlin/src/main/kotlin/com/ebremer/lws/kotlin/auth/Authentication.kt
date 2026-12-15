@@ -357,19 +357,24 @@ public class AccessToken(public val value: String, public val expiresAt: Instant
 
 /**
  * The LWS authorization flow (the LWS OAuth Profile, lws10-oauth: "Authorization Server Discovery" and "Discovery
- * Validation by a Client"). On a `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the
- * storage, it checks that the metadata is on the requested origin, reads it (RFC 9728) and checks that it describes the
- * URL requested, reads the storage's description and checks that the storage root is on the requested origin, takes
- * the first authorization server that uses HTTPS and that the filter accepts, reads its metadata, exchanges a subject
- * token from [credentials] for an access token for the storage (OAuth 2.0 token exchange, RFC 8693), and has the
- * request sent again with it. A check that fails stops the flow before anything more is fetched or any credential is
- * sent. The `as_uri` and `realm` challenge of the drafts before 19 October 2026 is still followed, once the realm
- * contains the request.
+ * Validation by a Client"). On a `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"` (the profile
+ * since 15 December 2026) it checks that the realm is an absolute URI and the metadata is on the requested origin,
+ * reads the metadata (RFC 9728) and checks that it describes the URL requested, takes the first authorization server
+ * that uses HTTPS and that the filter accepts, reads its metadata, exchanges a subject token from [credentials] for an
+ * access token for the URL requested (OAuth 2.0 token exchange, RFC 8693; `resource` per RFC 8707), checks that the
+ * token's `aud` includes the realm (it presents no other), and has the request sent again with it. A check that fails
+ * stops the flow before anything more is fetched or any credential is sent (or, for the audience, presented).
  *
- * Tokens are cached per (authorization server, storage), sent proactively to URLs inside the storage and its root (the
- * realm, for the earlier challenge), and refreshed [refreshMargin] before they expire. Outside those, a token goes
- * only with the retry of a request whose challenge passed the checks; a later `401` there reuses the cached token.
- * Concurrent requests share one exchange. Storage descriptions are cached too, until [clear].
+ * The challenges of earlier drafts are still followed: `resource_metadata` without a realm (the drafts from 19 October
+ * to 14 December 2026: the token is for the storage the `401` links to, whose root must be on the requested origin),
+ * and `as_uri` and `realm` without `resource_metadata` (the drafts before 19 October), once the realm contains the
+ * request.
+ *
+ * Tokens are cached per (authorization server, realm or storage), sent proactively to URLs inside the realm (or the
+ * storage and its root), and refreshed [refreshMargin] before they expire. Outside those, a token goes only with the
+ * retry of a request whose challenge passed the checks. A later `401` there reuses the cached token of a storage, but
+ * asks for a new token of a realm, since the authorization server's mapping of the URL to its realm is half of the
+ * realm binding. Concurrent requests share one exchange. Storage descriptions are cached too, until [clear].
  *
  * ```kotlin
  * val client = LwsClient(authenticator = TokenExchangeAuthenticator(SelfSignedCredentials.didKey(SigningKey.generateP256())))
@@ -377,7 +382,8 @@ public class AccessToken(public val value: String, public val expiresAt: Instant
  *
  * @param allowInsecureHttp allow plain-HTTP authorization servers beyond loopback hosts (testing only)
  * @param authorizationServerFilter decides whether to trust an authorization server (its issuer, first argument) for a
- *     storage (second) before any credential is sent to it. A malicious storage can name any server: self-signed tokens
+ *     token whose audience is the second argument (the realm URI, or the storage of the earlier drafts) before any
+ *     credential is sent to it. A malicious storage can name any server: self-signed tokens
  *     are audience-bound to it, but static OpenID or SAML tokens may not be, so use this filter or
  *     audience-restricted tokens.
  * @param transport for discovery, metadata and token requests; it must not follow redirects
@@ -398,8 +404,12 @@ public class TokenExchangeAuthenticator(
     /** A token and its scopes, the URLs it is sent to without a challenge: the storage and its root, or the realm. */
     private class Entry(val storage: String, val scopes: List<String>, val token: AccessToken)
 
-    /** Where a challenge leads: the authorization server, the storage to ask it a token for, and the token's scopes. */
-    private class Grant(val issuer: String, val storage: String, val scopes: List<String>)
+    /**
+     * Where a challenge leads: the authorization server, the token's audience (the realm URI, or the storage of the
+     * earlier drafts), the token's scopes, the token request's `resource` (the URL requested in the realm flow, else
+     * the audience), and the realm whose presence in the token's `aud` is checked (realm flow only).
+     */
+    private class Grant(val issuer: String, val storage: String, val scopes: List<String>, val resource: String = storage, val realm: String? = null)
 
     /** (issuer, storage) → token. */
     private val tokens = ConcurrentHashMap<String, Entry>()
@@ -440,22 +450,27 @@ public class TokenExchangeAuthenticator(
         // Every check, and the authorization server metadata, comes before the cached token the request carried is
         // touched: a decoy challenge must not evict a working token.
         val grant = when {
+            discovery != null && discovery.realm != null -> realmFlowGrant(request.url, discovery.resourceMetadata!!, discovery.realm!!)
             discovery != null -> discover(request.url, discovery.resourceMetadata!!, response.headers)
             realmChallenge != null -> realmGrant(request.url, realmChallenge.asUri!!, realmChallenge.realm!!)
             else -> return false
         }
         serverMetadata(grant.issuer)
         val key = key(grant.issuer, grant.storage)
+        // A token for a realm is reused only inside its scope: elsewhere the authorization server's mapping of the URL
+        // to the realm, half of the realm binding, needs a token request of its own.
+        val reusable = grant.realm == null || grant.scopes.any { Urls.contains(it, request.url.toString()) }
         locks.computeIfAbsent(key) { Mutex() }.withLock {
             val cached = tokens[key]
             when {
                 cached == null -> exchange(grant)
                 request.headers["Authorization"]?.let { carries(it, cached.token) } == true -> {
-                    // The storage refused the token this request carried: exchange it for another, once.
+                    // The server refused the token this request carried: exchange it for another, once.
                     tokens.remove(key)
                     exchange(grant)
                 }
                 !cached.token.isValid(clock.instant(), refreshMargin) -> exchange(grant)
+                !reusable -> exchange(grant)
                 // A token obtained otherwise (accessToken) is sent ahead to the storage root too, now that it is known.
                 !cached.scopes.containsAll(grant.scopes) -> {
                     tokens[key] = Entry(grant.storage, (cached.scopes + grant.scopes).distinct(), cached.token)
@@ -530,6 +545,30 @@ public class TokenExchangeAuthenticator(
         throw AuthenticationException("No authorization server of $metadataUrl is acceptable: ${refusals.joinToString("; ")}")
     }
 
+    /**
+     * The realm flow (the LWS OAuth Profile since 15 December 2026): the realm is an absolute URI, the metadata is on
+     * the requested origin and describes the URL requested. No storage description is read; the token request names
+     * the URL requested, and the token's audience is checked against the realm once it is issued.
+     */
+    private suspend fun realmFlowGrant(url: URI, resourceMetadata: String, realm: String): Grant {
+        val requested = url.toString()
+        if (!Urls.hasScheme(realm)) throw AuthenticationException("The realm $realm of the 401 for $requested is not an absolute URI")
+        val metadataUrl = Urls.resolve(resourceMetadata, requested)?.takeIf(Urls::isHttp)
+            ?: throw AuthenticationException("The challenge resource_metadata is not a URL: $resourceMetadata")
+        if (!Urls.sameOrigin(metadataUrl, requested)) {
+            throw AuthenticationException("The protected resource metadata $metadataUrl is not on the origin of $requested")
+        }
+        val prm = protectedResourceMetadata(metadataUrl)
+        if (!Urls.sameResource(prm.resource, requested)) {
+            throw AuthenticationException("The protected resource metadata $metadataUrl describes ${prm.resource}, not $requested")
+        }
+        val refusals = mutableListOf<String>()
+        for (issuer in prm.authorizationServers) {
+            refusals += refusal(issuer, realm) ?: return Grant(issuer, realm, listOf(realm), resource = requested, realm = realm)
+        }
+        throw AuthenticationException("No authorization server of $metadataUrl is acceptable for the realm $realm: ${refusals.joinToString("; ")}")
+    }
+
     /** The challenge of the drafts before 19 October 2026: the realm must contain the request, and is the storage. */
     private fun realmGrant(url: URI, asUri: String, realm: String): Grant {
         if (!Urls.isHttp(asUri)) throw AuthenticationException("The challenge as_uri is not an absolute URL: $asUri")
@@ -559,7 +598,7 @@ public class TokenExchangeAuthenticator(
         val subjectToken = credentials.subjectToken(CredentialContext(grant.issuer, grant.storage, md))
         val form = listOf(
             "grant_type" to Vocabulary.GRANT_TYPE_TOKEN_EXCHANGE,
-            "resource" to grant.storage,
+            "resource" to grant.resource,
             "subject_token" to subjectToken,
             "subject_token_type" to type,
         ).joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, Charsets.UTF_8) }
@@ -589,6 +628,10 @@ public class TokenExchangeAuthenticator(
             AccessToken.fromTokenResponse(json, clock.instant())
         } catch (e: AuthenticationException) {
             throw AuthenticationException(e.message ?: "Invalid token response", status = r.status, cause = e)
+        }
+        // The audience check (client MUST): a token whose aud does not include the realm is neither presented nor kept.
+        if (grant.realm != null && !audienceIncludes(token.value, grant.realm)) {
+            throw AuthenticationException("The access token from ${grant.issuer} for ${grant.resource} is not for the realm ${grant.realm}", status = r.status)
         }
         tokens[key(grant.issuer, grant.storage)] = Entry(grant.storage, grant.scopes, token)
         return token
@@ -685,6 +728,21 @@ public class TokenExchangeAuthenticator(
 
     private fun requireSecure(url: String, what: String) {
         if (!isSecure(url)) throw AuthenticationException("Refusing to use the insecure $what $url (HTTPS required)")
+    }
+
+    /** Whether a token's `aud` (a string or an array of strings) includes [realm], compared as a metadata resource is. */
+    private fun audienceIncludes(token: String, realm: String): Boolean {
+        val aud = try {
+            Jwt.decodeClaims(token)["aud"]
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val values = when (aud) {
+            is JsonPrimitive -> listOfNotNull(aud.takeIf { it.isString }?.content)
+            is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            else -> emptyList()
+        }
+        return values.any { Urls.sameResource(realm, it) }
     }
 
     /** Whether an `Authorization` header carries the token (compared in constant time). */

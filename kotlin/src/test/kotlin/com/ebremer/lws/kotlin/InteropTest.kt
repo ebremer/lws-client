@@ -5,6 +5,7 @@ import com.ebremer.lws.kotlin.access.AccessGrant
 import com.ebremer.lws.kotlin.access.AccessPolicy
 import com.ebremer.lws.kotlin.access.AccessRequest
 import com.ebremer.lws.kotlin.access.AccessTarget
+import com.ebremer.lws.kotlin.access.Permission
 import com.ebremer.lws.kotlin.access.Constraint
 import com.ebremer.lws.kotlin.auth.SelfSignedCredentials
 import com.ebremer.lws.kotlin.auth.SigningKey
@@ -140,14 +141,19 @@ class InteropTest {
         }
 
         // 12. Access requests and grants.
-        val policy = AccessPolicy(listOf(AccessAction.READ), me.agent, AccessTarget.containers(c.toString()), listOf(Constraint.purpose("https://purpose.example/interop")))
-        val requestUrl = client.requestAccess(requests, AccessRequest(URI("$base/"), listOf(policy)))
+        val permission = Permission(listOf(AccessAction.READ), me.agent, listOf(AccessTarget.collection(c.toString())), listOf(Constraint.purpose("https://purpose.example/interop")))
+        val requestUrl = client.requestAccess(requests, AccessRequest(URI("$base/"), listOf(AccessPolicy(listOf(permission)))))
         val got = client.getAccessRequest(requestUrl)
         assertEquals(URI("$base/"), got.storage)
-        assertEquals(me.agent, got.access[0].assignee)
+        assertEquals(Vocabulary.ODRL_PROFILE, got.access[0].profile)
+        assertEquals(me.agent, got.access[0].permissions[0].assignee)
+        assertEquals(c.toString(), got.access[0].permissions[0].targets[0].source)
         assertTrue(requestUrl in client.listAccessRequests(requests).map { it.id }.toList())
-        val grantUrl = client.grantAccess(grants, AccessGrant(URI("$base/"), listOf(policy)))
-        assertEquals(listOf("read"), client.getAccessGrant(grantUrl).access[0].actions)
+        val agreement = Permission(listOf(AccessAction.READ), me.agent, listOf(AccessTarget.collection(c.toString())), assigner = me.agent)
+        val grantUrl = client.grantAccess(grants, AccessGrant(URI("$base/"), listOf(AccessPolicy(listOf(agreement)))))
+        val gotGrant = client.getAccessGrant(grantUrl)
+        assertEquals(listOf("Agreement"), gotGrant.access[0].types)
+        assertEquals(listOf("read"), gotGrant.access[0].permissions[0].actions)
         client.revokeAccessGrant(grantUrl)
         client.cancelAccessRequest(requestUrl)
 

@@ -6,6 +6,7 @@ import com.ebremer.lws.kotlin.access.AccessGrant
 import com.ebremer.lws.kotlin.access.AccessPolicy
 import com.ebremer.lws.kotlin.access.AccessRequest
 import com.ebremer.lws.kotlin.access.AccessTarget
+import com.ebremer.lws.kotlin.access.Permission
 import com.ebremer.lws.kotlin.http.HttpRequest
 import com.ebremer.lws.kotlin.http.HttpResponse
 import com.ebremer.lws.kotlin.http.Link
@@ -411,17 +412,21 @@ class ClientHttpTest {
                 else -> response(r, 204)
             }
         }
-        val policy = AccessPolicy(listOf("read"), "did:key:zDnae", AccessTarget.containers(S + "c/"))
-        val location = client.requestAccess(s("access/requests/"), AccessRequest(s(), listOf(policy)))
+        val permission = Permission(listOf("read"), "did:key:zDnae", listOf(AccessTarget.collection(S + "c/")))
+        val location = client.requestAccess(s("access/requests/"), AccessRequest(s(), listOf(AccessPolicy(listOf(permission)))))
         assertEquals(s("access/requests/r1"), location)
         assertEquals(listOf(LWS_JSONLD, ACCEPT_LWS_JSONLD), listOf(t.last.headers["content-type"], t.last.headers["accept"]))
         assertEquals(
-            """{"@context":["https://www.w3.org/ns/lws/v1"],"type":["AccessRequest"],"storage":"https://storage.example/","access":[{"type":["AccessPolicy"],"action":["read"],"assignee":"did:key:zDnae","target":{"type":"Container","value":["https://storage.example/c/"]}}]}""",
+            """{"@context":["https://www.w3.org/ns/lws/v1","https://www.w3.org/ns/lws/odrl/v1"],"type":["AccessRequest"],"storage":"https://storage.example/",""" +
+                """"access":[{"type":["Request"],"profile":"https://www.w3.org/TR/lws10-odrl-profile/","permission":[{"action":["read"],"assignee":"did:key:zDnae",""" +
+                """"target":{"type":"AssetCollection","source":"https://storage.example/c/"}}]}]}""",
             t.last.text,
         )
         assertEquals(fx.obj("request"), client.getAccessRequest(location).raw)
         assertEquals(ACCEPT_LWS_JSONLD, t.last.headers["accept"])
-        assertEquals(s("access/grants/r1"), client.grantAccess(s("access/grants/"), AccessGrant(s(), listOf(policy))))
+        val granted = Permission(listOf("read"), "did:key:zDnae", listOf(AccessTarget.collection(S + "c/")), assigner = "did:key:zDnae")
+        assertEquals(s("access/grants/r1"), client.grantAccess(s("access/grants/"), AccessGrant(s(), listOf(AccessPolicy(listOf(granted))))))
+        assertTrue(""""type":["Agreement"]""" in t.last.text.orEmpty())
         assertEquals(LWS_JSONLD, t.last.headers["content-type"])
         assertEquals("AccessGrant", client.getAccessGrant(s("access/grants/r1")).types[0])
         client.revokeAccessGrant(s("access/grants/r1"))

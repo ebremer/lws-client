@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 package com.ebremer.lws.kotlin
 
+import com.ebremer.lws.kotlin.access.AccessDocument
 import com.ebremer.lws.kotlin.access.AccessGrant
 import com.ebremer.lws.kotlin.access.AccessPolicy
 import com.ebremer.lws.kotlin.access.AccessRequest
 import com.ebremer.lws.kotlin.access.AccessTarget
 import com.ebremer.lws.kotlin.access.Constraint
+import com.ebremer.lws.kotlin.access.Permission
 import com.ebremer.lws.kotlin.auth.AccessToken
 import com.ebremer.lws.kotlin.auth.AuthorizationServerMetadata
 import com.ebremer.lws.kotlin.auth.ProtectedResourceMetadata
@@ -35,6 +37,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** The shared response fixtures, parsed by the models. */
 class ModelFixtureTest {
@@ -262,56 +265,127 @@ class ModelFixtureTest {
         assertFailsWith<ProtocolException> { Notification.parse(f.obj("invalid")) }
     }
 
+    /** The first policy and its first permission of an access document, in the shape of access.json's expectations. */
+    private fun describeAccess(doc: AccessDocument): JsonObject {
+        val policy = doc.access[0]
+        val permission = policy.permissions[0]
+        val str = { v: String? -> v?.let(::JsonPrimitive) ?: JsonNull }
+        val pairs = { list: List<Constraint> -> JsonArray(list.map { JsonArray(listOf(JsonPrimitive(it.leftOperand), JsonPrimitive(it.operator))) }) }
+        return JsonObject(
+            mapOf(
+                "id" to str(doc.id?.toString()),
+                "types" to JsonArray(doc.types.map(::JsonPrimitive)),
+                "storage" to JsonPrimitive(doc.storage.toString()),
+                "inbox" to str(doc.inbox?.toString()),
+                "policyTypes" to JsonArray(policy.types.map(::JsonPrimitive)),
+                "uid" to str(policy.uid),
+                "profile" to str(policy.profile),
+                "actions" to JsonArray(permission.actions.map(::JsonPrimitive)),
+                "assignee" to JsonPrimitive(permission.assignee),
+                "assigner" to str(permission.assigner),
+                "targets" to JsonArray(
+                    permission.targets.map { t ->
+                        JsonObject(
+                            mapOf(
+                                "collection" to JsonPrimitive(t.isCollection),
+                                "resource" to str(t.resource),
+                                "source" to str(t.source),
+                                "refinements" to pairs(t.refinements),
+                            ),
+                        )
+                    },
+                ),
+                "constraints" to pairs(permission.constraints),
+            ),
+        )
+    }
+
     @Test
     fun accessFixture() {
         val f = Fixtures.load("responses/access.json")
+        val expected = f.obj("expected")
         val request = AccessRequest.parse(f.obj("request"))
-        assertEquals(URI("https://storage.example/"), request.storage)
-        assertEquals(listOf("read", "create"), request.access[0].actions)
+        assertEquals(expected.obj("request"), describeAccess(request))
         assertEquals(f.obj("request"), request.toJson())
         assertEquals(JsonAccess.encode(f.obj("request")), JsonAccess.encode(request.document()))
         val grant = AccessGrant.parse(JsonAccess.encode(f.obj("grant")))
+        assertEquals(expected.obj("grant"), describeAccess(grant))
         assertEquals(f.obj("grant"), grant.toJson())
-        assertEquals(json("""["image/jpeg","image/png"]"""), grant.access[0].constraints[0].rightOperand)
+
+        // The drafts before 15 December 2026: one permission, single-resource targets; written again in the new shape.
+        val earlier = AccessRequest.parse(f.obj("earlierDrafts").obj("request"))
+        assertEquals(f.obj("earlierDrafts").obj("expected"), describeAccess(earlier))
+        val written = earlier.toJson().arr("access")[0].jsonObject
+        assertEquals(json("""["Request"]"""), written["type"])
+        assertEquals(JsonPrimitive(Vocabulary.ODRL_PROFILE), written["profile"])
+        assertEquals(1, (written["permission"] as JsonArray).size)
+
         val built = AccessRequest(
             URI("https://storage.example/"),
             listOf(
                 AccessPolicy(
-                    listOf("read", "create"), "https://id.example/agent", AccessTarget.storageResources("https://storage.example/root/projects/"),
-                    listOf(Constraint.purpose("https://purpose.example/collaboration"), Constraint.notAfter("2026-06-09T10:00:00Z")),
+                    listOf(
+                        Permission(
+                            listOf("read", "create"), "https://id.example/agent", listOf(AccessTarget.collection("https://storage.example/root/projects/")),
+                            listOf(Constraint.purpose("https://purpose.example/collaboration"), Constraint.notAfter("2026-06-09T10:00:00Z")),
+                        ),
+                    ),
+                    uid = "https://id.example/agent/requests/1#policy",
                 ),
             ),
             URI("https://id.example/agent/inbox/"),
         )
         assertEquals(JsonAccess.encode(f.obj("request")), JsonAccess.encode(built.toJson()))
         assertNull(built.raw)
+        val target = listOf(AccessTarget.resource("https://s.example/a"))
         val bad: List<() -> Any> = listOf(
             { AccessGrant.parse(f.obj("request")) },
             { AccessRequest.parse("""{"type":"AccessRequest","storage":"https://s.example/"}""") },
             { AccessRequest.parse("""{"type":"AccessRequest","storage":"https://s.example/","access":[{"action":["read"]}]}""") },
+            { AccessRequest.parse("""{"type":"AccessRequest","storage":"https://s.example/","access":[{"type":["Request"],"permission":[]}]}""") },
         )
         for (b in bad) assertFailsWith<ProtocolException> { b() }
         val invalid: List<() -> Any> = listOf(
-            { AccessPolicy(emptyList(), "https://id.example/agent") },
-            { AccessPolicy(listOf("read"), "agent") },
+            { Permission(emptyList(), "https://id.example/agent", target) },
+            { Permission(listOf("read"), "agent", target) },
+            { Permission(listOf("read"), "https://id.example/agent", emptyList()) },
+            { Permission(listOf("read"), "https://id.example/agent", target, assigner = "owner") },
+            { AccessPolicy(emptyList()) },
             { AccessRequest(URI("https://storage.example/"), emptyList()) },
-            { AccessTarget("Container", emptyList()) },
+            { AccessTarget.resource("relative") },
+            // Every permission of a grant names its assigner.
+            { AccessGrant(URI("https://s.example/"), listOf(AccessPolicy(listOf(Permission(listOf("read"), "https://id.example/agent", target))))) },
         )
         for (b in invalid) assertFailsWith<IllegalArgumentException> { b() }
+        val granted = AccessGrant(URI("https://s.example/"), listOf(AccessPolicy(listOf(Permission(listOf("read"), "https://id.example/agent", target, assigner = "https://id.example/owner")))))
+        assertEquals(json("""["Agreement"]"""), granted.toJson().arr("access")[0].jsonObject["type"])
     }
 
     @Test
     fun constraintFactories() {
+        val f = Fixtures.load("responses/access.json")
+        for (e in f.arr("factories")) {
+            val c = e.jsonObject
+            val arg = c.arr("args")[0]
+            val many = { (arg as JsonArray).map { it.str }.toTypedArray() }
+            val made = when (val name = c.str("factory")) {
+                "purpose" -> Constraint.purpose(arg.str)
+                "purposeAnyOf" -> Constraint.purposeAnyOf(*many())
+                "client" -> Constraint.client(arg.str)
+                "notBefore" -> Constraint.notBefore(arg.str)
+                "notAfter" -> Constraint.notAfter(arg.str)
+                "format" -> Constraint.format(arg.str)
+                "formatAnyOf" -> Constraint.formatAnyOf(*many())
+                "type" -> Constraint.type(arg.str)
+                "typeAnyOf" -> Constraint.typeAnyOf(*many())
+                else -> fail("unknown factory $name")
+            }
+            assertEquals(c.obj("json"), made.toJson(), c.str("factory"))
+        }
         assertEquals(
-            json("""{"leftOperand":"dateTime","operator":"gteq","rightOperand":"2026-03-09T12:00:00Z"}"""),
+            json("""{"leftOperand":"dateTime","operator":"gteq","rightOperand":{"@value":"2026-03-09T12:00:00Z","type":"xsd:dateTime"}}"""),
             Constraint.notBefore(Instant.parse("2026-03-09T12:00:00Z")).toJson(),
         )
-        assertEquals(json("""["image/png"]"""), Constraint.formatAnyOf("image/png").rightOperand)
-        assertEquals("type", Constraint.type("https://type.example/Song").leftOperand)
-        assertEquals("isAnyOf", Constraint.typeAnyOf("https://type.example/Song").operator)
-        assertEquals("eq", Constraint.client("https://app.example/id").operator)
-        assertEquals(json("""["a:1","b:2"]"""), Constraint.purposeAnyOf("a:1", "b:2").rightOperand)
-        assertEquals(JsonPrimitive("image/png"), Constraint.format("image/png").rightOperand)
         assertFailsWith<IllegalArgumentException> { Constraint.notAfter("tomorrow") }
     }
 
