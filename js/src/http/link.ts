@@ -167,6 +167,21 @@ export function formatLink(link: LinkInit | Link): string {
   return out;
 }
 
+/**
+ * True when `link` is about the resource at `url`: it has no `anchor`, or its
+ * `anchor` resolves to `url` (lws10-core sends a resource's whole linkset as
+ * `Link` headers, links anchored at other resources included).
+ */
+export function isOwnLink(link: Link, url: string): boolean {
+  const anchor = link.anchor;
+  if (anchor === undefined) return true;
+  try {
+    return anchor === new URL(url).href;
+  } catch {
+    return anchor === url;
+  }
+}
+
 /** Find the first link with the given relation type. */
 export function findLink(links: readonly Link[], rel: string): Link | undefined {
   const r = normalizeRel(rel);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { LwsType, Rel } from "../constants.js";
-import { Link, normalizeRel, parseLinkHeader } from "../http/link.js";
-import { mediaTypeEssence, mediaTypeParam, splitHeaderList } from "../util/http.js";
+import { isOwnLink, Link, normalizeRel, parseLinkHeader } from "../http/link.js";
+import { mediaTypeEssence, mediaTypeParam, resolveUrl, splitHeaderList } from "../util/http.js";
 import { hasType } from "../util/types.js";
 
 /** Read a header that may be repeated (fetch joins repeats with ", "). */
@@ -66,22 +66,46 @@ export class ResourceMetadata {
     return Number.isNaN(n) ? undefined : n;
   }
 
-  /** All links, or only those with relation type `rel`. */
+  /**
+   * The resource the links describe: the response URL, or the `Location` of a
+   * `201 Created`, whose links are the created resource's.
+   */
+  get #context(): string {
+    const location = this.status === 201 ? this.headers.get("location") : null;
+    if (!location) return this.url;
+    try {
+      return resolveUrl(location, this.url);
+    } catch {
+      return this.url;
+    }
+  }
+
+  /**
+   * All links as received, or the resource's own links with relation type
+   * `rel` (those without an `anchor`, or anchored at this resource).
+   */
   links(rel?: string): Link[] {
     if (rel === undefined) return [...this.#links];
     const r = normalizeRel(rel);
-    return this.#links.filter((l) => l.rel === r);
+    const context = this.#context;
+    return this.#links.filter((l) => l.rel === r && isOwnLink(l, context));
   }
 
-  /** The first link with relation type `rel`. */
+  /** The resource's first own link with relation type `rel`. */
   link(rel: string): Link | undefined {
     const r = normalizeRel(rel);
-    return this.#links.find((l) => l.rel === r);
+    const context = this.#context;
+    return this.#links.find((l) => l.rel === r && isOwnLink(l, context));
   }
 
   /** The linkset (metadata) resource URL (`rel="linkset"`). */
   get linkset(): string | undefined {
     return this.link(Rel.LINKSET)?.href;
+  }
+
+  /** The description resource URL (`rel="describedby"`): arbitrary RDF about the resource, as `text/turtle`. */
+  get describedBy(): string | undefined {
+    return this.link(Rel.DESCRIBEDBY)?.href;
   }
 
   /** The parent container URL (`rel="up"`). */

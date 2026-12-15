@@ -26,6 +26,8 @@ export const ACTIVITYSTREAMS_NS = "https://www.w3.org/ns/activitystreams#";
 export const Rel = {
   STORAGE: "https://www.w3.org/ns/lws#storage",
   LINKSET: "linkset",
+  /** The resource's auxiliary description resource (lws10-core "Metadata", #323). */
+  DESCRIBEDBY: "describedby",
   UP: "up",
   TYPE: "type",
   FIRST: "first",
@@ -58,6 +60,8 @@ export const MediaType = {
    */
   LWS_CID: "application/lws+cid",
   LINKSET_JSON: "application/linkset+json",
+  /** Turtle: the media type every description resource is available in. */
+  TURTLE: "text/turtle",
   JSON_PATCH: "application/json-patch+json",
   LWS_QUERY_JSON: "application/lws-query+json",
   LD_JSON: "application/ld+json",
@@ -87,6 +91,8 @@ export const ServiceType = {
 export const CapabilityType = {
   /** The storage lets clients move resources by changing their `up` link (lws10-core "Moving Resources"). */
   MOVE_RESOURCE: "MoveResource",
+  /** The storage's container listings carry properties from members' description resources (lws10-core, #323). */
+  EXPOSED_METADATA: "ExposedMetadata",
 } as const;
 
 /** The webhook notification suite's subscription type. */

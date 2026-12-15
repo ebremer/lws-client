@@ -105,6 +105,37 @@ export class MoveCapability extends Capability {
   }
 }
 
+/** An IRI of an `ExposedMetadata` capability's `properties`: a string, or a node object's string `@id` or `id`. */
+function iriOf(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (!isObject(value)) return undefined;
+  const id = value["@id"] ?? value["id"];
+  return typeof id === "string" ? id : undefined;
+}
+
+/**
+ * The `ExposedMetadata` capability (lws10-core "Storage Capabilities", #323):
+ * the storage's container listings carry, for each member, the values of these
+ * properties in the member's description resource.
+ */
+export class ExposedMetadataCapability extends Capability {
+  /** The exposed properties' IRIs, as received (empty when the capability lists none). */
+  readonly properties: string[];
+
+  constructor(raw: Record<string, unknown>, base: string) {
+    super(raw, base);
+    const props = raw["properties"];
+    this.properties = (Array.isArray(props) ? props : props === undefined || props === null ? [] : [props])
+      .map(iriOf)
+      .filter((iri): iri is string => iri !== undefined);
+  }
+
+  /** True when listings may carry the property `iri` (compared exactly). */
+  exposes(iri: string): boolean {
+    return this.properties.includes(iri);
+  }
+}
+
 /** A verification method (public key) of a controlled identifier document. */
 export interface VerificationMethod {
   /** The id as written (may be absolute, `#fragment` or a bare fragment). */
@@ -158,9 +189,12 @@ export class StorageDescription {
       throw new ProtocolError(`storage description type must include "Storage" (got ${JSON.stringify(json["type"])})`);
     }
     this.#services = asObjects(json["service"]).map((s) => new Service(s, base));
-    this.#capabilities = asObjects(json["capability"]).map((c) =>
-      hasType(toStringList(c["type"]), CapabilityType.MOVE_RESOURCE) ? new MoveCapability(c, base) : new Capability(c, base),
-    );
+    this.#capabilities = asObjects(json["capability"]).map((c) => {
+      const types = toStringList(c["type"]);
+      if (hasType(types, CapabilityType.MOVE_RESOURCE)) return new MoveCapability(c, base);
+      if (hasType(types, CapabilityType.EXPOSED_METADATA)) return new ExposedMetadataCapability(c, base);
+      return new Capability(c, base);
+    });
     this.verificationMethods = asObjects(json["verificationMethod"]).map(toVerificationMethod);
     this.authentication = (Array.isArray(json["authentication"]) ? json["authentication"] : [])
       .map((a: unknown) => (typeof a === "string" ? a : isObject(a) ? toVerificationMethod(a) : undefined))
@@ -193,6 +227,15 @@ export class StorageDescription {
    */
   moveCapability(): MoveCapability | undefined {
     return this.#capabilities.find((c): c is MoveCapability => c instanceof MoveCapability);
+  }
+
+  /**
+   * The storage's `ExposedMetadata` capability, or `undefined` when it
+   * describes none: then its listings carry no properties from description
+   * resources.
+   */
+  exposedMetadataCapability(): ExposedMetadataCapability | undefined {
+    return this.#capabilities.find((c): c is ExposedMetadataCapability => c instanceof ExposedMetadataCapability);
   }
 
   /** The storage root container URL. Throws {@link ProtocolError} when missing. */

@@ -2,7 +2,7 @@
 import { LwsType, Rel } from "../constants.js";
 import { ProtocolError } from "../errors.js";
 import { parseDateTime, resolveUrl } from "../util/http.js";
-import { hasType, isObject, toStringList } from "../util/types.js";
+import { hasType, isAbsoluteIri, isObject, toStringList } from "../util/types.js";
 import type { ResourceMetadata } from "./resource.js";
 
 /** A representation of a data resource, as a container listing describes it (lws10-core, #277). */
@@ -57,6 +57,11 @@ export class ContainedResource {
   readonly modified: Date | undefined;
   /** Last modification time exactly as received. */
   readonly modifiedRaw: string | undefined;
+  /**
+   * Exposed metadata (lws10-core, #323): the members whose names are absolute
+   * IRIs, in order, each with its JSON-LD value as received.
+   */
+  readonly properties: ReadonlyMap<string, unknown>;
   /** The raw JSON object. */
   readonly raw: Readonly<Record<string, unknown>>;
 
@@ -70,6 +75,12 @@ export class ContainedResource {
     this.size = this.representations[0]?.size;
     this.modifiedRaw = typeof raw["modified"] === "string" ? raw["modified"] : undefined;
     this.modified = parseDateTime(raw["modified"]);
+    this.properties = new Map(Object.entries(raw).filter(([name]) => isAbsoluteIri(name)));
+  }
+
+  /** The value of the member named `iri` (an exposed property), as received. */
+  property(iri: string): unknown {
+    return Object.prototype.hasOwnProperty.call(this.raw, iri) ? this.raw[iri] : undefined;
   }
 
   isContainer(): boolean {

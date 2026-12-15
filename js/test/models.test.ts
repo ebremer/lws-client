@@ -15,6 +15,7 @@ import {
   ProtocolError,
   LwsType,
   MoveCapability,
+  ExposedMetadataCapability,
 } from "../src/index.js";
 import { movePatch, readMoveResult } from "../src/models/move.js";
 import { fixture } from "./support/fixtures.js";
@@ -73,6 +74,25 @@ describe("StorageDescription — responses/storage-description.json", () => {
     });
   }
 
+  const exposedOf = (x: ExposedMetadataCapability | undefined, expected: { exposes: string | null; notExposed: string } | null): unknown => {
+    if (!x) return null;
+    if (expected?.exposes) assert.ok(x.exposes(expected.exposes), `exposes ${expected.exposes}`);
+    if (expected) assert.ok(!x.exposes(expected.notExposed), `does not expose ${expected.notExposed}`);
+    return { properties: x.properties, exposes: expected?.exposes ?? null, notExposed: expected?.notExposed };
+  };
+
+  test("exposed metadata capability", () => {
+    assert.deepEqual(exposedOf(sd.exposedMetadataCapability(), e.exposedMetadataCapability), e.exposedMetadataCapability);
+    assert.equal(sd.capability("ExposedMetadata"), sd.exposedMetadataCapability());
+  });
+
+  for (const c of fx.exposedMetadataCapabilities) {
+    test(`exposed metadata capability: ${c.name}`, () => {
+      const body = { id: fx.url, type: "Storage", ...(c.capability === null ? {} : { capability: c.capability }) };
+      assert.deepEqual(exposedOf(new StorageDescription(body).exposedMetadataCapability(), c.expected), c.expected);
+    });
+  }
+
   test("invalid documents", () => {
     assert.throws(() => new StorageDescription(fx.invalid.notStorage), ProtocolError);
     const noRoot = new StorageDescription(fx.invalid.noRoot);
@@ -119,8 +139,32 @@ describe("ContainerPage — responses/container-page.json", () => {
       else assert.equal(item.modified, undefined);
       if (x.modifiedRaw) assert.equal(item.modifiedRaw, x.modifiedRaw);
       if (x.hasType) assert.ok(item.hasType(x.hasType));
+      assert.deepEqual(Object.fromEntries(item.properties), x.properties);
+      for (const [iri, value] of Object.entries(x.properties)) assert.deepEqual(item.property(iri), value);
+      assert.equal(item.property("id"), x.id === item.id ? item.raw["id"] : undefined);
+      assert.equal(item.property("http://purl.org/dc/terms/description"), undefined);
     });
   });
+});
+
+describe("ResourceMetadata — responses/resource-metadata.json", () => {
+  const fx = fixture("responses/resource-metadata.json");
+  for (const c of fx.cases) {
+    test(c.name, () => {
+      const meta = new ResourceMetadata(c.url, c.status, headersOf(c.headers));
+      const e = c.expected;
+      assert.equal(meta.linkset, e.linkset);
+      assert.equal(meta.describedBy ?? null, e.describedBy);
+      assert.equal(meta.parent, e.parent);
+      assert.equal(meta.storage, e.storage);
+      assert.deepEqual(meta.types, e.types);
+      assert.equal(meta.isContainer(), e.isContainer);
+      assert.equal(meta.isDataResource(), e.isDataResource);
+      assert.equal(meta.links().length, e.linkCount);
+      for (const [rel, href] of Object.entries(e.link)) assert.equal(meta.link(rel)?.href ?? null, href, rel);
+      for (const [rel, hrefs] of Object.entries(e.links)) assert.deepEqual(meta.links(rel).map((l) => l.href), hrefs, rel);
+    });
+  }
 });
 
 describe("Linkset — responses/linkset.json", () => {

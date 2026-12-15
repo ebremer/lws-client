@@ -501,7 +501,7 @@ export class LwsClient {
   }
 
   // -------------------------------------------------------------------------
-  // Metadata (linksets)
+  // Metadata (linksets and description resources)
   // -------------------------------------------------------------------------
 
   /** The URL of a resource's linkset (metadata) resource. */
@@ -547,6 +547,28 @@ export class LwsClient {
   /** `PATCH` a linkset with a JSON Patch. */
   patchLinkset(linksetUrl: UrlLike, patch: JsonPatch | readonly JsonPatchOperation[], opts: ConditionalOptions = {}): Promise<UpdateResult> {
     return this.patch(linksetUrl, patch, opts);
+  }
+
+  /**
+   * The URL of a resource's description resource (`rel="describedby"`,
+   * lws10-core "Auxiliary description resource"). Replace its content with
+   * {@link update} (`text/turtle`) where the storage allows it.
+   */
+  async descriptionUrl(resourceUrl: UrlLike, opts?: RequestOptions): Promise<string> {
+    const metadata = await this.head(resourceUrl, opts);
+    const description = metadata.describedBy;
+    if (!description) throw new ProtocolError(`${metadata.url} has no rel="describedby" link`);
+    return description;
+  }
+
+  /**
+   * Discover and read a resource's description resource: arbitrary RDF about
+   * the resource, asked for as `text/turtle` unless `opts.accept` says
+   * otherwise. The body is returned as it is; the client does not parse RDF.
+   */
+  async readDescription(resourceUrl: UrlLike, opts: ReadOptions = {}): Promise<Resource> {
+    const url = await this.descriptionUrl(resourceUrl, opts);
+    return this.read(url, { ...opts, accept: opts.accept ?? MediaType.TURTLE });
   }
 
   // -------------------------------------------------------------------------

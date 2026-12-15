@@ -29,7 +29,7 @@ export type {
 } from "./client.js";
 
 // HTTP primitives
-export { Link, parseLinkHeader, formatLink, findLink, normalizeRel, type LinkInit } from "./http/link.js";
+export { Link, parseLinkHeader, formatLink, findLink, isOwnLink, normalizeRel, type LinkInit } from "./http/link.js";
 export { AuthChallenge, parseWwwAuthenticate } from "./http/www-authenticate.js";
 export {
   parseDictionary,
@@ -56,6 +56,7 @@ export {
   Service,
   Capability,
   MoveCapability,
+  ExposedMetadataCapability,
   type VerificationMethod,
 } from "./models/storage.js";
 export type { MoveResult } from "./models/move.js";

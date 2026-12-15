@@ -155,7 +155,7 @@ describe("resources", () => {
     const client = new LwsClient({ fetch: server.fetch });
     const res = await client.create(`${S}/notes/`, "hi", "text/plain", {
       slug: "naïve.txt",
-      links: [{ href: "https://example.org/shape", rel: "describedby" }],
+      links: [{ href: "https://example.org/shape", rel: "http://www.w3.org/ns/ldp#constrainedBy" }],
       types: ["https://schema.org/Note"],
     });
     assert.equal(res.location, `${S}/notes/na%C3%AFve.txt`);
@@ -163,7 +163,7 @@ describe("resources", () => {
     const req = server.requests[0]!;
     assert.equal(req.headers.get("slug"), "na%C3%AFve.txt");
     assert.equal(req.headers.get("content-type"), "text/plain");
-    assert.equal(req.headers.get("link"), '<https://example.org/shape>; rel="describedby", <https://schema.org/Note>; rel="type"');
+    assert.equal(req.headers.get("link"), '<https://example.org/shape>; rel="http://www.w3.org/ns/ldp#constrainedBy", <https://schema.org/Note>; rel="type"');
     assert.equal(req.body, "hi");
   });
 
@@ -312,7 +312,7 @@ describe("linksets", () => {
     assert.equal(doc.etag, fx.expected.etag);
     assert.deepEqual(doc.allow, fx.expected.allow);
     assert.equal(doc.linkset.links().length, fx.expected.linkCount);
-    const r = await client.patchLinkset(doc.url, new JsonPatch().add("/linkset/0/describedby/-", { href: "https://example.org/s" }), { ifMatch: doc.etag! });
+    const r = await client.patchLinkset(doc.url, new JsonPatch().add("/linkset/0/license/-", { href: "https://example.org/license-2" }), { ifMatch: doc.etag! });
     assert.equal(r.etag, '"ls-8"');
     const req = server.requests.at(-1)!;
     assert.equal(req.headers.get("if-match"), '"ls-7"');
@@ -320,6 +320,42 @@ describe("linksets", () => {
     const err = await client.updateLinkset(doc.url, new Linkset()).catch((e: unknown) => e);
     assert.ok(err instanceof MethodNotAllowedError);
     assert.deepEqual(err.allow, ["GET", "PATCH"]);
+  });
+});
+
+describe("description resources", () => {
+  const turtle = '<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> "Notes" .\n';
+  const server = new FakeServer()
+    .on("HEAD", "/alice/notes.txt", () =>
+      new Response(null, {
+        headers: linkHeaders(
+          '</bob/x.desc>; rel="describedby"; anchor="/bob/x"',
+          '</alice/notes.txt.desc>; rel="describedby"; type="text/turtle"',
+        ),
+      }),
+    )
+    .on("HEAD", "/alice/bare.txt", () => new Response(null, { headers: linkHeaders('</alice/bare.txt.meta>; rel="linkset"') }))
+    .get("/alice/notes.txt.desc", (req) =>
+      new Response(req.headers.get("accept") === "application/ld+json" ? "{}" : turtle, {
+        headers: { "content-type": req.headers.get("accept") ?? "text/turtle", etag: '"d-1"' },
+      }),
+    );
+  const client = new LwsClient({ fetch: server.fetch });
+
+  test("descriptionUrl follows the resource's own describedby link", async () => {
+    assert.equal(await client.descriptionUrl(`${S}/alice/notes.txt`), `${S}/alice/notes.txt.desc`);
+    await assert.rejects(client.descriptionUrl(`${S}/alice/bare.txt`), ProtocolError);
+  });
+
+  test("readDescription asks for text/turtle, or for what the caller accepts", async () => {
+    const d = await client.readDescription(`${S}/alice/notes.txt`);
+    assert.equal(d.url, `${S}/alice/notes.txt.desc`);
+    assert.equal(d.etag, '"d-1"');
+    assert.equal(await d.text(), turtle);
+    assert.equal(server.requests.at(-1)!.headers.get("accept"), MediaType.TURTLE);
+    const ld = await client.readDescription(`${S}/alice/notes.txt`, { accept: "application/ld+json" });
+    assert.equal(await ld.text(), "{}");
+    assert.equal(server.requests.at(-1)!.headers.get("accept"), "application/ld+json");
   });
 });
 

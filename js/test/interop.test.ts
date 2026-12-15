@@ -21,10 +21,13 @@ import {
   Constraints,
   MediaType,
   type Notification,
+  type ContainedResource,
 } from "../src/index.js";
 import { createWebhookHandler } from "../src/node.js";
 
 const BASE = process.env["LWS_TEST_SERVER"]?.replace(/\/$/, "");
+const DCT_TITLE = "http://purl.org/dc/terms/title";
+const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
 test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_TEST_SERVER not set" }, async (t) => {
   const base = BASE!;
@@ -49,6 +52,7 @@ test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_T
   assert.ok(move, "MoveResource capability");
   assert.ok(move.movesDataResources() && move.movesContainers());
   assert.equal(move.preservesIdentifier, false);
+  assert.ok(storage.exposedMetadataCapability()?.exposes(DCT_TITLE), "ExposedMetadata capability");
 
   // 2. Container
   const C = (await client.createContainer(storage.storageRoot(), { slug: name })).location;
@@ -62,6 +66,7 @@ test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_T
   assert.ok(h.isDataResource());
   assert.equal(h.parent, C);
   assert.ok(h.linkset);
+  assert.ok(h.describedBy, "description resource");
   assert.equal(h.storage, `${base}/`);
 
   // 5. Conditional read
@@ -76,21 +81,30 @@ test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_T
   await client.patch(P, new JsonPatch().replace("/age", 31).add("/city", "Boston"));
   assert.deepEqual(await (await client.read(P)).json(), { name: "Alice", age: 31, city: "Boston" });
 
-  // 8. Linkset
+  // 8. Linkset and description
   const ls = await client.readLinkset(P);
-  await client.patchLinkset(ls.url, new JsonPatch().add("/linkset/0/describedby", [{ href: "https://example.org/shapes/person" }]), { ifMatch: ls.etag! });
+  await client.patchLinkset(ls.url, new JsonPatch().add("/linkset/0/license", [{ href: CC_BY }]), { ifMatch: ls.etag! });
   const ls2 = await client.readLinkset(P);
-  assert.ok(ls2.linkset.targets("describedby").some((t) => t.href === "https://example.org/shapes/person"));
+  assert.ok(ls2.linkset.targets("license").some((t) => t.href === CC_BY));
+  assert.equal((await client.head(P)).link("license")?.href, CC_BY);
+  const description = await client.descriptionUrl(H);
+  assert.equal(description, h.describedBy);
+  await client.update(description, `<${H}> <${DCT_TITLE}> "Greeting" .\n`, "text/turtle");
+  const d = await client.readDescription(H);
+  assert.equal(d.mediaType, "text/turtle");
+  assert.match(await d.text(), /Greeting/);
 
   // 9. Pagination
   for (let i = 0; i < 6; i++) await client.createText(C, `item ${i}`, { slug: `item-${i}.txt` });
   const first = await client.readContainer(C);
   assert.equal(first.totalItems, 8);
   assert.ok(first.next, "paginated");
-  const ids: string[] = [];
-  for await (const item of client.listContainer(C)) ids.push(item.id);
+  const listed: ContainedResource[] = [];
+  for await (const item of client.listContainer(C)) listed.push(item);
+  const ids = listed.map((i) => i.id);
   assert.equal(ids.length, 8);
   assert.ok(ids.includes(H) && ids.includes(P));
+  assert.equal(listed.find((i) => i.id === H)?.property(DCT_TITLE), "Greeting", "exposed metadata");
 
   // 10. Type index / search
   const types: string[] = [];

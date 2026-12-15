@@ -4,9 +4,10 @@ A client for the **W3C Linked Web Storage (LWS)** protocol for browsers, Node.js
 Written in strict TypeScript, shipped as ESM with type declarations, and with **zero runtime
 dependencies** — it uses the platform's `fetch`, WebCrypto, `URL` and streams.
 
-It implements the LWS 1.0 specification family as of the drafts of 3 December 2026
-(`w3c/lws-protocol` c301ba4, the core Working Draft of 3 December 2026): the core protocol (storage
-discovery, containers, CRUD, linkset metadata, JSON Patch, moving resources between containers),
+It implements the LWS 1.0 specification family as of the drafts of 14 December 2026
+(`w3c/lws-protocol` dee55cc, the core editor's draft of 14 December 2026): the core protocol (storage
+discovery, containers, CRUD, metadata in linkset and description resources, exposed metadata, JSON
+Patch, moving resources between containers),
 OAuth 2.0 token-exchange authorization discovered through protected resource metadata (RFC 9728)
 as the LWS OAuth Profile describes it, with the OpenID Connect, SAML 2.0 and self-signed
 (controlled identifier / did:key) authentication suites, webhook notifications with RFC 9421
@@ -20,6 +21,14 @@ still reads `application/lws+json` and `application/lws+cid` from servers of the
 23 November 2026. A listed item's `representations` (each a `format` and an optional `size`) come
 from its `representations` member, or from its own `format` and `size` in the earlier drafts;
 `item.format` and `item.size` are the first representation's.
+
+Since 14 December 2026 a read answers with the resource's whole linkset as `Link` headers, links
+anchored at other resources included: `metadata.link(rel)`, `links(rel)` and the accessors
+(`linkset`, `describedBy`, `parent`, `storage`, `types`, a page's `next`…) take only the resource's
+own links, while `links()` keeps them all. Every resource has a description resource
+(`describedBy`, `descriptionUrl`, `readDescription`, `text/turtle`), and a storage with an
+`ExposedMetadata` capability (`exposedMetadataCapability()`) copies some of its properties into
+container listings, where `item.properties` and `item.property(iri)` give them as JSON-LD values.
 
 MIT licensed — see [`../LICENSE`](../LICENSE).
 
@@ -66,16 +75,16 @@ More in [`examples/`](examples): `quickstart.mjs`, `self-signed-auth.mjs`,
 
 | Area | API |
 |---|---|
-| Discovery | `discoverStorage(url)`, `getStorageDescription(url)` → `StorageDescription` (`storageRoot()`, `service(type)`, `notificationService()`, `typeSearchService()`, `moveCapability()`, …) |
-| Read | `head`, `read` (conditional `ifNoneMatch` → `notModified`, `range` → `206`), `readContainer`, `listContainer` (async iterable over all pages) |
+| Discovery | `discoverStorage(url)`, `getStorageDescription(url)` → `StorageDescription` (`storageRoot()`, `service(type)`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …) |
+| Read | `head`, `read` (conditional `ifNoneMatch` → `notModified`, `range` → `206`), `readContainer`, `listContainer` (async iterable over all pages; `item.properties`, `item.property(iri)`) |
 | Write | `create`, `createJson`, `createText`, `createContainer` (`slug`, user `links`, extra `types`), `update` / `updateJson` (`ifMatch`, `setLinkset`), `patch` (JSON Patch or raw formats), `delete` (`recursive`) |
-| Metadata | `linksetUrl`, `readLinkset` → `LinksetDocument`, `updateLinkset`, `patchLinkset`, `Linkset` model |
+| Metadata | `linksetUrl`, `readLinkset` → `LinksetDocument`, `updateLinkset`, `patchLinkset`, `Linkset` model; `descriptionUrl`, `readDescription` (the description resource) |
 | Move | `move(resource, destination)` → `MoveResult` (`location`, `linkset`, `identifierPreserved`), `MoveCapability` |
 | Auth | `Authenticator` interface, `TokenExchangeAuthenticator`, `BearerTokenAuthenticator`, `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials` (ES256, EdDSA, did:key) |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`, `parseNotification`, `WebhookVerifier`, `lws-client/node` handler |
 | Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`, `Constraints` |
 | Type services | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`, `TypeQuery` |
-| Primitives | `parseLinkHeader`, `formatLink`, `parseWwwAuthenticate`, `ProtectedResourceMetadata`, structured fields (`parseDictionary`, …), `parseProblemDetails`, `JsonPatch`, `JsonPointer` |
+| Primitives | `parseLinkHeader`, `formatLink`, `isOwnLink`, `parseWwwAuthenticate`, `ProtectedResourceMetadata`, structured fields (`parseDictionary`, …), `parseProblemDetails`, `JsonPatch`, `JsonPointer` |
 | Errors | `LwsError` → `HttpError` (`NotFoundError`, `ConflictError`, `PreconditionFailedError`, `UnauthorizedError`, …), `AuthenticationError`, `ProtocolError`, `SignatureVerificationError` |
 
 Every operation accepts `{ headers, signal }` (an `AbortSignal`); the client accepts
@@ -99,6 +108,23 @@ if (move?.movesDataResources()) {
 
 A storage that does not allow the move refuses it (`409` → `ConflictError`), as it does a
 destination that is not a container, or a container moved into itself.
+
+## Description resources and exposed metadata
+
+Every container and data resource has a description resource for arbitrary RDF about it. The client
+finds it and reads it as `text/turtle`, and leaves parsing the RDF to you. You replace its content
+with `update` where the storage allows it:
+
+```ts
+const description = await client.descriptionUrl(note);
+await client.update(description, `<${note}> <http://purl.org/dc/terms/title> "Shopping list" .`, "text/turtle");
+const turtle = await (await client.readDescription(note)).text();
+
+const title = "http://purl.org/dc/terms/title";
+if (storage.exposedMetadataCapability()?.exposes(title)) {
+  for await (const item of client.listContainer(notes)) console.log(item.id, item.property(title));
+}
+```
 
 ## Authentication
 
