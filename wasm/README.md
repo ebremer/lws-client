@@ -6,11 +6,13 @@ language that can host components: Rust, Python, Go and .NET through
 [Wasmtime](https://wasmtime.dev/), and JavaScript through [jco](https://github.com/bytecodealliance/jco).
 
 It is the same client as the Rust crate, with the same behaviour on the wire, and tracks the same
-specifications: the W3C LWS drafts of 14 December 2026 (`w3c/lws-protocol` commit `dee55cc`, the core
-editor's draft of 14 December 2026, with its Metadata section: each resource's description resource,
+specifications: the W3C LWS drafts of 15 December 2026 (`w3c/lws-protocol` commit `c7e94f0`, the core
+editor's draft of 15 December 2026, with its Metadata section: each resource's description resource,
 the resource's own links among the `Link` headers, and exposed metadata in container listings), with
-authorization server discovery through protected resource
-metadata (RFC 9728, the LWS OAuth Profile), moving resources between containers, JSON-LD in the LWS
+authorization server discovery through protected resource metadata (RFC 9728, the LWS OAuth Profile:
+a token for the URL requested whose audience must include the `401`'s realm), access requests and grants
+whose policies are ODRL `Request` and `Agreement` policies of permissions (the LWS ODRL Access Profile,
+passed as JSON), moving resources between containers, JSON-LD in the LWS
 profile (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, with `application/lws+json`
 still read), `application/cid` storage descriptions (`application/lws+cid` still read) and the
 `representations` of listed data resources. The difference is the
@@ -41,7 +43,7 @@ needs no files and no sockets.
 | `types` | the values: `metadata` (with `described-by`; its accessors take only the resource's own links, `links` has them all), `read-result`, `page`, `item` (with its `representations`, `format` and `size` being the first one's, and its exposed `properties` as a JSON object), `storage-description` (with its `move-capability` and `exposed-metadata-capability`), `linkset-document`, `moved`, `subscription`, `patch-operation`, `type-query`, and `error` with its `error-kind` |
 | `client` (export) | the `client` resource and the operations of the [API contract](../design/client-api.md), from `discover-storage` to `search-all` (`move`, `description-url` and `read-description` among them); the lazy listings are the `items` and `type-iris` resources |
 | `webhook` (export) | the `verifier` resource: verifies signed notification deliveries (RFC 9421, RFC 9530) |
-| `token-source` (import) | subject tokens from the host, for an `openid` or `saml` client created with `subject-token.host`: for a token exchange at `issuer`, for an access token to `storage` |
+| `token-source` (import) | subject tokens from the host, for an `openid` or `saml` client created with `subject-token.host`: for a token exchange at `issuer`, for an access token whose audience is `storage` (the `401`'s realm URI, or the storage of the drafts before 15 December 2026) |
 
 URLs are strings. JSON-LD documents (storage descriptions, access requests and grants, linksets,
 notifications) cross as JSON text, `type json = string`. Everything else is typed. Every operation

@@ -341,7 +341,8 @@ interface token-source {
     }
 
     /// A subject token for a token exchange at the authorization server `issuer`, for an access
-    /// token to `storage`; an error message when there is none.
+    /// token whose audience is `storage`: the realm URI of the `401` (the LWS OAuth Profile since
+    /// 15 December 2026), or the storage of the drafts before; an error message when there is none.
     subject-token: func(kind: token-kind, issuer: string, storage: string) -> result<string, string>;
 }
 
