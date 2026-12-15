@@ -131,16 +131,21 @@ public sealed class InteropTests
             await client.UnsubscribeAsync(subscription.Url, cancellationToken: Ct);
         }
 
-        // 12. Access requests and grants.
-        var policy = new AccessPolicy([Lws.Actions.Read], credentials.Agent, AccessTarget.StorageResources(c),
+        // 12. Access requests and grants: ODRL policies of the LWS ODRL Access Profile.
+        var permission = new Permission([Lws.Actions.Read], credentials.Agent, [AccessTarget.Collection(c)],
             [Constraint.Purpose(new Uri("https://purpose.example/interop"))]);
-        Uri request = await client.RequestAccessAsync(storage.AccessRequestService!.ServiceEndpoint, new AccessRequest(storage.Id, [policy]), cancellationToken: Ct);
+        Uri request = await client.RequestAccessAsync(storage.AccessRequestService!.ServiceEndpoint,
+            new AccessRequest(storage.Id, [new AccessPolicy([permission])]), cancellationToken: Ct);
         AccessRequest gotRequest = await client.GetAccessRequestAsync(request, cancellationToken: Ct);
-        Assert.Equal(credentials.Agent, gotRequest.Access[0].Assignee);
-        Assert.Equal([c.AbsoluteUri], gotRequest.Access[0].Target!.Values);
+        Assert.Equal(Lws.OdrlProfile, gotRequest.Access[0].Profile);
+        Assert.Equal(credentials.Agent, gotRequest.Access[0].Permissions[0].Assignee);
+        Assert.Equal(c, gotRequest.Access[0].Permissions[0].Targets[0].Source);
         Assert.Contains(request, await client.ListAccessRequestsAsync(storage.AccessRequestService.ServiceEndpoint, cancellationToken: Ct).Select(i => i.Id).ToListAsync(Ct));
-        Uri grant = await client.GrantAccessAsync(storage.AccessGrantService!.ServiceEndpoint, new AccessGrant(storage.Id, [policy]), cancellationToken: Ct);
-        Assert.Equal([Lws.Actions.Read], (await client.GetAccessGrantAsync(grant, cancellationToken: Ct)).Access[0].Actions);
+        Uri grant = await client.GrantAccessAsync(storage.AccessGrantService!.ServiceEndpoint,
+            new AccessGrant(storage.Id, [new AccessPolicy([permission.WithAssigner(credentials.Agent)])]), cancellationToken: Ct);
+        AccessGrant gotGrant = await client.GetAccessGrantAsync(grant, cancellationToken: Ct);
+        Assert.Equal([Lws.Types.Agreement], gotGrant.Access[0].Types);
+        Assert.Equal([Lws.Actions.Read], gotGrant.Access[0].Permissions[0].Actions);
         await client.RevokeAccessGrantAsync(grant, cancellationToken: Ct);
         await client.CancelAccessRequestAsync(request, cancellationToken: Ct);
         await Assert.ThrowsAsync<NotFoundException>(() => client.GetAccessRequestAsync(request, cancellationToken: Ct));

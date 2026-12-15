@@ -1,14 +1,14 @@
 # LWS Client for .NET (C#)
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as the LWS Working Group's drafts of 14 December 2026 stand
-(`w3c/lws-protocol` dee55cc: the core editor's draft of 14 December 2026, which is the Working Draft of 3 December with
-its new Metadata section, and the LWS OAuth Profile): discovery, resources and containers, linkset metadata and
-description resources, exposed metadata in listings, moving resources between containers, authorization server discovery
-through OAuth 2.0 Protected Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile
-with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
-notifications with RFC 9421 signature verification, access requests and grants, and the type index / type search
-services.
+and its companion specifications, as the LWS Working Group's drafts of 15 December 2026 stand
+(`w3c/lws-protocol` c7e94f0: the core editor's draft of 15 December 2026, which is the Working Draft of 3 December with
+its new Metadata section; the LWS OAuth Profile, whose token is for the realm of a `401`; and the LWS ODRL Access
+Profile, an ODRL profile): discovery, resources and containers, linkset metadata and description resources, exposed
+metadata in listings, moving resources between containers, authorization server discovery through OAuth 2.0 Protected
+Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile with the OpenID Connect / SAML 2.0
+/ self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature
+verification, access requests and grants with ODRL policies, and the type index / type search services.
 
 * .NET 10 (`net10.0`); every operation is `async` and takes a `CancellationToken`, listings are `IAsyncEnumerable<T>`
 * `HttpClient`, `System.Text.Json` and BCL `ECDsa`/`SHA256`/`SHA512` underneath; one dependency,
@@ -77,12 +77,12 @@ Runnable versions live in [`examples/`](examples): `Quickstart`, `SelfSignedAuth
 | Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `GetService(type)`, `FindVerificationMethod(id)`, …) |
 | Read | `HeadAsync` → `ResourceMetadata` (`Linkset`, `DescribedBy`, `Parent`, `Storage`, `Types`, `GetLink(rel)`, `GetLinks(rel)`: the resource's own links; `Links`: all), `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) of `ContainedResource` (`Representations`, each a `Representation` with `Format` and `Size`; `Format` and `Size` are the first one's; `Properties` and `Property(iri)`: exposed metadata) |
 | Write | `CreateAsync` (bytes or `Stream`), `CreateTextAsync`, `CreateJsonAsync`, `CreateContainerAsync` (`CreateOptions`: `Slug`, `Types`, `Links`), `UpdateAsync` (`UpdateOptions`: `IfMatch`, `IfNoneMatch`, `Links`, `SetLinkset`), `PatchAsync` (`JsonPatch` or any advertised format), `DeleteAsync` (`Recursive`) |
-| Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks`, `GetTargets`, `Add`, `Remove`); `JsonPointer`; `DescriptionUrlAsync`, `ReadDescriptionAsync` (the description resource, `text/turtle`) |
+| Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks(baseUri)`, `GetTargets`, `Add`, `Remove`); `LinksetDocument.GetLinks()` (relative references resolved against the linkset's URL, never an anchor); `JsonPointer`; `DescriptionUrlAsync`, `ReadDescriptionAsync` (the description resource, `text/turtle`) |
 | Move | `MoveAsync(resource, destination)` (`MoveOptions`: `IfMatch`) → `MoveResult` (`Location`, `Linkset`, `IdentifierPreserved`, `ETag`, `Document`); `StorageDescription.MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources`, `MovesContainers`) |
 | Auth | `IAuthenticator`; `TokenExchangeAuthenticator` (`TokenExchangeOptions`: `AllowInsecureHttp`, `AuthorizationServerFilter(issuer, storage)`, its own `HttpMessageHandler`/`HttpClient`, `RefreshMargin`, `Timeout`; `GetAccessTokenAsync(issuer, storage)`, `Clear()`); `ProtectedResourceMetadata`, `AuthorizationServerMetadata`; `BearerTokenAuthenticator` (a token or a supplier, optional realm) |
 | Auth suites | `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials.ForAgent(...)` / `.DidKey(...)` (ES256, EdDSA); `SigningKey` / `VerificationKey` (generate, JWK import and export), `DidKey`, `ControlledIdentifierDocument`, `Jwt` |
 | Notifications | `SubscribeAsync`, `ListSubscriptionsAsync`, `GetSubscriptionAsync`, `UnsubscribeAsync`; `Notification.Parse`; `WebhookVerifier` (RFC 9421 + RFC 9530), with an `HttpListenerRequest` overload |
-| Access | `RequestAccessAsync`, `ListAccessRequestsAsync`, `GetAccessRequestAsync`, `CancelAccessRequestAsync`, `GrantAccessAsync`, `ListAccessGrantsAsync`, `GetAccessGrantAsync`, `RevokeAccessGrantAsync`; `AccessRequest`, `AccessGrant`, `AccessPolicy`, `AccessTarget`, `Constraint` factories |
+| Access | `RequestAccessAsync`, `ListAccessRequestsAsync`, `GetAccessRequestAsync`, `CancelAccessRequestAsync`, `GrantAccessAsync`, `ListAccessGrantsAsync`, `GetAccessGrantAsync`, `RevokeAccessGrantAsync`; `AccessRequest`, `AccessGrant` (`Approving(request, assigner)`), `AccessPolicy` (ODRL `Request`/`Agreement`: `Uid`, `Profile`, `Permissions`), `Permission`, `AccessTarget` (`SingleResource`, `Collection`), `Constraint` factories |
 | Type index / search | `ReadTypeIndexAsync`, `ListTypesAsync`, `SearchTypesAsync` (HTTP `QUERY`), `SearchAllAsync`, `AcceptedQueryFormatsAsync`; immutable `TypeQuery` (`AllOf`, `AnyOf`, `Relation(rel)`) |
 | HTTP primitives (`Ebremer.Lws.Http`) | `LinkHeader`/`Link` (RFC 8288), `WwwAuthenticate`/`AuthChallenge`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457), `Slug`, `HeaderMap` |
 | Low level | `RequestAsync(method, url, …)` sends any request through the authentication and redirect pipeline |
@@ -98,7 +98,7 @@ cancelling the token throws `OperationCanceledException`.
 | Exception | Meaning |
 |---|---|
 | `HttpException` (`Status`, `Method`, `Uri`, `Headers`, `Problem`, `Body`) | any error status; subclasses `BadRequestException` 400, `UnauthorizedException` 401 (`Challenges`), `ForbiddenException` 403, `NotFoundException` 404, `MethodNotAllowedException` 405 (`Allow`), `NotAcceptableException` 406, `ConflictException` 409, `GoneException` 410, `PreconditionFailedException` 412, `UnsupportedMediaTypeException` 415 (`AcceptPatch`, `AcceptQuery`), `UnprocessableContentException` 422, `HttpNotImplementedException` 501, `InsufficientStorageException` 507 |
-| `AuthenticationException` (`Error`, `ErrorDescription`, `Status`) | a discovery check (protected resource metadata, storage root), the realm check of the earlier challenge, or the HTTPS, filter or issuer checks failed, or the token exchange was refused |
+| `AuthenticationException` (`Error`, `ErrorDescription`, `Status`) | a discovery check (the realm, protected resource metadata, storage root), the realm check of the earlier challenge, or the HTTPS, filter or issuer checks failed, the token exchange was refused, or the token's `aud` does not include the realm |
 | `ProtocolException` | the server response violates the specification |
 | `SignatureVerificationException` | a webhook delivery failed verification |
 | `LwsTransportException` | no response: connection failure or timeout (the `InnerException` is the `HttpRequestException`, `IOException` or `TimeoutException`) |
@@ -120,22 +120,30 @@ SigningKey key = SigningKey.GenerateEd25519();
 JsonObject cid = ControlledIdentifierDocument.Create(new Uri("https://bot.example/id"), key.PublicKey, "key-1");
 var bot = new TokenExchangeAuthenticator(
     SelfSignedCredentials.ForAgent(new Uri("https://bot.example/id"), key, "https://bot.example/id#key-1"),
-    new TokenExchangeOptions { AuthorizationServerFilter = (issuer, storage) => issuer.Host.EndsWith(".example") });
+    new TokenExchangeOptions { AuthorizationServerFilter = (issuer, realm) => issuer.Host.EndsWith(".example") });
 
 // Keep an identity across runs: persist key.ToJwk() (secret) and reload it with SigningKey.FromJwk(jwk).
 ```
 
-The flow: a storage answers `401` with `WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to its storage.
-Before it asks for a token the authenticator checks what the `401` told it against the URL that drew it (LWS OAuth
-Profile, "Discovery Validation by a Client"): the protected resource metadata (RFC 9728) is on the requested origin and names
-exactly the requested URL, and the storage's root, from its storage description, is on that origin too. The issuer is
-the first of the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted, or `AllowInsecureHttp`
-for tests) and passes the filter, and its metadata `issuer` must match. The token is requested for the storage
-(`resource=<storage>`), cached per issuer and storage, and sent ahead of a `401` to URLs inside the storage or its
-root only (the longest such scope wins); the retry of the request that drew the `401` carries it even outside that
-scope. All of that is checked before a cached token is touched, so a decoy `401` cannot evict a working token. The
-challenge of the drafts before 19 October 2026 (`Bearer as_uri="…", realm="…"`) is still followed: the realm must
-contain the request URL, and is the storage and the token's scope.
+The flow (the LWS OAuth Profile since 15 December 2026): a resource server answers `401` with
+`WWW-Authenticate: Bearer realm="…", resource_metadata="…"`; the realm URI is the protection space of the resource and
+the audience of a token for it. Before it asks for a token the authenticator checks what the `401` told it against the
+URL that drew it (LWS OAuth Profile, "Discovery Validation by a Client"): the realm is an absolute URI, and the protected
+resource metadata (RFC 9728) is on the requested origin and names exactly the requested URL. The issuer is the first of
+the metadata's `authorization_servers` that uses HTTPS (loopback hosts excepted, or `AllowInsecureHttp` for tests) and
+passes the filter, and its metadata `issuer` must match. The token is requested for the URL requested
+(`resource=<request URL>`, RFC 8707), and used only if its `aud` includes the realm (the client MUST check it); it is
+cached per issuer and realm and sent ahead of a `401` to URLs inside the realm only (the longest such scope wins). The
+retry of the request that drew the `401` carries it even outside that scope, and another URL's `401` asks for a token of
+its own, since the authorization server's mapping of that URL to the realm is half of the realm binding. All of that is
+checked before a cached token is touched, so a decoy `401` cannot evict a working token.
+
+The challenges of earlier drafts are still followed. One with `resource_metadata` and no `realm` (the drafts from 19
+October to 14 December 2026) comes with a `Link` to the storage: the storage's root, from its storage description, must
+be on the requested origin, the token is requested for the storage (`resource=<storage>`), sent to URLs inside the
+storage or its root, and reused by another URL's `401` that names the same issuer and storage. The challenge of the
+drafts before 19 October 2026 (`Bearer as_uri="…", realm="…"`) must have a realm that contains the request URL, which is
+the storage and the token's scope.
 
 Protected resource metadata, storage description, metadata and token requests never follow redirects (a redirect
 would carry the subject token elsewhere; a handler that follows redirects is refused); storage descriptions are cached
@@ -176,6 +184,26 @@ changes only by a move; a storage refuses a change to them. Read the linkset and
 `Remove`) before `UpdateLinksetAsync`, so that the links you leave alone go back as they were. `describedby` names the
 description resource now, so it is no longer a relation for your own links: use another, such as `license` or
 `http://www.w3.org/ns/ldp#constrainedBy`.
+
+## Access requests and grants
+
+Each policy of an access request is an ODRL `Request`, and each policy of a grant an `Agreement`, made of permissions
+(the LWS ODRL Access Profile, `Lws.OdrlProfile`, an ODRL profile since 15 December 2026). A target is a single resource,
+or a container with everything in it, optionally narrowed by refinements; a grant's permissions name their assigner.
+
+```csharp
+var permission = new Permission([Lws.Actions.Read], "https://id.example/agent",
+    [AccessTarget.Collection(photos, Constraint.FormatAnyOf(["image/jpeg", "image/png"]))],
+    [Constraint.Purpose(new Uri("https://purpose.example/research")), Constraint.NotAfter(DateTimeOffset.Parse("2027-06-01T00:00:00Z"))]);
+Uri request = await client.RequestAccessAsync(storage.AccessRequestService!.ServiceEndpoint, new AccessRequest(storage.Id, [new AccessPolicy([permission])]));
+
+AccessRequest received = await client.GetAccessRequestAsync(request);
+await client.GrantAccessAsync(storage.AccessGrantService!.ServiceEndpoint, AccessGrant.Approving(received, "https://id.example/owner"));
+```
+
+A `rightOperand` that is a URI is written `{"id": …}`, a time `{"@value": …, "type": "xsd:dateTime"}`. Policies of the
+drafts before 15 December 2026 (`AccessPolicy` with its own `action`, `assignee` and `target`) still parse, as one
+permission each, and are written again in the new shape.
 
 ## Moving resources
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+using System.Buffers.Text;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ebremer.Lws.Auth;
 using Ebremer.Lws.Tests.Support;
 
@@ -13,8 +15,6 @@ namespace Ebremer.Lws.Tests;
 /// </summary>
 public sealed class DiscoveryFixtureTests
 {
-    private const string Token = "token-1";
-
     public static TheoryData<string> Cases() => [.. Fixtures.Load("discovery.json").Arr("cases").Select(c => c.Str("name"))];
 
     [Theory]
@@ -32,10 +32,20 @@ public sealed class DiscoveryFixtureTests
     {
         string Fill(string s) => s.Replace("{A}", a, StringComparison.Ordinal).Replace("{B}", b, StringComparison.Ordinal);
 
+        // The case's access token: its own, a JWT of its claims (signature "c2ln", which clients do not verify), or token-1.
+        static string B64(string text) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(text));
+        string header = B64("""{"alg":"ES256","typ":"at+jwt"}""");
+        string token = c.OptStr("accessToken")
+            ?? (c.TryGetProperty("accessTokenClaims", out JsonElement claims)
+                ? header + "." + B64(Fill(claims.GetRawText())) + ".c2ln"
+                : fixture.GetProperty("tokenResponse").Str("access_token"));
+        JsonObject tokenResponse = JsonNode.Parse(fixture.GetProperty("tokenResponse").GetRawText())!.AsObject();
+        tokenResponse["access_token"] = token;
+
         var server = new FakeServer();
         string request = Fill(c.Str("request"));
         (string, string)[] challenge = [.. c.GetProperty("challenge").EnumerateObject().Select(h => (h.Name, Fill(h.Value.GetString()!)))];
-        server.On("GET", request, r => r.Header("Authorization") == "Bearer " + Token ? Respond.Text(200, "ok") : Respond.Status(401, challenge));
+        server.On("GET", request, r => r.Header("Authorization") == "Bearer " + token ? Respond.Text(200, "ok") : Respond.Status(401, challenge));
         foreach (JsonProperty document in c.GetProperty("documents").EnumerateObject())
         {
             int status = document.Value.GetProperty("status").GetInt32();
@@ -46,7 +56,7 @@ public sealed class DiscoveryFixtureTests
             byte[]? bytes = body.ValueKind == JsonValueKind.Null ? null : Encoding.UTF8.GetBytes(Fill(body.GetRawText()));
             server.On("GET", Fill(document.Name), () => Respond.Make(status, bytes, contentType, others));
         }
-        server.On("POST", a + "/as/token", () => Respond.Json(200, fixture.GetProperty("tokenResponse").GetRawText()));
+        server.On("POST", a + "/as/token", () => Respond.Json(200, tokenResponse.ToJsonString()));
 
         using var authenticator = new TokenExchangeAuthenticator(new OpenIdCredentials("id-token"), new TokenExchangeOptions { HttpMessageHandler = server });
         using var client = new LwsClient(new LwsClientOptions { HttpMessageHandler = server, Authenticator = authenticator });
@@ -57,7 +67,7 @@ public sealed class DiscoveryFixtureTests
         {
             case "ok":
                 Assert.Equal("ok", (await read).GetText());
-                Assert.Equal([null, "Bearer " + Token], server.RequestsTo("GET", request).Select(r => r.Header("Authorization")));
+                Assert.Equal([null, "Bearer " + token], server.RequestsTo("GET", request).Select(r => r.Header("Authorization")));
                 break;
             case "AuthenticationError":
                 await Assert.ThrowsAsync<AuthenticationException>(() => read);
@@ -94,7 +104,7 @@ public sealed class DiscoveryFixtureTests
             int before = server.Requests.Count;
             Assert.Equal("ok", (await client.ReadAsync(new Uri(url), cancellationToken: Ct)).GetText());
             Recorded sent = Assert.Single(server.Requests.Skip(before));
-            Assert.Equal(next.GetProperty("sendsToken").GetBoolean() ? "Bearer " + Token : null, sent.Header("Authorization"));
+            Assert.Equal(next.GetProperty("sendsToken").GetBoolean() ? "Bearer " + token : null, sent.Header("Authorization"));
         }
     }
 

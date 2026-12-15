@@ -156,7 +156,7 @@ public sealed class ModelFixtureTests
         Service sharing = s.GetService(custom.Str("type"))!;
         Assert.Equal(custom.Str("id"), sharing.Id!.AbsoluteUri);
         Assert.Equal(custom.Str("serviceEndpoint"), sharing.ServiceEndpoint.AbsoluteUri);
-        Assert.Equal([Lws.AccessProfile], s.AccessGrantService.ConformsTo);
+        Assert.Equal([Lws.OdrlProfile], s.AccessGrantService.ConformsTo);
         Assert.NotNull(s.GetCapability("https://feature.example/PatchSupport")?.GetProperty("format"));
         Assert.Single(s.GetServices(Lws.ServiceType.StorageRoot));
         AssertMoveCapability(e.GetProperty("moveCapability"), s.MoveCapability);
@@ -402,48 +402,103 @@ public sealed class ModelFixtureTests
         Assert.True(results.Items[0].HasType("https://schema.org/Person"));
     }
 
+    /// <summary>The first policy and its first permission of an access document, in the shape of access.json's expectations.</summary>
+    private static JsonObject DescribeAccess(AccessDocument doc)
+    {
+        AccessPolicy policy = doc.Access[0];
+        Permission permission = policy.Permissions[0];
+        static JsonArray Pairs(IEnumerable<Constraint> list)
+        {
+            var a = new JsonArray();
+            foreach (Constraint c in list) a.Add(new JsonArray(c.LeftOperand, c.Operator));
+            return a;
+        }
+        var targets = new JsonArray();
+        foreach (AccessTarget t in permission.Targets)
+        {
+            targets.Add(new JsonObject
+            {
+                ["collection"] = t.IsCollection,
+                ["resource"] = t.Resource?.AbsoluteUri,
+                ["source"] = t.Source?.AbsoluteUri,
+                ["refinements"] = Pairs(t.Refinements),
+            });
+        }
+        return new JsonObject
+        {
+            ["id"] = doc.Id?.AbsoluteUri,
+            ["types"] = LwsJson.StringArray(doc.Types),
+            ["storage"] = doc.Storage.AbsoluteUri,
+            ["inbox"] = doc.Inbox?.AbsoluteUri,
+            ["policyTypes"] = LwsJson.StringArray(policy.Types),
+            ["uid"] = policy.Uid,
+            ["profile"] = policy.Profile,
+            ["actions"] = LwsJson.StringArray(permission.Actions),
+            ["assignee"] = permission.Assignee,
+            ["assigner"] = permission.Assigner,
+            ["targets"] = targets,
+            ["constraints"] = Pairs(permission.Constraints),
+        };
+    }
+
     [Fact]
     public void AccessFixture()
     {
         JsonElement f = Fixtures.Load("responses/access.json");
-        AccessRequest request = AccessRequest.Parse(f.GetProperty("request"));
-        Assert.Equal("https://storage.example/", request.Storage.AbsoluteUri);
-        Assert.Equal("https://id.example/agent/inbox/", request.Inbox?.AbsoluteUri);
-        AccessPolicy policy = Assert.Single(request.Access);
-        Assert.Equal(["read", "create"], policy.Actions);
-        Assert.Equal("https://id.example/agent", policy.Assignee);
-        Assert.Equal("StorageResource", policy.Target!.Type);
-        Assert.Equal(["https://storage.example/root/projects/"], policy.Target.Values);
-        Assert.Equal(2, policy.Constraints.Count);
-        Assert.Equal("purpose", policy.Constraints[0].LeftOperand);
-        Assert.Equal("lteq", policy.Constraints[1].Operator);
-        Assert.True(Fixtures.JsonEquals(f.GetProperty("request"), request.Raw!.Value));
-        Assert.True(Fixtures.JsonEquals(f.GetProperty("request"), request.ToJson().ToElement()));
+        JsonElement expected = f.GetProperty("expected");
 
+        // Parsing, and the round trip of a request (as built) and a grant (as read, with its id).
+        AccessRequest request = AccessRequest.Parse(f.GetProperty("request"));
+        Assert.True(Fixtures.JsonEquals(expected.GetProperty("request"), DescribeAccess(request).ToElement()), DescribeAccess(request).ToJsonString());
+        Assert.True(Fixtures.JsonEquals(f.GetProperty("request"), request.Raw!.Value));
+        Assert.True(Fixtures.JsonEquals(f.GetProperty("request"), request.ToJson().ToElement()), request.ToJson().ToJsonString());
         AccessGrant grant = AccessGrant.Parse(f.GetProperty("grant"));
-        Assert.Equal(["image/jpeg", "image/png"], grant.Access[0].Constraints[0].RightOperand.EnumerateArray().Select(x => x.GetString()));
-        Assert.True(Fixtures.JsonEquals(f.GetProperty("grant"), grant.ToJson().ToElement()));
+        Assert.True(Fixtures.JsonEquals(expected.GetProperty("grant"), DescribeAccess(grant).ToElement()), DescribeAccess(grant).ToJsonString());
+        Assert.True(Fixtures.JsonEquals(f.GetProperty("grant"), grant.ToJson().ToElement()), grant.ToJson().ToJsonString());
+        Assert.Equal(["image/jpeg", "image/png"],
+            grant.Access[0].Permissions[0].Targets[1].Refinements[0].RightOperand.EnumerateArray().Select(x => x.GetString()));
         Assert.Throws<ProtocolException>(() => AccessGrant.Parse(f.GetProperty("request")));
         Assert.Throws<ProtocolException>(() => AccessRequest.Parse(f.GetProperty("grant")));
 
+        // A request of the drafts before 15 December 2026 parses, and is written again in the new shape.
+        JsonElement earlier = f.GetProperty("earlierDrafts");
+        AccessRequest old = AccessRequest.Parse(earlier.GetProperty("request"));
+        Assert.True(Fixtures.JsonEquals(earlier.GetProperty("expected"), DescribeAccess(old).ToElement()), DescribeAccess(old).ToJsonString());
+        JsonObject rewritten = old.ToJson();
+        Assert.Equal("[\"Request\"]", rewritten["access"]![0]!["type"]!.ToJsonString());
+        Assert.Equal(Lws.OdrlProfile, (string?)rewritten["access"]![0]!["profile"]);
+        Assert.Single(rewritten["access"]![0]!["permission"]!.AsArray());
+
         // The builder expectation: the same request built from parts.
         var built = new AccessRequest(new Uri("https://storage.example/"),
-            [new AccessPolicy(["read", "create"], "https://id.example/agent", AccessTarget.StorageResources(new Uri("https://storage.example/root/projects/")),
-                [Constraint.Purpose(new Uri("https://purpose.example/collaboration")), Constraint.NotAfter(DateTimeOffset.Parse("2026-06-09T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture))])],
+            [new AccessPolicy(
+                [new Permission(["read", "create"], "https://id.example/agent", [AccessTarget.Collection(new Uri("https://storage.example/root/projects/"))],
+                    [Constraint.Purpose(new Uri("https://purpose.example/collaboration")),
+                     Constraint.NotAfter(DateTimeOffset.Parse("2026-06-09T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture))])],
+                uid: "https://id.example/agent/requests/1#policy")],
             new Uri("https://id.example/agent/inbox/"));
         Assert.True(Fixtures.JsonEquals(f.GetProperty("request"), built.ToJson().ToElement()), built.ToJson().ToJsonString());
         Assert.Null(built.Raw);
+        Assert.Null(built.Id);
 
-        AccessGrant approving = AccessGrant.Approving(built);
+        // A grant approving the request: its policies are Agreements, every permission with the assigner.
+        AccessGrant approving = AccessGrant.Approving(built, "https://id.example/owner");
         Assert.Equal(["AccessGrant"], approving.Types);
-        Assert.Equal(built.Access, approving.Access);
+        JsonObject approvingJson = approving.ToJson();
+        Assert.Equal("[\"Agreement\"]", approvingJson["access"]![0]!["type"]!.ToJsonString());
+        Assert.Equal("https://id.example/owner", (string?)approvingJson["access"]![0]!["permission"]![0]!["assigner"]);
 
-        // Builders validate the required fields.
-        Assert.Throws<ArgumentException>(() => new AccessPolicy([], "https://id.example/agent"));
-        Assert.Throws<ArgumentException>(() => new AccessPolicy(["read"], "agent"));
+        // Builders validate the required fields; a grant's permissions need an assigner.
+        AccessTarget[] target = [AccessTarget.SingleResource(new Uri("https://s.example/a"))];
+        Assert.Throws<ArgumentException>(() => new Permission([], "https://id.example/agent", target));
+        Assert.Throws<ArgumentException>(() => new Permission(["read"], "agent", target));
+        Assert.Throws<ArgumentException>(() => new Permission(["read"], "https://id.example/agent", []));
+        Assert.Throws<ArgumentException>(() => new AccessPolicy([]));
+        var unassigned = new AccessPolicy([new Permission(["read"], "https://id.example/agent", target)]);
+        Assert.Throws<ArgumentException>(() => new AccessGrant(new Uri("https://s.example/"), [unassigned]));
         Assert.Throws<ArgumentException>(() => new AccessRequest(new Uri("https://s.example/"), []));
-        Assert.Throws<ArgumentNullException>(() => new AccessGrant(null!, [policy]));
-        Assert.Throws<ArgumentException>(() => new AccessTarget("Container", []));
+        Assert.Throws<ArgumentNullException>(() => new AccessGrant(null!, [unassigned]));
+        Assert.Throws<ArgumentException>(() => AccessTarget.SingleResource(new Uri("relative", UriKind.Relative)));
         Assert.Throws<ProtocolException>(() => AccessRequest.Parse(Fixtures.Parse("{\"type\":\"AccessRequest\",\"storage\":\"https://s.example/\",\"access\":[]}")));
         Assert.Throws<ProtocolException>(() => AccessRequest.Parse(Fixtures.Parse("{\"type\":\"AccessRequest\",\"access\":[{}]}")));
     }
@@ -451,20 +506,36 @@ public sealed class ModelFixtureTests
     [Fact]
     public void ConstraintFactories()
     {
-        string Json(Constraint c) => $"{c.LeftOperand} {c.Operator} {c.RightOperand.GetRawText()}";
-        Assert.Equal("purpose eq \"https://p.example/x\"", Json(Constraint.Purpose(new Uri("https://p.example/x"))));
-        Assert.Equal("purpose isAnyOf [\"https://p.example/a\",\"https://p.example/b\"]",
-            Json(Constraint.PurposeAnyOf([new Uri("https://p.example/a"), new Uri("https://p.example/b")])));
-        Assert.Equal("client eq \"https://app.example/id\"", Json(Constraint.Client(new Uri("https://app.example/id"))));
-        Assert.Equal("format eq \"image/png\"", Json(Constraint.Format("image/png")));
-        Assert.Equal("format isAnyOf [\"image/png\",\"image/jpeg\"]", Json(Constraint.FormatAnyOf(["image/png", "image/jpeg"])));
-        Assert.Equal("type eq \"https://schema.org/Person\"", Json(Constraint.Type(new Uri("https://schema.org/Person"))));
-        Assert.Equal("type isAnyOf [\"https://schema.org/Person\"]", Json(Constraint.TypeAnyOf([new Uri("https://schema.org/Person")])));
-        Assert.Equal("dateTime gteq \"2026-01-02T03:04:05Z\"", Json(Constraint.NotBefore(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero))));
-        Assert.Equal("dateTime lteq \"2026-01-02T03:04:05.5Z\"", Json(Constraint.NotAfter(new DateTimeOffset(2026, 1, 2, 4, 4, 5, 500, TimeSpan.FromHours(1)))));
-        Assert.Equal("StorageResource", AccessTarget.StorageResources(new Uri("https://s.example/a")).Type);
-        Assert.Equal("Container", AccessTarget.Containers(new Uri("https://s.example/a/")).Type);
-        Assert.Equal("DataResource", AccessTarget.DataResources(new Uri("https://s.example/a")).Type);
+        JsonElement f = Fixtures.Load("responses/access.json");
+        static Uri U(JsonElement e) => new(e.GetString()!);
+        static IEnumerable<Uri> Us(JsonElement e) => e.EnumerateArray().Select(U);
+        static DateTimeOffset T(JsonElement e) => DateTimeOffset.Parse(e.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (JsonElement c in f.Arr("factories"))
+        {
+            JsonElement arg = c.GetProperty("args")[0];
+            Constraint made = c.Str("factory") switch
+            {
+                "purpose" => Constraint.Purpose(U(arg)),
+                "purposeAnyOf" => Constraint.PurposeAnyOf(Us(arg)),
+                "client" => Constraint.Client(U(arg)),
+                "notBefore" => Constraint.NotBefore(T(arg)),
+                "notAfter" => Constraint.NotAfter(T(arg)),
+                "format" => Constraint.Format(arg.GetString()!),
+                "formatAnyOf" => Constraint.FormatAnyOf(arg.EnumerateArray().Select(x => x.GetString()!)),
+                "type" => Constraint.Type(U(arg)),
+                "typeAnyOf" => Constraint.TypeAnyOf(Us(arg)),
+                string other => throw new InvalidOperationException($"Unknown factory {other}"),
+            };
+            Assert.True(Fixtures.JsonEquals(c.GetProperty("json"), made.ToJson().ToElement()), $"{c.Str("factory")}: {made.ToJson().ToJsonString()}");
+        }
+        // A time with fractional seconds and an offset is written in UTC.
+        Assert.Equal("{\"@value\":\"2026-01-02T03:04:05.5Z\",\"type\":\"xsd:dateTime\"}",
+            Constraint.NotAfter(new DateTimeOffset(2026, 1, 2, 4, 4, 5, 500, TimeSpan.FromHours(1))).RightOperand.GetRawText());
+        Assert.False(AccessTarget.SingleResource(new Uri("https://s.example/a")).IsCollection);
+        AccessTarget collection = AccessTarget.Collection(new Uri("https://s.example/a/"), Constraint.Format("image/png"));
+        Assert.True(collection.IsCollection);
+        Assert.Equal("https://s.example/a/", collection.Source!.AbsoluteUri);
+        Assert.Single(collection.Refinements);
     }
 
     [Fact]

@@ -579,15 +579,18 @@ public sealed class ClientHttpTests : IDisposable
         Assert.Equal(LwsAccept, post.Header("Accept"));
         Assert.True(Fixtures.JsonEquals(fixture.GetProperty("request"), Fixtures.Parse(post.Text)));
         AccessRequest got = await _client.GetAccessRequestAsync(r1, cancellationToken: Ct);
-        Assert.Equal(request.Access[0].Assignee, got.Access[0].Assignee);
+        Assert.Equal(request.Access[0].Permissions[0].Assignee, got.Access[0].Permissions[0].Assignee);
         Assert.Equal([requests + "r1"], await _client.ListAccessRequestsAsync(U(requests), cancellationToken: Ct).Select(i => i.Id.AbsoluteUri).ToListAsync(Ct));
 
-        Uri g1 = await _client.GrantAccessAsync(U(grants), AccessGrant.Approving(got), cancellationToken: Ct);
+        Uri g1 = await _client.GrantAccessAsync(U(grants), AccessGrant.Approving(got, "https://id.example/owner"), cancellationToken: Ct);
         Assert.Equal(grants + "g1", g1.AbsoluteUri);
-        Assert.Equal("AccessGrant", Fixtures.Parse(_server.Requests[^1].Text).GetProperty("type")[0].GetString());
+        JsonElement sentGrant = Fixtures.Parse(_server.Requests[^1].Text);
+        Assert.Equal("AccessGrant", sentGrant.GetProperty("type")[0].GetString());
+        Assert.Equal("Agreement", sentGrant.GetProperty("access")[0].GetProperty("type")[0].GetString());
+        Assert.Equal(Lws.OdrlProfile, sentGrant.GetProperty("access")[0].GetProperty("profile").GetString());
         Assert.Equal(LwsJsonLd, _server.Requests[^1].Header("Content-Type"));
         AccessGrant grant = await _client.GetAccessGrantAsync(g1, cancellationToken: Ct);
-        Assert.Equal(["read"], grant.Access[0].Actions);
+        Assert.Equal(["read"], grant.Access[0].Permissions[0].Actions);
         Assert.Single(await _client.ListAccessGrantsAsync(U(grants), cancellationToken: Ct).ToListAsync(Ct));
         Assert.All(_server.Requests.Where(r => r.Method == "GET"), r => Assert.Equal(LwsAccept, r.Header("Accept")));
         await _client.RevokeAccessGrantAsync(g1, cancellationToken: Ct);

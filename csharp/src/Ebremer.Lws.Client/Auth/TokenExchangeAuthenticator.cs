@@ -13,8 +13,9 @@ public sealed record TokenExchangeOptions
     public bool AllowInsecureHttp { get; init; }
 
     /// <summary>
-    /// Decides whether to trust an authorization server (its issuer, first argument) for a storage (second argument)
-    /// before any credential is sent to it. Default: trust every server that passes the discovery and HTTPS checks.
+    /// Decides whether to trust an authorization server (its issuer, first argument) for a token whose audience is the
+    /// second argument (the challenge's realm URI, or the storage of the drafts before 15 December 2026) before any
+    /// credential is sent to it. Default: trust every server that passes the discovery and HTTPS checks.
     /// </summary>
     /// <remarks>
     /// A malicious storage can name any authorization server. Self-signed tokens are audience-bound to that server,
@@ -49,26 +50,31 @@ public sealed record TokenExchangeOptions
 }
 
 /// <summary>
-/// The LWS authorization flow (RFC 9728 discovery, then the OAuth 2.0 token exchange of RFC 8693):
+/// The LWS authorization flow (RFC 9728 discovery, then the OAuth 2.0 token exchange of RFC 8693), as the LWS OAuth
+/// Profile has it since 15 December 2026:
 /// <list type="number">
-/// <item>a request is answered <c>401</c> with <c>WWW-Authenticate: Bearer resource_metadata="…"</c> and a <c>Link</c>
-/// to the storage that holds the resource;</item>
+/// <item>a request is answered <c>401</c> with <c>WWW-Authenticate: Bearer realm="…", resource_metadata="…"</c>, the
+/// realm URI being the protection space of the resource and the audience of a token for it;</item>
 /// <item>before asking for a token the client checks what the <c>401</c> told it against the URL that drew it: the
-/// protected resource metadata is on the requested origin and names the requested URL, and the storage's root (from
-/// its storage description) is on that origin too;</item>
+/// realm is an absolute URI, and the protected resource metadata is on the requested origin and names the requested
+/// URL;</item>
 /// <item>the first of the metadata's authorization servers that uses HTTPS (loopback hosts excepted) and passes the
 /// optional filter is the issuer; its metadata is read from <c>/.well-known/lws-configuration</c> and its
 /// <c>issuer</c> checked;</item>
 /// <item>the <see cref="ICredentialProvider"/>'s subject token is exchanged for an access token with
-/// <c>resource = storage</c>;</item>
+/// <c>resource</c> the URL requested (RFC 8707), and the token is used only if its <c>aud</c> includes the realm;</item>
 /// <item>the request is sent again with the token, and the token is sent ahead of a <c>401</c> (until 30 seconds before
-/// it expires) to every URL inside the storage or its root, and to no other; another URL's <c>401</c> that names the
-/// same issuer and storage reuses it.</item>
+/// it expires) to every URL inside the realm, and to no other; another URL's <c>401</c> asks for a token of its own,
+/// as the authorization server's mapping of that URL to the realm is half of the realm binding.</item>
 /// </list>
-/// Discovery, metadata and token requests never follow a redirect. The challenge of the drafts before 19 October 2026
-/// (<c>Bearer as_uri="…", realm="…"</c>, without <c>resource_metadata</c>) is still followed: its realm must contain
-/// the request URL, and is both the storage and the token's scope. Instances are thread-safe; concurrent requests share
-/// a single in-flight exchange per issuer and storage.
+/// Discovery, metadata and token requests never follow a redirect. A challenge with <c>resource_metadata</c> and no
+/// <c>realm</c> is followed as the drafts from 19 October to 14 December 2026 had it: the token is for the storage the
+/// <c>401</c> links to, whose root (from its storage description) must be on the requested origin, and it is sent to
+/// URLs inside the storage and its root, and reused by another URL's <c>401</c> that names the same issuer and storage.
+/// The challenge of the drafts before 19 October 2026 (<c>Bearer as_uri="…", realm="…"</c>, without
+/// <c>resource_metadata</c>) is still followed: its realm must contain the request URL, and is both the storage and the
+/// token's scope. Instances are thread-safe; concurrent requests share a single in-flight exchange per issuer, audience
+/// and resource.
 /// </summary>
 public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
 {
@@ -84,9 +90,13 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
     /// <summary>A cached token, the issuer and storage it was asked for, and the URLs it is sent to without a 401.</summary>
     private sealed record Entry(string Issuer, string Storage, IReadOnlyList<Uri> Scopes, AccessToken Token);
 
-    /// <summary>What a 401 named, once every check passed: the issuer and its metadata, the storage, the token's scope.</summary>
+    /// <summary>
+    /// What a 401 named, once every check passed: the issuer and its metadata, the token's audience (the realm, or the
+    /// storage of the earlier drafts), the token request's resource, the realm whose presence in the token's <c>aud</c>
+    /// must be checked (the realm flow only), and the token's scope.
+    /// </summary>
     private sealed record Discovered(string IssuerText, Uri Issuer, AuthorizationServerMetadata Metadata, string StorageText, Uri Storage,
-        IReadOnlyList<Uri> Scopes);
+        IReadOnlyList<Uri> Scopes, string ResourceText, string? Realm);
 
     /// <summary>Creates the authenticator.</summary>
     /// <param name="credentials">The authentication suite's credential provider.</param>
@@ -171,7 +181,9 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         Discovered discovered;
         if (challenges.FirstOrDefault(c => c.IsScheme("Bearer") && c.ResourceMetadata is not null) is { } challenge)
         {
-            discovered = await DiscoverAsync(request.Uri, challenge.ResourceMetadata!, response.Headers, cancellationToken).ConfigureAwait(false);
+            discovered = challenge.Realm is { } realm
+                ? await DiscoverRealmAsync(request.Uri, challenge.ResourceMetadata!, realm, cancellationToken).ConfigureAwait(false)
+                : await DiscoverAsync(request.Uri, challenge.ResourceMetadata!, response.Headers, cancellationToken).ConfigureAwait(false);
         }
         else if (challenges.FirstOrDefault(c => c.IsScheme("Bearer") && c.AsUri is not null && c.Realm is not null) is { } legacy)
         {
@@ -189,8 +201,11 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         {
             _tokens.TryRemove(new KeyValuePair<string, Entry>(key, used));
         }
-        // A valid cached token (obtained concurrently, or for a URL outside its scope) is reused without an exchange.
-        if (!_tokens.TryGetValue(key, out Entry? entry) || !entry.Token.IsValid(_options.TimeProvider.GetUtcNow(), _options.RefreshMargin))
+        // A valid cached token (obtained concurrently, or for a URL outside its scope) is reused without an exchange. A
+        // token for a realm is reused only inside its scope: elsewhere the authorization server's mapping of the URL to
+        // the realm, half of the realm binding, needs a token request of its own.
+        bool reusable = discovered.Realm is null || discovered.Scopes.Any(scope => Uris.Contains(scope, request.Uri));
+        if (!reusable || !_tokens.TryGetValue(key, out Entry? entry) || !entry.Token.IsValid(_options.TimeProvider.GetUtcNow(), _options.RefreshMargin))
         {
             entry = await ObtainAsync(discovered, cancellationToken).ConfigureAwait(false);
         }
@@ -221,7 +236,8 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         RequireSecure(issuerUri, "authorization server");
         AuthorizationServerMetadata md = await GetMetadataAsync(issuer, issuerUri, cancellationToken).ConfigureAwait(false);
         RequireSecure(md.TokenEndpoint, "token endpoint");
-        return (await ObtainAsync(new Discovered(issuer, issuerUri, md, storage, storageUri, [storageUri]), cancellationToken).ConfigureAwait(false)).Token;
+        return (await ObtainAsync(new Discovered(issuer, issuerUri, md, storage, storageUri, [storageUri], storage, null), cancellationToken)
+            .ConfigureAwait(false)).Token;
     }
 
     /// <summary>Forgets every cached token, authorization server metadata document and storage description.</summary>
@@ -242,7 +258,52 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
     // Discovery (LWS OAuth Profile, lws10-oauth: "Authorization Server Discovery" and "Discovery Validation by a Client")
     // ============================================================================================
 
-    /// <summary>Checks a <c>resource_metadata</c> challenge against the URL that drew it, and finds its issuer.</summary>
+    /// <summary>
+    /// Checks a challenge of the realm flow (LWS OAuth Profile since 15 December 2026: <c>realm</c> and
+    /// <c>resource_metadata</c>) against the URL that drew it, and finds its issuer. No storage description is read; the
+    /// token request names the URL requested, and the token's audience is checked against the realm once it is issued.
+    /// </summary>
+    private async Task<Discovered> DiscoverRealmAsync(Uri requested, string metadataText, string realmText, CancellationToken cancellationToken)
+    {
+        // The realm is an absolute URI, taken as written.
+        Uri realm = Uris.Resolve(null, realmText) is { IsAbsoluteUri: true } r
+            ? r
+            : throw new AuthenticationException($"The realm {realmText} of the 401 for {Uris.ToText(requested)} is not an absolute URI");
+
+        // The metadata is on the requested origin, else it is not fetched.
+        Uri metadataUrl = Uris.Resolve(requested, metadataText)
+            ?? throw new AuthenticationException($"The challenge resource_metadata is not a URL: {metadataText}");
+        if (!Uris.SameOrigin(metadataUrl, requested))
+        {
+            throw new AuthenticationException(
+                $"The protected resource metadata {Uris.ToText(metadataUrl)} is not on the origin of the request URL {Uris.ToText(requested)}");
+        }
+
+        // The metadata describes the URL requested, and nothing else.
+        ProtectedResourceMetadata prm = await GetProtectedResourceMetadataAsync(metadataUrl, cancellationToken).ConfigureAwait(false);
+        if (!Uris.SameResource(Uris.ToText(requested), prm.Resource))
+        {
+            throw new AuthenticationException(
+                $"The protected resource metadata {Uris.ToText(metadataUrl)} describes {prm.Resource}, not the request URL {Uris.ToText(requested)}");
+        }
+
+        // The issuer: the first authorization server that uses HTTPS and passes the filter.
+        foreach (string server in prm.AuthorizationServers)
+        {
+            if (Uris.Resolve(null, server) is not { } issuer || !IsSecure(issuer) || !Trusted(issuer, realm)) continue;
+            AuthorizationServerMetadata md = await GetMetadataAsync(server, issuer, cancellationToken).ConfigureAwait(false);
+            RequireSecure(md.TokenEndpoint, "token endpoint");
+            return new Discovered(server, issuer, md, realmText, realm, [realm], Uris.ToText(requested), realmText);
+        }
+        throw new AuthenticationException(
+            $"None of the authorization servers [{string.Join(", ", prm.AuthorizationServers)}] of {Uris.ToText(metadataUrl)} uses HTTPS "
+            + "(loopback hosts excepted) and passes the authorization server filter");
+    }
+
+    /// <summary>
+    /// Checks a <c>resource_metadata</c> challenge without a <c>realm</c> (the drafts from 19 October to 14 December 2026)
+    /// against the URL that drew it, and finds its issuer.
+    /// </summary>
     private async Task<Discovered> DiscoverAsync(Uri requested, string metadataText, HeaderMap headers, CancellationToken cancellationToken)
     {
         // The metadata is on the requested origin, else it is not fetched.
@@ -284,7 +345,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
             if (Uris.Resolve(null, server) is not { } issuer || !IsSecure(issuer) || !Trusted(issuer, storage)) continue;
             AuthorizationServerMetadata md = await GetMetadataAsync(server, issuer, cancellationToken).ConfigureAwait(false);
             RequireSecure(md.TokenEndpoint, "token endpoint");
-            return new Discovered(server, issuer, md, Uris.ToText(storage), storage, [storage, root]);
+            return new Discovered(server, issuer, md, Uris.ToText(storage), storage, [storage, root], Uris.ToText(storage), null);
         }
         throw new AuthenticationException(
             $"None of the authorization servers [{string.Join(", ", prm.AuthorizationServers)}] of {Uris.ToText(metadataUrl)} uses HTTPS "
@@ -307,7 +368,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         }
         AuthorizationServerMetadata md = await GetMetadataAsync(asText, issuer, cancellationToken).ConfigureAwait(false);
         RequireSecure(md.TokenEndpoint, "token endpoint");
-        return new Discovered(asText, issuer, md, realmText, realm, [realm]);
+        return new Discovered(asText, issuer, md, realmText, realm, [realm], realmText, null);
     }
 
     private async Task<ProtectedResourceMetadata> GetProtectedResourceMetadataAsync(Uri url, CancellationToken cancellationToken)
@@ -371,22 +432,25 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
     private Task<Entry> ObtainAsync(Discovered discovered, CancellationToken cancellationToken)
     {
         string key = Key(discovered.IssuerText, discovered.StorageText);
+        // Concurrent requests share one exchange per issuer, audience and resource (the resource is the URL requested in
+        // the realm flow, so two URLs of one realm each ask for their own token).
+        string pendingKey = key + " " + discovered.ResourceText;
         TaskCompletionSource<Entry>? mine = null;
         Task<Entry>? task;
         lock (_gate)
         {
-            if (!_inflight.TryGetValue(key, out task))
+            if (!_inflight.TryGetValue(pendingKey, out task))
             {
                 mine = new TaskCompletionSource<Entry>(TaskCreationOptions.RunContinuationsAsynchronously);
                 task = mine.Task;
-                _inflight[key] = task;
+                _inflight[pendingKey] = task;
             }
         }
-        if (mine is not null) _ = RunExchangeAsync(mine, key, discovered);
+        if (mine is not null) _ = RunExchangeAsync(mine, key, pendingKey, discovered);
         return task.WaitAsync(cancellationToken);
     }
 
-    private async Task RunExchangeAsync(TaskCompletionSource<Entry> completion, string key, Discovered discovered)
+    private async Task RunExchangeAsync(TaskCompletionSource<Entry> completion, string key, string pendingKey, Discovered discovered)
     {
         try
         {
@@ -402,7 +466,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         }
         finally
         {
-            lock (_gate) _inflight.Remove(key);
+            lock (_gate) _inflight.Remove(pendingKey);
         }
     }
 
@@ -425,7 +489,7 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
             Content = new FormUrlEncodedContent(
             [
                 new("grant_type", Lws.GrantTypeTokenExchange),
-                new("resource", discovered.StorageText),
+                new("resource", discovered.ResourceText),
                 new("subject_token", subjectToken),
                 new("subject_token_type", Credentials.TokenType),
             ]),
@@ -457,7 +521,39 @@ public sealed class TokenExchangeAuthenticator : IAuthenticator, IDisposable
         {
             throw new AuthenticationException("The token endpoint returned no JSON object", null, null, status);
         }
-        return AccessToken.FromTokenResponse(tokenResponse, _options.TimeProvider.GetUtcNow());
+        AccessToken token = AccessToken.FromTokenResponse(tokenResponse, _options.TimeProvider.GetUtcNow());
+        // The audience check (client MUST): a token whose aud does not include the realm is neither presented nor cached.
+        if (discovered.Realm is { } realm && !AudienceIncludes(token.Value, realm))
+        {
+            throw new AuthenticationException(
+                $"The access token from {discovered.IssuerText} for {discovered.ResourceText} is not for the realm {realm} (its aud does not include it)",
+                null, null, status);
+        }
+        return token;
+    }
+
+    /// <summary>
+    /// Whether a token's <c>aud</c> claim (a string or an array of strings) includes <paramref name="realm"/>, compared as a
+    /// protected resource metadata's <c>resource</c> is. A token that is not a JWT has no audience to check.
+    /// </summary>
+    private static bool AudienceIncludes(string token, string realm)
+    {
+        JsonElement claims;
+        try
+        {
+            claims = Jwt.DecodeClaims(token);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        if (LwsJson.Get(claims, "aud") is not { } aud) return false;
+        return aud.ValueKind switch
+        {
+            JsonValueKind.String => Uris.SameResource(realm, aud.GetString()!),
+            JsonValueKind.Array => aud.EnumerateArray().Any(a => a.ValueKind == JsonValueKind.String && Uris.SameResource(realm, a.GetString()!)),
+            _ => false,
+        };
     }
 
     private async Task<AuthorizationServerMetadata> GetMetadataAsync(string issuerText, Uri issuer, CancellationToken cancellationToken)

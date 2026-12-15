@@ -37,8 +37,23 @@ public static class Lws
     /// <summary>The service type of an OpenID provider in a controlled identifier document.</summary>
     public const string OpenIdProviderService = Namespace + "OpenIdProvider";
 
-    /// <summary>The LWS ODRL-based access profile.</summary>
+    /// <summary>
+    /// The LWS ODRL Access Profile (<c>lws10-odrl-profile</c>, an ODRL profile since 15 December 2026): a policy's
+    /// <c>profile</c>, and the access services' <c>conformsTo</c>.
+    /// </summary>
+    public const string OdrlProfile = "https://www.w3.org/TR/lws10-odrl-profile/";
+
+    /// <summary>The JSON-LD context of the LWS ODRL Access Profile.</summary>
+    public const string OdrlContext = "https://www.w3.org/ns/lws/odrl/v1";
+
+    /// <summary>
+    /// The access profile of the drafts before 15 December 2026, still recognised (deprecated: use
+    /// <see cref="OdrlProfile"/>).
+    /// </summary>
     public const string AccessProfile = Namespace + "AccessProfile";
+
+    /// <summary>The datatype of a <c>dateTime</c> constraint's right operand.</summary>
+    public const string XsdDateTime = "xsd:dateTime";
 
     /// <summary>The public access assignee (<c>foaf:Agent</c>).</summary>
     public const string PublicAgent = "http://xmlns.com/foaf/0.1/Agent";
@@ -107,7 +122,16 @@ public static class Lws
         /// <summary>An access grant.</summary>
         public const string AccessGrant = "AccessGrant";
 
-        /// <summary>An access policy.</summary>
+        /// <summary>An ODRL policy in an access request.</summary>
+        public const string Request = "Request";
+
+        /// <summary>An ODRL policy in an access grant.</summary>
+        public const string Agreement = "Agreement";
+
+        /// <summary>An access target that is a container with its members.</summary>
+        public const string AssetCollection = "AssetCollection";
+
+        /// <summary>The access policy type of the drafts before 15 December 2026, still read (deprecated).</summary>
         public const string AccessPolicy = "AccessPolicy";
     }
 
