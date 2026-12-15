@@ -30,9 +30,9 @@ TEST(LinkHeader, ConformanceFixtures) {
 }
 
 TEST(LinkHeader, SerializeRoundTrip) {
-    Link link{"https://example.org/a", "describedby", {{"title", "say \"hi\""}, {"type", "text/html"}}};
+    Link link{"https://example.org/a", "license", {{"title", "say \"hi\""}, {"type", "text/html"}}};
     const auto header = link.to_header();
-    EXPECT_EQ(header, R"(<https://example.org/a>; rel="describedby"; title="say \"hi\""; type="text/html")");
+    EXPECT_EQ(header, R"(<https://example.org/a>; rel="license"; title="say \"hi\""; type="text/html")");
     const auto parsed = parse_link_header(header, "https://example.org/");
     ASSERT_EQ(parsed.size(), 1u);
     EXPECT_EQ(parsed[0], link);

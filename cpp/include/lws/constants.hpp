@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
 // Shared constants of the W3C Linked Web Storage protocol (lws10-core and companion specs,
-// as of 2026-12-03). See design/client-api.md §2.
+// as of 2026-12-14). See design/client-api.md §2.
 #pragma once
 
 #include <string_view>
@@ -30,6 +30,7 @@ inline constexpr std::string_view first = "first";
 inline constexpr std::string_view next = "next";
 inline constexpr std::string_view prev = "prev";
 inline constexpr std::string_view last = "last";
+/// The resource's auxiliary description resource (lws10-core "Metadata", #323).
 inline constexpr std::string_view describedby = "describedby";
 }  // namespace rel
 
@@ -53,6 +54,8 @@ inline constexpr std::string_view lws_json = "application/lws+json";
 /// Deprecated: the storage description's media type in the drafts before 23 November 2026, still read.
 inline constexpr std::string_view lws_cid = "application/lws+cid";
 inline constexpr std::string_view linkset_json = "application/linkset+json";
+/// Turtle: the media type every description resource is available in (lws10-core, #323).
+inline constexpr std::string_view turtle = "text/turtle";
 inline constexpr std::string_view json_patch = "application/json-patch+json";
 inline constexpr std::string_view lws_query_json = "application/lws-query+json";
 inline constexpr std::string_view ld_json = "application/ld+json";
@@ -76,6 +79,8 @@ inline constexpr std::string_view type_search = "TypeSearchService";
 /// Capability types found in a storage description's "capability" array.
 namespace capability {
 inline constexpr std::string_view move_resource = "MoveResource";
+/// The storage's container listings carry properties from members' description resources (lws10-core, #323).
+inline constexpr std::string_view exposed_metadata = "ExposedMetadata";
 }  // namespace capability
 
 /// Notification subscription types.

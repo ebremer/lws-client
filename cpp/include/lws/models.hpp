@@ -23,6 +23,11 @@ namespace lws {
 using TimePoint = std::chrono::system_clock::time_point;
 
 /// Metadata parsed from the headers of a response (GET/HEAD/POST/PUT/PATCH).
+///
+/// lws10-core (#323) answers a read with the resource's whole linkset as Link headers, links anchored
+/// at other resources included. `links` keeps every link as received; link(), links_with() and the
+/// members by relation take only the resource's own links (see is_own_link()). The resource is the
+/// response URL, except for a 201 Created with a Location, whose links describe the created resource.
 struct ResourceMetadata {
     std::string url{};  ///< final URL of the response
     int status = 0;
@@ -30,8 +35,9 @@ struct ResourceMetadata {
     std::optional<std::string> last_modified{};
     std::optional<std::string> content_type{};
     std::optional<std::uint64_t> content_length{};
-    std::vector<Link> links{};
+    std::vector<Link> links{};             ///< every link, as received
     std::optional<std::string> linkset{};  ///< rel="linkset"
+    std::optional<std::string> described_by{};  ///< rel="describedby": the description resource
     std::optional<std::string> parent{};   ///< rel="up"
     std::optional<std::string> storage{};  ///< rel="https://www.w3.org/ns/lws#storage"
     std::vector<std::string> types{};      ///< targets of rel="type"
@@ -44,8 +50,10 @@ struct ResourceMetadata {
     bool is_container() const noexcept;
     bool is_data_resource() const noexcept;
     bool has_type(std::string_view type) const noexcept;
-    /// First link with relation `rel` (registered relations compared case-insensitively).
+    /// The resource's first own link with relation `rel` (registered relations compared
+    /// case-insensitively).
     std::optional<Link> link(std::string_view rel) const;
+    /// The resource's own links with relation `rel`.
     std::vector<Link> links_with(std::string_view rel) const;
     /// Media type without parameters, lower-cased.
     std::optional<std::string> media_type() const;
@@ -83,11 +91,17 @@ struct ContainedResource {
     std::optional<std::int64_t> size{};   ///< the first representation's
     std::optional<std::string> modified_raw{};  ///< as received
     std::optional<TimePoint> modified{};        ///< parsed; nullopt if absent or unparseable
+    /// Exposed metadata (lws10-core, #323): the members whose names are absolute IRIs, in order, each
+    /// with its JSON-LD value as received ("Shopping list", {"@value": …, "@language": …},
+    /// {"@id": …}, or an array of them).
+    std::vector<std::pair<std::string, nlohmann::json>> properties{};
     nlohmann::json raw{};
 
     bool is_container() const noexcept;
     bool is_data_resource() const noexcept;
     bool has_type(std::string_view type) const noexcept;
+    /// The value of the member named `iri` (an exposed property) as received, or nullopt.
+    std::optional<nlohmann::json> property(std::string_view iri) const;
 
     static ContainedResource from_json(const nlohmann::json& json, std::string_view base);
 };
@@ -154,6 +168,20 @@ struct MoveCapability {
     bool moves_containers() const noexcept;
 };
 
+/// The ExposedMetadata capability of a storage description (lws10-core "Storage Capabilities", #323):
+/// the storage's container listings carry, for each member, the values of these properties in the
+/// member's description resource.
+struct ExposedMetadataCapability {
+    /// The exposed properties' IRIs, as received: a single string counts as a list of one, an object
+    /// with a string `@id` (or `id`) as that string, and any other entry is skipped. Empty when the
+    /// capability lists none.
+    std::vector<std::string> properties{};
+    nlohmann::json raw{};
+
+    /// True when listings may carry the property `iri` (compared exactly).
+    bool exposes(std::string_view iri) const noexcept;
+};
+
 /// A verification method of a controlled identifier document.
 struct VerificationMethod {
     std::string id{};  ///< as written (may be relative, e.g. "#key-1")
@@ -190,6 +218,9 @@ struct StorageDescription {
     /// The storage's MoveResource capability, or nullopt when it describes none: then the `up` link
     /// is not modifiable.
     std::optional<MoveCapability> move_capability() const;
+    /// The storage's ExposedMetadata capability, or nullopt when it describes none: then its listings
+    /// carry no properties from description resources.
+    std::optional<ExposedMetadataCapability> exposed_metadata_capability() const;
     /// Finds a verification method by full id, fragment ("#frag" / "frag") or relative id.
     const VerificationMethod* verification_method(std::string_view id_or_fragment) const;
     /// True when `method_id` (any of the forms above) is referenced from `authentication`.
@@ -291,5 +322,10 @@ JsonPatch move_patch(const Linkset& linkset, std::string_view linkset_url, std::
 
 /// Normalises a JSON `type` member (string or array) to a list of strings.
 std::vector<std::string> json_types(const nlohmann::json& value);
+
+/// True when `link`, parsed from a response for `url`, is about that resource: it has no `anchor`, or
+/// its `anchor` resolves (against `url`) to `url`, scheme and host compared case-insensitively and
+/// default ports dropped; a fragment makes it another resource (design/client-api.md §3.1).
+bool is_own_link(const Link& link, std::string_view url);
 
 }  // namespace lws

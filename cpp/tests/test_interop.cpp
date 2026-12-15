@@ -23,6 +23,8 @@ namespace {
     return base;
 }
 [[maybe_unused]] bool contains(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
+[[maybe_unused]] const std::string kDctTitle = "http://purl.org/dc/terms/title";
+[[maybe_unused]] const std::string kCcBy = "https://creativecommons.org/licenses/by/4.0/";
 }  // namespace
 
 #if LWS_WITH_CURL && LWS_WITH_OPENSSL
@@ -50,6 +52,9 @@ TEST(Interop, Scenario) {
     EXPECT_TRUE(move_capability->moves_data_resources());
     EXPECT_TRUE(move_capability->moves_containers());
     EXPECT_EQ(move_capability->preserves_identifier, false);
+    const auto exposed = sd.exposed_metadata_capability();
+    ASSERT_TRUE(exposed);
+    EXPECT_TRUE(exposed->exposes(kDctTitle));
     // The first authenticated request went through the protected resource metadata (RFC 9728).
     const auto tokens = authenticator->cached_tokens();
     ASSERT_EQ(tokens.size(), 1u);
@@ -73,6 +78,7 @@ TEST(Interop, Scenario) {
     EXPECT_TRUE(h.is_data_resource());
     EXPECT_EQ(h.parent, C);
     EXPECT_TRUE(h.linkset);
+    EXPECT_TRUE(h.described_by);
     EXPECT_EQ(h.storage, base + "/");
 
     // 5. Conditional read
@@ -91,17 +97,21 @@ TEST(Interop, Scenario) {
     client.patch(P, JsonPatch{}.replace("/age", 31).add("/city", "Boston"));
     EXPECT_EQ(client.read(P).json(), (nlohmann::json{{"name", "Alice"}, {"age", 31}, {"city", "Boston"}}));
 
-    // 8. Linkset
+    // 8. Linkset and description
     const auto ls = client.read_linkset(P);
     ASSERT_FALSE(ls.linkset.contexts.empty());
-    const nlohmann::json shape = {{"href", "https://example.org/shapes/person"}};
-    JsonPatch add_link;
-    if (ls.linkset.contexts[0].relation("describedby"))
-        add_link.add("/linkset/0/describedby/-", shape);
-    else
-        add_link.add("/linkset/0/describedby", nlohmann::json::array({shape}));
-    client.patch_linkset(ls.url, add_link, {.if_match = ls.etag});
-    EXPECT_TRUE(contains(client.read_linkset(P).linkset.targets("describedby"), "https://example.org/shapes/person"));
+    client.patch_linkset(ls.url, JsonPatch{}.add("/linkset/0/license", nlohmann::json::array({{{"href", kCcBy}}})),
+                         {.if_match = ls.etag});
+    EXPECT_TRUE(contains(client.read_linkset(P).linkset.targets("license"), kCcBy));
+    const auto license = client.head(P).link("license");
+    ASSERT_TRUE(license);
+    EXPECT_EQ(license->href, kCcBy);
+    const auto description = client.description_url(H);
+    EXPECT_EQ(std::optional<std::string>(description), h.described_by);
+    client.update(description, "<" + H + "> <" + kDctTitle + "> \"Greeting\" .\n", media::turtle);
+    const auto d = client.read_description(H);
+    EXPECT_EQ(d.media_type(), "text/turtle");
+    EXPECT_NE(d.text().find("Greeting"), std::string::npos);
 
     // 9. Pagination
     for (int i = 0; i < 6; ++i)
@@ -110,10 +120,15 @@ TEST(Interop, Scenario) {
     EXPECT_EQ(first.total_items, 8);
     EXPECT_TRUE(first.next);
     std::vector<std::string> ids;
-    for (const auto& item : client.list_container(C)) ids.push_back(item.id);
+    std::optional<nlohmann::json> title;
+    for (const auto& item : client.list_container(C)) {
+        ids.push_back(item.id);
+        if (item.id == H) title = item.property(kDctTitle);
+    }
     EXPECT_EQ(ids.size(), 8u);
     EXPECT_TRUE(contains(ids, H));
     EXPECT_TRUE(contains(ids, P));
+    EXPECT_EQ(title, nlohmann::json("Greeting"));  // exposed metadata
 
     // 10. Type index / search
     const auto index = sd.type_index_service()->service_endpoint;

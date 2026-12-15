@@ -213,7 +213,7 @@ TEST(ClientUpdate, PutPatchConditionalAndSetLinkset) {
                  PreconditionFailedError);
 
     UpdateOptions with_links;
-    with_links.links = {Link{"https://example.org/s", "describedby", {}}};
+    with_links.links = {Link{"https://example.org/s", "http://www.w3.org/ns/ldp#constrainedBy", {}}};
     with_links.set_linkset = true;
     client.patch(kBase + "/a.json", JsonPatch{}.replace("/age", 31).add("/city", "Boston"), with_links);
     req = transport->requests().back();
@@ -222,7 +222,7 @@ TEST(ClientUpdate, PutPatchConditionalAndSetLinkset) {
     EXPECT_EQ(nlohmann::json::parse(req.body),
               nlohmann::json::parse(R"([{"op":"replace","path":"/age","value":31},{"op":"add","path":"/city","value":"Boston"}])"));
     EXPECT_EQ(req.headers.get("prefer"), "set-linkset");
-    EXPECT_EQ(req.headers.get("link"), R"(<https://example.org/s>; rel="describedby")");
+    EXPECT_EQ(req.headers.get("link"), R"(<https://example.org/s>; rel="http://www.w3.org/ns/ldp#constrainedBy")");
 
     client.patch(kBase + "/a.ttl", "INSERT DATA {}", "application/sparql-update");
     EXPECT_EQ(transport->requests().back().headers.get("content-type"), "application/sparql-update");
@@ -265,7 +265,7 @@ TEST(ClientLinkset, ReadUpdatePatch) {
     EXPECT_EQ(transport->requests().back().headers.get("accept"), "application/linkset+json");
 
     const auto patched = client.patch_linkset(
-        doc.url, JsonPatch{}.add("/linkset/0/describedby/-", {{"href", "https://example.org/shapes/person"}}),
+        doc.url, JsonPatch{}.add("/linkset/0/license/-", {{"href", "https://example.org/license-2"}}),
         {.if_match = doc.etag});
     EXPECT_EQ(patched.etag, "\"ls-8\"");
     EXPECT_EQ(transport->requests().back().headers.get("if-match"), "\"ls-7\"");
@@ -278,6 +278,38 @@ TEST(ClientLinkset, ReadUpdatePatch) {
     EXPECT_EQ(transport->requests().back().headers.get("content-type"), "application/linkset+json");
 }
 
+TEST(ClientDescription, FindsAndReadsTheDescriptionResource) {
+    const std::string turtle = "<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> \"Notes\" .\n";
+    auto [client, transport] = mock_client([&](const HttpRequest& r) {
+        if (r.url == kBase + "/alice/notes.txt" && r.method == "HEAD") {
+            HttpHeaders h;
+            // A describedby link of another resource comes first; only the resource's own counts.
+            h.add("Link", "</bob/x.desc>; rel=\"describedby\"; anchor=\"/bob/x\"");
+            h.add("Link", "</alice/notes.txt.desc>; rel=\"describedby\"; type=\"text/turtle\"");
+            return make_response(200, std::move(h));
+        }
+        if (r.url == kBase + "/alice/bare.txt" && r.method == "HEAD")
+            return make_response(200, {{"Link", "</alice/bare.txt.meta>; rel=\"linkset\""}});
+        if (r.url == kBase + "/alice/notes.txt.desc" && r.method == "GET") {
+            const auto accept = r.headers.get("accept").value_or("");
+            return make_response(200, {{"Content-Type", accept}, {"ETag", "\"d-1\""}},
+                                 accept == "application/ld+json" ? std::string("{}") : turtle);
+        }
+        return make_response(404);
+    });
+    EXPECT_EQ(client.description_url(kBase + "/alice/notes.txt"), kBase + "/alice/notes.txt.desc");
+    EXPECT_THROW(client.description_url(kBase + "/alice/bare.txt"), ProtocolError);
+
+    const auto d = client.read_description(kBase + "/alice/notes.txt");
+    EXPECT_EQ(d.url, kBase + "/alice/notes.txt.desc");
+    EXPECT_EQ(d.etag, "\"d-1\"");
+    EXPECT_EQ(d.text(), turtle);
+    EXPECT_EQ(transport->requests().back().headers.get("accept"), "text/turtle");
+    const auto ld = client.read_description(kBase + "/alice/notes.txt", {.accept = "application/ld+json"});
+    EXPECT_EQ(ld.text(), "{}");
+    EXPECT_EQ(transport->requests().back().headers.get("accept"), "application/ld+json");
+}
+
 TEST(ClientMove, PatchesTheUpLinkAndReportsTheNewIdentifier) {
     const auto f = fixture("move.json");
     const auto& moved = f["responses"][1];  // 200 with the linkset under a new identifier
@@ -285,7 +317,7 @@ TEST(ClientMove, PatchesTheUpLinkAndReportsTheNewIdentifier) {
     const std::string linkset_url = moved["linksetUrl"];
     nlohmann::json linkset = {{"linkset", {{{"anchor", resource},
                                             {"up", {{{"href", "/alice/notes/"}}}},
-                                            {"describedby", {{{"href", "https://example.org/shapes/list"}}}}}}}};
+                                            {"http://www.w3.org/ns/ldp#constrainedBy", {{{"href", "https://example.org/shapes/list"}}}}}}}};
     auto [client, transport] = mock_client([&](const HttpRequest& r) {
         if (r.url == resource && r.method == "HEAD")
             return make_response(200, {{"Link", "<shoppinglist.txt.meta>; rel=\"linkset\"; type=\"application/linkset+json\""}});

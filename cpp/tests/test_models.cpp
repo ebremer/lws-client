@@ -54,6 +54,34 @@ TEST(StorageDescriptionModel, ParsesDiscoveryExample) {
     EXPECT_EQ(move->preserves_identifier, e["moveCapability"]["preservesIdentifier"].get<bool>());
     EXPECT_EQ(move->moves_data_resources(), e["moveCapability"]["movesDataResources"].get<bool>());
     EXPECT_EQ(move->moves_containers(), e["moveCapability"]["movesContainers"].get<bool>());
+    const auto exposed = d.exposed_metadata_capability();
+    ASSERT_TRUE(exposed);
+    const auto& x = e["exposedMetadataCapability"];
+    EXPECT_EQ(exposed->properties, x["properties"].get<std::vector<std::string>>());
+    EXPECT_TRUE(exposed->exposes(x["exposes"].get<std::string>()));
+    EXPECT_FALSE(exposed->exposes(x["notExposed"].get<std::string>()));
+    EXPECT_EQ(d.capability("ExposedMetadata"), d.capability(capability::exposed_metadata));
+}
+
+TEST(StorageDescriptionModel, ExposedMetadataCapabilities) {
+    const auto f = fixture("responses/storage-description.json");
+    for (const auto& c : f["exposedMetadataCapabilities"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        nlohmann::json body = {{"id", "https://storage.example/"}, {"type", "Storage"}};
+        if (!c["capability"].is_null()) body["capability"] = c["capability"];
+        const auto exposed = StorageDescription::from_json(body, "https://storage.example/").exposed_metadata_capability();
+        const auto& x = c["expected"];
+        if (x.is_null()) {
+            EXPECT_FALSE(exposed);
+            continue;
+        }
+        ASSERT_TRUE(exposed);
+        EXPECT_EQ(exposed->properties, x["properties"].get<std::vector<std::string>>());
+        if (!x["exposes"].is_null()) {
+            EXPECT_TRUE(exposed->exposes(x["exposes"].get<std::string>()));
+        }
+        EXPECT_FALSE(exposed->exposes(x["notExposed"].get<std::string>()));
+    }
 }
 
 TEST(StorageDescriptionModel, MoveCapabilities) {
@@ -136,6 +164,40 @@ TEST(ContainerPageModel, ParsesPaginatedContainer) {
         EXPECT_EQ(item.types, x["types"].get<std::vector<std::string>>());
         if (x.contains("hasType")) {
             EXPECT_TRUE(item.has_type(x["hasType"].get<std::string>()));
+        }
+        // Exposed metadata: nlohmann::json keeps object members sorted, so compare as an object.
+        nlohmann::json properties = nlohmann::json::object();
+        for (const auto& [iri, value] : item.properties) properties[iri] = value;
+        EXPECT_EQ(properties, x["properties"]);
+        for (auto p = x["properties"].begin(); p != x["properties"].end(); ++p)
+            EXPECT_EQ(item.property(p.key()), p.value()) << p.key();
+        EXPECT_FALSE(item.property("http://purl.org/dc/terms/description"));
+        EXPECT_EQ(item.property("id"), item.raw["id"]);
+    }
+}
+
+TEST(ResourceMetadataModel, OwnLinksOnly) {
+    const auto f = fixture("responses/resource-metadata.json");
+    for (const auto& c : f["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        const auto meta = ResourceMetadata::from_response(response_from_fixture(c));
+        const auto& e = c["expected"];
+        EXPECT_EQ(meta.linkset, opt(e["linkset"]));
+        EXPECT_EQ(meta.described_by, opt(e["describedBy"]));
+        EXPECT_EQ(meta.parent, opt(e["parent"]));
+        EXPECT_EQ(meta.storage, opt(e["storage"]));
+        EXPECT_EQ(meta.types, e["types"].get<std::vector<std::string>>());
+        EXPECT_EQ(meta.is_container(), e["isContainer"].get<bool>());
+        EXPECT_EQ(meta.is_data_resource(), e["isDataResource"].get<bool>());
+        EXPECT_EQ(meta.links.size(), e["linkCount"].get<std::size_t>());
+        for (auto it = e["link"].begin(); it != e["link"].end(); ++it) {
+            const auto link = meta.link(it.key());
+            EXPECT_EQ(link ? std::optional<std::string>(link->href) : std::nullopt, opt(it.value())) << it.key();
+        }
+        for (auto it = e["links"].begin(); it != e["links"].end(); ++it) {
+            std::vector<std::string> hrefs;
+            for (const auto& l : meta.links_with(it.key())) hrefs.push_back(l.href);
+            EXPECT_EQ(hrefs, it.value().get<std::vector<std::string>>()) << it.key();
         }
     }
 }

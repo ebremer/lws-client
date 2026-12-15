@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <utility>
 
 #include "lws/constants.hpp"
 #include "lws/encoding.hpp"
@@ -32,9 +33,10 @@ bool any_type(const std::vector<std::string>& types, std::string_view type) noex
     return std::any_of(types.begin(), types.end(), [&](const std::string& t) { return type_matches(t, type); });
 }
 
-std::optional<std::string> first_link(const std::vector<Link>& links, std::string_view rel) {
+// The first of the resource's own links (those about `url`) with relation `rel`.
+std::optional<std::string> first_link(const std::vector<Link>& links, std::string_view rel, std::string_view url) {
     for (const auto& l : links)
-        if (rel_equals(l.rel, rel)) return l.href;
+        if (rel_equals(l.rel, rel) && is_own_link(l, url)) return l.href;
     return std::nullopt;
 }
 
@@ -66,6 +68,23 @@ std::vector<std::string> json_types(const nlohmann::json& value) {
     return out;
 }
 
+bool is_own_link(const Link& link, std::string_view url) {
+    const auto it = link.params.find("anchor");
+    if (it == link.params.end()) return true;
+    const std::string anchor = resolve_url(url, it->second);
+    return anchor == url || same_resource(anchor, url);
+}
+
+namespace {
+// The resource a response's links are about: the response URL, except for a 201 Created with a
+// Location, whose links describe the created resource (design/client-api.md §3.1).
+std::string link_context(const ResourceMetadata& m) {
+    if (m.status == 201)
+        if (auto location = m.headers.get("location"); location && !location->empty()) return resolve_url(m.url, *location);
+    return m.url;
+}
+}  // namespace
+
 // ---------------------------------------------------------------------------------------------
 // ResourceMetadata / Resource
 // ---------------------------------------------------------------------------------------------
@@ -85,11 +104,13 @@ ResourceMetadata ResourceMetadata::from_response(const HttpResponse& response) {
         }
     }
     m.links = parse_link_headers(response.headers.get_all("link"), response.url);
-    m.linkset = first_link(m.links, lws::rel::linkset);
-    m.parent = first_link(m.links, lws::rel::up);
-    m.storage = first_link(m.links, lws::rel::storage);
+    const std::string context = link_context(m);
+    m.linkset = first_link(m.links, lws::rel::linkset, context);
+    m.described_by = first_link(m.links, lws::rel::describedby, context);
+    m.parent = first_link(m.links, lws::rel::up, context);
+    m.storage = first_link(m.links, lws::rel::storage, context);
     for (const auto& l : m.links)
-        if (l.rel == lws::rel::type) m.types.push_back(l.href);
+        if (l.rel == lws::rel::type && is_own_link(l, context)) m.types.push_back(l.href);
     m.allow = response.headers.get_list("allow");
     m.accept_patch = response.headers.get_list("accept-patch");
     return m;
@@ -100,15 +121,17 @@ bool ResourceMetadata::is_data_resource() const noexcept { return any_type(types
 bool ResourceMetadata::has_type(std::string_view type) const noexcept { return any_type(types, type); }
 
 std::optional<Link> ResourceMetadata::link(std::string_view rel) const {
+    const std::string context = link_context(*this);
     for (const auto& l : links)
-        if (rel_equals(l.rel, rel)) return l;
+        if (rel_equals(l.rel, rel) && is_own_link(l, context)) return l;
     return std::nullopt;
 }
 
 std::vector<Link> ResourceMetadata::links_with(std::string_view rel) const {
+    const std::string context = link_context(*this);
     std::vector<Link> out;
     for (const auto& l : links)
-        if (rel_equals(l.rel, rel)) out.push_back(l);
+        if (rel_equals(l.rel, rel) && is_own_link(l, context)) out.push_back(l);
     return out;
 }
 
@@ -130,6 +153,13 @@ nlohmann::json Resource::json() const {
 bool ContainedResource::is_container() const noexcept { return any_type(types, lws::types::container); }
 bool ContainedResource::is_data_resource() const noexcept { return any_type(types, lws::types::data_resource); }
 bool ContainedResource::has_type(std::string_view type) const noexcept { return any_type(types, type); }
+
+std::optional<nlohmann::json> ContainedResource::property(std::string_view iri) const {
+    if (!raw.is_object()) return std::nullopt;
+    const auto it = raw.find(std::string(iri));
+    if (it == raw.end()) return std::nullopt;
+    return std::optional<nlohmann::json>(std::in_place, *it);
+}
 
 namespace {
 
@@ -178,6 +208,10 @@ ContainedResource ContainedResource::from_json(const nlohmann::json& json, std::
     }
     r.modified_raw = string_member(json, "modified");
     if (r.modified_raw) r.modified = parse_rfc3339(*r.modified_raw);
+    // Exposed metadata (lws10-core, #323): members named by absolute IRIs, in document order.
+    if (json.is_object())
+        for (const auto& [name, value] : json.items())
+            if (is_absolute_iri(name)) r.properties.emplace_back(name, value);
     return r;
 }
 
@@ -209,10 +243,10 @@ ContainerPage ContainerPage::from_response(const HttpResponse& response, bool re
         page.items.reserve(it->size());
         for (const auto& item : *it) page.items.push_back(ContainedResource::from_json(item, response.url));
     }
-    page.first = first_link(page.metadata.links, lws::rel::first);
-    page.next = first_link(page.metadata.links, lws::rel::next);
-    page.prev = first_link(page.metadata.links, lws::rel::prev);
-    page.last = first_link(page.metadata.links, lws::rel::last);
+    page.first = first_link(page.metadata.links, lws::rel::first, page.metadata.url);
+    page.next = first_link(page.metadata.links, lws::rel::next, page.metadata.url);
+    page.prev = first_link(page.metadata.links, lws::rel::prev, page.metadata.url);
+    page.last = first_link(page.metadata.links, lws::rel::last, page.metadata.url);
     return page;
 }
 
@@ -233,6 +267,10 @@ bool Capability::has_type(std::string_view type) const noexcept { return any_typ
 
 bool MoveCapability::moves_data_resources() const noexcept { return any_type(applies_to, lws::types::data_resource); }
 bool MoveCapability::moves_containers() const noexcept { return any_type(applies_to, lws::types::container); }
+
+bool ExposedMetadataCapability::exposes(std::string_view iri) const noexcept {
+    return std::find(properties.begin(), properties.end(), iri) != properties.end();
+}
 
 StorageDescription StorageDescription::from_json(const nlohmann::json& json, std::string_view base) {
     if (!json.is_object()) throw ProtocolError("storage description is not a JSON object");
@@ -325,6 +363,30 @@ std::optional<MoveCapability> StorageDescription::move_capability() const {
     if (auto it = c->raw.find("preservesIdentifier"); it != c->raw.end() && it->is_boolean())
         m.preserves_identifier = it->get<bool>();
     return m;
+}
+
+std::optional<ExposedMetadataCapability> StorageDescription::exposed_metadata_capability() const {
+    const Capability* c = capability(lws::capability::exposed_metadata);
+    if (!c) return std::nullopt;
+    ExposedMetadataCapability x;
+    x.raw = c->raw;
+    // An IRI is a string, or a node object's string @id (or id); any other entry is skipped.
+    auto add = [&](const nlohmann::json& v) {
+        if (v.is_string()) {
+            x.properties.push_back(v.get<std::string>());
+        } else if (auto id = string_member(v, "@id")) {
+            x.properties.push_back(std::move(*id));
+        } else if (auto plain = string_member(v, "id")) {
+            x.properties.push_back(std::move(*plain));
+        }
+    };
+    if (auto it = c->raw.find("properties"); it != c->raw.end()) {
+        if (it->is_array())
+            for (const auto& v : *it) add(v);
+        else
+            add(*it);
+    }
+    return x;
 }
 
 namespace {

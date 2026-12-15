@@ -1,9 +1,10 @@
 # lws-client for C++
 
 A C++20 client for the [W3C Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol,
-tracking the LWS Working Group specifications as of **2026-12-03** (the drafts of 3 December 2026,
-`w3c/lws-protocol` c301ba4: the core protocol Working Draft of 3 December 2026, the LWS OAuth Profile, the LWS
-Access Requests and Grants and the LWS ODRL Access Profile;
+tracking the LWS Working Group specifications as of **2026-12-14** (`w3c/lws-protocol` dee55cc: the core
+protocol's editor's draft of 14 December 2026, which gives metadata a section of its own with linkset and
+description resources and exposed metadata, the LWS OAuth Profile, the LWS Access Requests and Grants and the
+LWS ODRL Access Profile;
 OpenID Connect / SAML 2.0 / self-signed CID authentication suites, webhook notifications, type index and
 type search). It is one of six sibling clients in
 [ebremer/lws-client](https://github.com/ebremer/lws-client) that share one API contract
@@ -14,7 +15,8 @@ type search). It is one of six sibling clients in
 * **Pluggable HTTP.** The core depends only on [nlohmann/json]; HTTP goes through the abstract
   `lws::HttpTransport` (bring Boost.Beast, cpp-httplib, Qt, …). A libcurl transport is built in.
 * **Full LWS feature set.** Discovery, CRUD, lazy container pagination (a C++20 input range),
-  linksets (RFC 9264) with JSON Patch, moving resources between containers, the OAuth 2.0
+  linksets (RFC 9264) with JSON Patch, description resources and exposed metadata, moving resources
+  between containers, the OAuth 2.0
   token-exchange authorization flow with protected resource metadata discovery (RFC 9728),
   OpenID / SAML / self-signed (`did:key` and HTTPS) credentials, webhook subscriptions and
   RFC 9421 signature verification, access requests and grants, type index and HTTP `QUERY` search.
@@ -154,13 +156,31 @@ lws::Client client({.authenticator = std::make_shared<lws::TokenExchangeAuthenti
 `BearerTokenAuthenticator(token, realm)` sends a token you already have. Implement
 `lws::Authenticator` for anything else (DPoP, cookies, mTLS).
 
-### Metadata (linksets)
+### Metadata (linksets and description resources)
+
+Every resource has a linkset resource (`rel="linkset"`) and a description resource (`rel="describedby"`).
+The linkset's `linkset`, `describedby` and storage links are read-only; `type` and `up` are the server's too
+(`up` changes by a move); every other relation is yours, with any anchor. A read returns the whole linkset as
+`Link` headers: `ResourceMetadata::link(rel)`, `links_with(rel)` and `linkset`, `described_by`, `parent`,
+`storage`, `types` take only the resource's own links (no `anchor`, or one naming the resource), while
+`links` keeps them all.
 
 ```cpp
 lws::LinksetDocument doc = client.read_linkset(profile.location);
 client.patch_linkset(doc.url,
-    lws::JsonPatch{}.add("/linkset/0/describedby", {{{"href", "https://example.org/shapes/person"}}}),
+    lws::JsonPatch{}.add("/linkset/0/license", {{{"href", "https://creativecommons.org/licenses/by/4.0/"}}}),
     {.if_match = doc.etag});
+
+// The description resource holds RDF about the resource, as text/turtle (the client does not parse it).
+std::string description = client.description_url(profile.location);
+client.update(description, "<" + profile.location + "> <http://purl.org/dc/terms/title> \"Alice\" .",
+              lws::media::turtle);
+lws::Resource turtle = client.read_description(profile.location);
+
+// A storage with an ExposedMetadata capability copies some of those properties into its listings.
+if (auto exposed = storage.exposed_metadata_capability(); exposed && exposed->exposes("http://purl.org/dc/terms/title"))
+    for (const auto& item : client.list_container(container))
+        if (auto title = item.property("http://purl.org/dc/terms/title")) std::cout << *title << '\n';
 ```
 
 ### Moving resources
@@ -212,17 +232,17 @@ for (const auto& hit : client.search_all(storage.type_search_service()->service_
 | Area | API |
 |---|---|
 | Client | `Client(ClientOptions)`; `ClientOptions{transport, authenticator, user_agent, default_headers, timeout, max_redirects}` |
-| Discovery | `discover_storage(url)`, `get_storage_description(url)` → `StorageDescription{id, types, services, capabilities, verification_methods, authentication}` with `storage_root()`, `service(type)`, `notification_service()`, `access_request_service()`, `access_grant_service()`, `type_index_service()`, `type_search_service()`, `capability(type)`, `move_capability()` → `MoveCapability{applies_to, preserves_identifier}` with `moves_data_resources()`, `moves_containers()`, `verification_method(id)` |
-| Read | `head(url)` → `ResourceMetadata`; `read(url, ReadOptions{accept, range, if_none_match, if_modified_since, prefer})` → `Resource` (`body`, `text()`, `json()`, `not_modified`, `content_range`); `read_container(url)` → `ContainerPage` (JSON-LD in the LWS profile, `media::lws_jsonld`; the `application/lws+json` of the earlier drafts is still read) of `ContainedResource{id, types, representations, format, size, modified}`, `representations` a list of `Representation{format, size}` and `format`/`size` the first one's; `list_container(url)` → `ContainerRange` |
+| Discovery | `discover_storage(url)`, `get_storage_description(url)` → `StorageDescription{id, types, services, capabilities, verification_methods, authentication}` with `storage_root()`, `service(type)`, `notification_service()`, `access_request_service()`, `access_grant_service()`, `type_index_service()`, `type_search_service()`, `capability(type)`, `move_capability()` → `MoveCapability{applies_to, preserves_identifier}` with `moves_data_resources()`, `moves_containers()`, `exposed_metadata_capability()` → `ExposedMetadataCapability{properties}` with `exposes(iri)`, `verification_method(id)` |
+| Read | `head(url)` → `ResourceMetadata{links, linkset, described_by, parent, storage, types, …}` with `link(rel)`, `links_with(rel)` (the resource's own links); `read(url, ReadOptions{accept, range, if_none_match, if_modified_since, prefer})` → `Resource` (`body`, `text()`, `json()`, `not_modified`, `content_range`); `read_container(url)` → `ContainerPage` (JSON-LD in the LWS profile, `media::lws_jsonld`; the `application/lws+json` of the earlier drafts is still read) of `ContainedResource{id, types, representations, format, size, modified, properties}`, `representations` a list of `Representation{format, size}` and `format`/`size` the first one's, `properties` the exposed metadata (members named by absolute IRIs) with `property(iri)`; `list_container(url)` → `ContainerRange` |
 | Write | `create(container, body, content_type, CreateOptions{slug, links, types})`, `create_json`, `create_container` → `CreateResult{location, metadata}`; `update(url, body, type, UpdateOptions{if_match, if_none_match, links, set_linkset})`, `patch(url, JsonPatch)`, `patch(url, body, type)` → `UpdateResult`; `remove(url, DeleteOptions{if_match, recursive})` |
-| Linksets | `linkset_url`, `read_linkset` → `LinksetDocument{url, etag, linkset, allow, accept_patch}`, `update_linkset`, `patch_linkset`; `Linkset` with `links()`, `targets()`, `add()`, `remove()` |
+| Metadata | `linkset_url`, `read_linkset` → `LinksetDocument{url, etag, linkset, allow, accept_patch}`, `update_linkset`, `patch_linkset`; `Linkset` with `links()`, `targets()`, `add()`, `remove()`; `description_url`, `read_description(url, ReadOptions)` → `Resource` (`text/turtle` unless `accept` says otherwise) |
 | Moves | `move(url, destination, MoveOptions{if_match})` → `MoveResult{status, location, linkset, identifier_preserved, etag, metadata, document}`; `move_patch()`, `MoveResult::from_response()` |
 | Auth | `Authenticator` (`authorize`, `handle_challenge`, `authorize_retry`), `BearerTokenAuthenticator`, `TokenExchangeAuthenticator(TokenExchangeOptions{allow_insecure_http, authorization_server_filter, …})` with `cached_tokens()` → `AccessToken{issuer, storage, scopes, …}` and `clear()`, `ProtectedResourceMetadata`, `CredentialProvider` (`CredentialContext{issuer, storage, metadata}`), `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials::{did_key, for_agent}` |
 | Keys | `PrivateKey::{generate, from_jwk, from_pem}`, `public_jwk()`, `private_jwk()`, `to_pem()`, `sign()`, `did_key()`; `PublicKey::{from_jwk, verify}`; `did_key_from_public_jwk()`, `controlled_identifier_document()`; `sign_jwt`, `verify_jwt`, `decode_jwt_payload` |
 | Notifications | `subscribe(service_url or StorageDescription, WebhookSubscriptionRequest{topics, inbox, expires})` → `Subscription`; `list_subscriptions`, `get_subscription`, `unsubscribe`; `parse_notification()` → `Notification{storage, activities}` (`is_create()`, `is_update()`, `is_delete()`, `is_move()`); `WebhookVerifier(Client or fetcher, WebhookVerifierOptions)` `.verify(...)` → `VerifiedNotification` |
 | Access | `request_access`, `list_access_requests`, `get_access_request`, `cancel_access_request`, `grant_access`, `list_access_grants`, `get_access_grant`, `revoke_access_grant`; `AccessRequest`, `AccessGrant`, `AccessPolicy`, `AccessTarget`, `Constraint::{purpose, client, format, type, not_before, not_after, …}` |
 | Types | `read_type_index`, `list_types` → `TypeRange`; `search_types(url, TypeQuery)` (HTTP `QUERY`) → `SearchPage`; `search_all`; `accepted_query_formats` |
-| Low level | `execute(HttpRequest)`, `execute_checked(HttpRequest)`, `parse_link_header(s)`, `parse_www_authenticate`, `sf::parse_dictionary`, `JsonPointer`, `resolve_url`, `url_within_realm`, `same_origin`, `same_resource` |
+| Low level | `execute(HttpRequest)`, `execute_checked(HttpRequest)`, `parse_link_header(s)`, `parse_www_authenticate`, `sf::parse_dictionary`, `JsonPointer`, `resolve_url`, `url_within_realm`, `same_origin`, `same_resource`, `is_own_link` |
 | Errors | `Error` ← `HttpError` (← `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `MethodNotAllowedError`, `NotAcceptableError`, `ConflictError`, `GoneError`, `PreconditionFailedError`, `UnsupportedMediaTypeError`, `UnprocessableContentError`, `NotImplementedError`, `InsufficientStorageError`), `AuthenticationError`, `ProtocolError` (← `ParseError`), `SignatureVerificationError`, `TransportError` |
 
 Naming follows C++ conventions (`snake_case`); `delete` is a keyword, so the delete operation is

@@ -211,13 +211,21 @@ public:
     // ---- Deleting (§5.5) — `delete` is a C++ keyword ----------------------------------
     void remove(std::string_view url, const DeleteOptions& options = {}) const;
 
-    // ---- Metadata / linksets (§5.6) ----------------------------------------------------
+    // ---- Metadata: linksets and description resources (§5.6) ---------------------------
     std::string linkset_url(std::string_view resource_url, const RequestOptions& options = {}) const;
     LinksetDocument read_linkset(std::string_view resource_url, const RequestOptions& options = {}) const;
     UpdateResult update_linkset(std::string_view linkset_url, const Linkset& linkset,
                                 const UpdateOptions& options = {}) const;
     UpdateResult patch_linkset(std::string_view linkset_url, const JsonPatch& patch,
                                const UpdateOptions& options = {}) const;
+    /// The URL of a resource's description resource (rel="describedby", lws10-core "Auxiliary
+    /// description resource"). Throws ProtocolError when the resource advertises none. Replace its
+    /// content with update(url, turtle, media::turtle) where the storage allows it.
+    std::string description_url(std::string_view resource_url, const RequestOptions& options = {}) const;
+    /// Discovers and reads a resource's description resource: arbitrary RDF about the resource, asked
+    /// for as text/turtle unless `options.accept` says otherwise. The body is returned as it is; the
+    /// client does not parse RDF.
+    Resource read_description(std::string_view resource_url, const ReadOptions& options = {}) const;
 
     // ---- Moving (§5.7) -----------------------------------------------------------------
     /// Moves a resource (a container with everything in it) into the container `destination_url`:

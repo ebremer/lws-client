@@ -294,6 +294,22 @@ UpdateResult Client::patch_linkset(std::string_view linkset_url, const JsonPatch
     return this->patch(linkset_url, patch, options);
 }
 
+// ---- Description resources ------------------------------------------------------------------
+
+std::string Client::description_url(std::string_view resource_url, const RequestOptions& options) const {
+    auto meta = head(resource_url, options);
+    if (!meta.described_by)
+        throw ProtocolError("resource advertises no rel=\"describedby\": " + std::string(resource_url));
+    return *meta.described_by;
+}
+
+Resource Client::read_description(std::string_view resource_url, const ReadOptions& options) const {
+    const auto url = description_url(resource_url, {.headers = options.headers});
+    ReadOptions read_options = options;
+    if (!read_options.accept) read_options.accept = std::string(media::turtle);
+    return read(url, read_options);
+}
+
 // ---- Moving ---------------------------------------------------------------------------------
 
 MoveResult Client::move(std::string_view resource_url, std::string_view destination_url,
