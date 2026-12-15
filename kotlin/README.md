@@ -1,9 +1,9 @@
 # LWS Client for Kotlin
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-12-03 (the drafts of 3 December 2026, `w3c/lws-protocol` commit `c301ba4`, with
-the core Working Draft of 3 December 2026): discovery, resources and containers, moves between containers, linkset
-metadata, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token
+specifications, as they stood on 2026-12-14 (the drafts of 14 December 2026, `w3c/lws-protocol` commit `dee55cc`, with
+the core editor's draft of 14 December 2026): discovery, resources and containers, moves between containers, linkset
+metadata and description resources, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token
 exchange with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites,
 webhook notifications with RFC 9421 signature verification, access requests and grants, and the type index / type
 search services.
@@ -102,10 +102,11 @@ signed notifications). Run them with `./gradlew -q quickstart --args=http://loca
 | Area | Functions of `LwsClient` |
 |---|---|
 | Discovery | `discoverStorage`, `getStorageDescription` |
-| Reading | `head`, `read` (`accept =`, `range = ByteRange.of(0, 1023)`, `ifNoneMatch =`, `ifModifiedSince =`, `prefer =`), `readContainer`, `listContainer`; a `ContainedResource` lists its `representations` (`Representation`: `format`, `size`), and its `format` and `size` are the first one's |
+| Reading | `head`, `read` (`accept =`, `range = ByteRange.of(0, 1023)`, `ifNoneMatch =`, `ifModifiedSince =`, `prefer =`), `readContainer`, `listContainer`; a `ContainedResource` lists its `representations` (`Representation`: `format`, `size`), and its `format` and `size` are the first one's; its exposed metadata is `properties` and `property(iri)` |
 | Creating | `create`, `createText`, `createJson`, `createContainer` (`slug =`, `types =`, `links =`) |
 | Updating | `update`, `updateText`, `updateJson` (`ifMatch =`, `ifNoneMatch =`, `links =`, `setLinkset =`), `patch` (a `JsonPatch`, or bytes and a content type), `delete` (`ifMatch =`, `recursive =`) |
 | Linksets | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset` |
+| Description resources | `descriptionUrl`, `readDescription` (`accept =`, `text/turtle` by default); replace one with `update(url, turtle, MediaType.TURTLE)` |
 | Moving | `move(resource, destination)` (`ifMatch =`), a `MoveResult`; whether the storage allows it is `StorageDescription.moveCapability()` |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `WebhookVerifier` |
 | Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant` |
@@ -162,6 +163,31 @@ LwsException (sealed; a RuntimeException)
 They are in `com.ebremer.lws.kotlin`. Arguments the caller gets wrong (a relative URL, an IRI that is not absolute
 in a `TypeQuery`, a header value with a line break) raise Kotlin's own `IllegalArgumentException`, before any
 request is sent. Cancelling the calling coroutine cancels the exchange in flight.
+
+## Metadata
+
+Every container and data resource has two auxiliary resources (lws10-core "Metadata", since 14 December 2026): its
+linkset (`rel="linkset"`) and its description resource (`rel="describedby"`), arbitrary RDF about it as `text/turtle`.
+A read answers with the whole linkset as `Link` headers, links that user-defined metadata anchors at other resources
+included. `ResourceMetadata.links` keeps every link as received; `link(rel)`, `links(rel)` and the accessors
+(`linkset`, `describedBy`, `parent`, `storage`, `types`) take only the resource's own: those without an `anchor`, or
+anchored at the resource (`isOwnLink`). The linkset's `linkset`, `describedby` and storage links are read-only, so
+read the linkset and change the copy rather than build one from nothing.
+
+```kotlin
+val turtle = "<$note> <http://purl.org/dc/terms/title> \"Shopping list\" ."
+client.update(client.descriptionUrl(note), turtle.toByteArray(), MediaType.TURTLE)
+println(client.readDescription(note).text())        // the client does not parse RDF
+
+val exposed = storage.exposedMetadataCapability()   // null: listings carry no description properties
+if (exposed?.exposes("http://purl.org/dc/terms/title") == true) {
+    client.listContainer(folder).collect { println("${it.id} ${it.property("http://purl.org/dc/terms/title")}") }
+}
+```
+
+`ExposedMetadataCapability.properties` are the IRIs a storage copies from members' descriptions into its listings;
+`ContainedResource.properties` holds the members of an item named by an absolute IRI, each value as its JSON-LD
+(`"Shopping list"`, `{"@value": "…", "@language": "fr"}`, `{"@id": "…"}`, or an array of them).
 
 ## Moving resources
 

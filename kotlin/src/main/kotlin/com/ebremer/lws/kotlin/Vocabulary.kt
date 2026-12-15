@@ -41,6 +41,9 @@ public object Vocabulary {
 public object LinkRelation {
     public const val STORAGE: String = "https://www.w3.org/ns/lws#storage"
     public const val LINKSET: String = "linkset"
+
+    /** The resource's auxiliary description resource (lws10-core "Metadata", #323). */
+    public const val DESCRIBEDBY: String = "describedby"
     public const val UP: String = "up"
     public const val TYPE: String = "type"
     public const val FIRST: String = "first"
@@ -89,6 +92,9 @@ public object MediaType {
      */
     public const val LWS_CID: String = "application/lws+cid"
     public const val LINKSET_JSON: String = "application/linkset+json"
+
+    /** Turtle, the media type every description resource is available in (lws10-core since 14 December 2026). */
+    public const val TURTLE: String = "text/turtle"
     public const val JSON_PATCH: String = "application/json-patch+json"
     public const val LWS_QUERY_JSON: String = "application/lws-query+json"
     public const val LD_JSON: String = "application/ld+json"
@@ -110,6 +116,9 @@ public object ServiceType {
 /** Capability types of a storage description (`capability[].type`). */
 public object CapabilityType {
     public const val MOVE_RESOURCE: String = "MoveResource"
+
+    /** The storage's container listings carry properties from members' description resources (lws10-core, #323). */
+    public const val EXPOSED_METADATA: String = "ExposedMetadata"
 }
 
 /** Notification subscription types. */

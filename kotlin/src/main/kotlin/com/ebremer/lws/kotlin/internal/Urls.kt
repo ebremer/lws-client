@@ -225,6 +225,12 @@ internal object Urls {
      */
     fun sameResource(a: String, b: String): Boolean = canonical(a) == canonical(b)
 
+    /**
+     * Whether two URLs are the same identifier: [sameResource], and the same fragment (or none on either). A link
+     * anchored at `doc#part` is about the part, not about `doc`.
+     */
+    fun sameIdentifier(a: String, b: String): Boolean = sameResource(a, b) && fragment(a) == fragment(b)
+
     /** Compares two URI strings, ignoring one trailing slash on each. */
     fun equalsIgnoringTrailingSlash(a: String, b: String): Boolean = a.removeSuffix("/") == b.removeSuffix("/")
 }

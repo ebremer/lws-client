@@ -71,6 +71,26 @@ class ModelFixtureTest {
         assertNotNull(sd.capability("https://feature.example/PatchSupport"))
         assertTrue(sd.hasType("https://www.w3.org/ns/lws#Storage"))
         assertMoveCapability(e.obj("moveCapability"), sd.moveCapability(), "body")
+        assertExposedMetadataCapability(e.obj("exposedMetadataCapability"), sd.exposedMetadataCapability(), "body")
+        assertEquals(sd.capability(CapabilityType.EXPOSED_METADATA)?.raw, sd.exposedMetadataCapability()?.raw)
+    }
+
+    @Test
+    fun exposedMetadataCapabilitiesFixture() {
+        for (c in Fixtures.load("responses/storage-description.json").arr("exposedMetadataCapabilities").map { it.jsonObject }) {
+            val members = mapOf("id" to JsonPrimitive("https://storage.example/"), "type" to JsonPrimitive("Storage"))
+            val capability = c["capability"]?.takeIf { it != JsonNull }?.let { mapOf("capability" to it) } ?: emptyMap()
+            val exposed = StorageDescription.parse(JsonObject(members + capability)).exposedMetadataCapability()
+            val x = c["expected"] as? JsonObject
+            if (x == null) assertNull(exposed, c.str("name")) else assertExposedMetadataCapability(x, exposed, c.str("name"))
+        }
+    }
+
+    private fun assertExposedMetadataCapability(x: JsonObject, exposed: ExposedMetadataCapability?, name: String) {
+        assertNotNull(exposed, name)
+        assertEquals(x.strings("properties"), exposed.properties, name)
+        x.strOrNull("exposes")?.let { assertTrue(exposed.exposes(it), "$name: exposes $it") }
+        assertFalse(exposed.exposes(x.str("notExposed")), "$name: does not expose ${x.str("notExposed")}")
     }
 
     @Test
@@ -130,6 +150,11 @@ class ModelFixtureTest {
             if ("modified" in x) assertEquals(x.strOrNull("modified"), item.modified?.truncatedTo(ChronoUnit.SECONDS)?.toString())
             x.strOrNull("modifiedRaw")?.let { assertEquals(it, item.modifiedRaw) }
             x.strOrNull("hasType")?.let { assertTrue(item.hasType(it)) }
+            val properties = x.obj("properties")
+            assertEquals(properties.keys.toList(), item.properties.keys.toList(), "properties of ${item.id}")
+            assertEquals<Map<String, JsonElement>>(properties, item.properties, "properties of ${item.id}")
+            for ((iri, value) in properties) assertEquals(value, item.property(iri), "$iri of ${item.id}")
+            assertNull(item.property("http://purl.org/dc/terms/description"))
         }
         // A page body that is not a page.
         assertFailsWith<ProtocolException> { ContainerPage.parse(json("""{"items":"nope"}"""), metadata(f.str("url"), 200, JsonObject(emptyMap()))) }
@@ -194,12 +219,13 @@ class ModelFixtureTest {
         assertEquals(original, doc.linkset.encode())
         val links = doc.linkset.links()
         assertEquals(op.str("anchor"), links[0].anchor)
-        assertEquals("application/schema+json", links[0].type)
+        assertEquals("linkset", links[0].rel)
+        assertEquals("application/linkset+json", links[0].type)
         assertEquals("Bob", doc.linkset.targets("https://example.org/rel/reviewer")[0].attribute("title"))
         assertEquals(2, doc.linkset.remove(op.str("anchor"), "https://example.org/rel/reviewer"))
         assertEquals(emptyList(), doc.linkset.hrefs("https://example.org/rel/reviewer"))
-        val fresh = Linkset().add("https://s.example/a", "describedby", "https://s.example/shape", mapOf("type" to JsonPrimitive("text/turtle")))
-        assertEquals("""{"linkset":[{"anchor":"https://s.example/a","describedby":[{"href":"https://s.example/shape","type":"text/turtle"}]}]}""", fresh.encode())
+        val fresh = Linkset().add("https://s.example/a", "license", "https://s.example/license", mapOf("type" to JsonPrimitive("text/html")))
+        assertEquals("""{"linkset":[{"anchor":"https://s.example/a","license":[{"href":"https://s.example/license","type":"text/html"}]}]}""", fresh.encode())
         assertEquals(JsonObject(mapOf("href" to JsonPrimitive("x"), "type" to JsonPrimitive("t"))), LinkTarget("x", mapOf("href" to JsonPrimitive("ignored"), "type" to JsonPrimitive("t"))).toJson())
         assertFailsWith<ProtocolException> { Linkset.parse("""{"nolinkset": []}""") }
     }
@@ -426,6 +452,36 @@ class ModelFixtureTest {
         assertEquals(listOf("application/json-patch+json"), m.acceptPatch)
         assertEquals("application/linkset+json", m.link("linkset")?.type)
         assertEquals(1, m.links("up").size)
+    }
+
+    @Test
+    fun linksetLinksResolveAgainstTheLinksetUrlNeverTheAnchor() {
+        val ls = Linkset.parse("""{"linkset":[{"anchor":"/bob/album/","license":[{"href":"photo.jpg"}]}]}""")
+        val url = URI("https://storage.example/alice/notes/list.txt.meta")
+        val link = ls.links(url).single()
+        assertEquals(URI("https://storage.example/alice/notes/photo.jpg"), link.href)
+        assertEquals("https://storage.example/bob/album/", link.anchor)
+        val asWritten = ls.links().single()
+        assertEquals(URI("photo.jpg"), asWritten.href, "without a base, a relative reference stays as written")
+        assertEquals("/bob/album/", asWritten.anchor)
+        assertEquals(link, LinksetDocument(url, ls, ResourceMetadata(url, 200, Headers.EMPTY)).links().single())
+    }
+
+    @TestFactory
+    fun resourceMetadataFixture(): List<DynamicTest> = Fixtures.cases("responses/resource-metadata.json") { case ->
+        val m = metadata(case.str("url"), case.longOrNull("status")!!.toInt(), case.obj("headers"))
+        val e = case.obj("expected")
+        val name = case.str("name")
+        assertEquals(e.strOrNull("linkset"), m.linkset?.toString(), name)
+        assertEquals(e.strOrNull("describedBy"), m.describedBy?.toString(), name)
+        assertEquals(e.strOrNull("parent"), m.parent?.toString(), name)
+        assertEquals(e.strOrNull("storage"), m.storage?.toString(), name)
+        assertEquals(e.strings("types"), m.types, name)
+        assertEquals(e.bool("isContainer"), m.isContainer, name)
+        assertEquals(e.bool("isDataResource"), m.isDataResource, name)
+        assertEquals(e.longOrNull("linkCount")?.toInt(), m.links.size, name)
+        for ((rel, href) in e.obj("link")) assertEquals((href as? JsonPrimitive)?.takeIf { it.isString }?.content, m.link(rel)?.href?.toString(), "$name: link($rel)")
+        for ((rel, hrefs) in e.obj("links")) assertEquals((hrefs as JsonArray).map { it.str }, m.links(rel).map { it.href.toString() }, "$name: links($rel)")
     }
 
     @Test

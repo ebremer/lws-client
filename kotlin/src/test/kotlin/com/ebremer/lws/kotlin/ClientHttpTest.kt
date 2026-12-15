@@ -200,12 +200,12 @@ class ClientHttpTest {
         var client = client { r ->
             response(r, 201, "Location" to "new-" + (r.headers["slug"] ?: "x").lowercase(), "Link" to "<x.meta>; rel=\"linkset\"")
         }
-        val c = client.createText(s("c/"), "Hello", slug = "naïve.txt", types = listOf(URI("https://schema.org/Note")), links = listOf(Link(URI("https://example.org/s"), "describedby")))
+        val c = client.createText(s("c/"), "Hello", slug = "naïve.txt", types = listOf(URI("https://schema.org/Note")), links = listOf(Link(URI("https://example.org/s"), SHAPE_REL)))
         assertEquals(s("c/new-na%c3%afve.txt"), c.location)
         assertEquals(s("c/x.meta"), c.linkset)
         val r = t.last
         assertEquals(listOf("POST", "Hello", "text/plain", "na%C3%AFve.txt"), listOf(r.method, r.text, r.headers["content-type"], r.headers["slug"]))
-        assertEquals(listOf("<https://schema.org/Note>; rel=\"type\"", "<https://example.org/s>; rel=\"describedby\""), r.headers.all("link"))
+        assertEquals(listOf("<https://schema.org/Note>; rel=\"type\"", "<https://example.org/s>; rel=\"$SHAPE_REL\""), r.headers.all("link"))
         client.createJson(s("c/"), json("""{"name":"Alice","tags":[],"meta":{}}"""))
         assertEquals(listOf("application/json", """{"name":"Alice","tags":[],"meta":{}}"""), listOf(t.last.headers["content-type"], t.last.text))
         client.createContainer(s("c/"), slug = "sub")
@@ -277,16 +277,47 @@ class ClientHttpTest {
         assertEquals("application/linkset+json, application/json;q=0.5", t.last.headers["accept"])
         assertEquals(fx.str("url"), doc.url.toString())
         assertEquals("\"ls-7\"", doc.etag)
-        val pointer = JsonPointer.fromSegments("linkset", "0", "describedby", "-")
-        val updated = client.patchLinkset(doc.url, JsonPatch().add(pointer, json("""{"href":"https://example.org/shapes/person"}""")), ifMatch = doc.etag)
+        val pointer = JsonPointer.fromSegments("linkset", "0", "license", "-")
+        val updated = client.patchLinkset(doc.url, JsonPatch().add(pointer, json("""{"href":"https://example.org/license-2"}""")), ifMatch = doc.etag)
         assertEquals("\"ls-8\"", updated.etag)
         assertEquals(listOf("application/json-patch+json", "\"ls-7\""), listOf(t.last.headers["content-type"], t.last.headers["if-match"]))
-        assertTrue("\"path\":\"/linkset/0/describedby/-\"" in t.last.text!!)
+        assertTrue("\"path\":\"/linkset/0/license/-\"" in t.last.text!!)
         val e = assertFailsWith<MethodNotAllowedException> { client.updateLinkset(doc.url, doc.linkset.add(null, "license", "https://example.org/l")) }
         assertEquals(listOf("GET", "HEAD", "PATCH"), e.allow)
         assertEquals("application/linkset+json", t.last.headers["content-type"])
         client = client { r -> response(r, 200) }
         assertFailsWith<ProtocolException> { client.linksetUrl(s("x")) }
+    }
+
+    @Test
+    fun descriptionResources() = runTest {
+        val turtle = "<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> \"Notes\" .\n"
+        val client = client { r ->
+            when (r.method to r.url.toString()) {
+                "HEAD" to S + "alice/notes.txt" -> response(
+                    r, 200,
+                    "Link" to "</bob/x.desc>; rel=\"describedby\"; anchor=\"/bob/x\"",
+                    "Link" to "</alice/notes.txt.desc>; rel=\"describedby\"; type=\"text/turtle\"",
+                )
+                "HEAD" to S + "alice/bare.txt" -> response(r, 200, "Link" to "</alice/bare.txt.meta>; rel=\"linkset\"")
+                "GET" to S + "alice/notes.txt.desc" -> {
+                    val accept = r.headers["accept"] ?: ""
+                    response(r, 200, "Content-Type" to accept, "ETag" to "\"d-1\"", body = if (accept == "application/ld+json") "{}" else turtle)
+                }
+                else -> response(r, 404)
+            }
+        }
+        assertEquals(s("alice/notes.txt.desc"), client.descriptionUrl(s("alice/notes.txt")))
+        assertFailsWith<ProtocolException> { client.descriptionUrl(s("alice/bare.txt")) }
+        val d = client.readDescription(s("alice/notes.txt"))
+        assertEquals(listOf("HEAD", "GET"), t.methods.takeLast(2))
+        assertEquals(MediaType.TURTLE, t.last.headers["accept"])
+        assertEquals(s("alice/notes.txt.desc"), d.url)
+        assertEquals("\"d-1\"", d.etag)
+        assertEquals(turtle, d.text())
+        val ld = client.readDescription(s("alice/notes.txt"), accept = "application/ld+json")
+        assertEquals("application/ld+json", t.last.headers["accept"])
+        assertEquals("{}", ld.text())
     }
 
     @Test
@@ -526,5 +557,8 @@ class ClientHttpTest {
         const val S = "https://storage.example/"
         const val LWS_JSONLD = "application/ld+json; profile=\"https://www.w3.org/ns/lws/v1\""
         const val ACCEPT_LWS_JSONLD = "$LWS_JSONLD, application/lws+json;q=0.9"
+
+        /** A user-defined relation: lws10-core (#323) makes describedby a read-only link to the description resource. */
+        const val SHAPE_REL = "http://www.w3.org/ns/ldp#constrainedBy"
     }
 }

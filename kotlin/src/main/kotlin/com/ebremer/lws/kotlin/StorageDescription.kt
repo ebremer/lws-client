@@ -60,6 +60,13 @@ public class StorageDescription(
      */
     public fun moveCapability(): MoveCapability? = capability(CapabilityType.MOVE_RESOURCE)?.let { MoveCapability.parse(it.raw) }
 
+    /**
+     * The storage's `ExposedMetadata` capability, or null when it describes none: then its container listings carry no
+     * properties from description resources.
+     */
+    public fun exposedMetadataCapability(): ExposedMetadataCapability? =
+        capability(CapabilityType.EXPOSED_METADATA)?.let { ExposedMetadataCapability.parse(it.raw) }
+
     public fun hasType(type: String): Boolean = Vocabulary.hasType(types, type)
 
     /**
@@ -189,6 +196,46 @@ public class MoveCapability(
             val stated = appliesTo is JsonArray || (appliesTo is JsonPrimitive && appliesTo.isString)
             val types = if (stated) JsonAccess.strings(appliesTo) else listOf("DataResource")
             return MoveCapability(types, JsonAccess.bool(capability, "preservesIdentifier"), capability)
+        }
+    }
+}
+
+/**
+ * A storage's `ExposedMetadata` capability (lws10-core "Storage Capabilities", #323): its container listings carry, for
+ * each member, the values of these properties in the member's description resource
+ * ([ContainedResource.properties]).
+ *
+ * @property properties the exposed properties' IRIs, as received (empty when the capability lists none)
+ * @property raw the capability object
+ */
+public class ExposedMetadataCapability(
+    public val properties: List<String>,
+    public val raw: JsonObject = JsonObject(emptyMap()),
+) {
+    /** Whether listings may carry the property [iri] (compared exactly). */
+    public fun exposes(iri: String): Boolean = iri in properties
+
+    override fun toString(): String = "ExposedMetadataCapability(properties=$properties)"
+
+    public companion object {
+        /**
+         * Reads an `ExposedMetadata` capability object. `properties` may be one value or an array; a value is a string,
+         * or a node object with a string `@id` (or `id`); any other value is skipped.
+         */
+        public fun parse(capability: JsonObject): ExposedMetadataCapability {
+            val values = when (val p = capability["properties"]) {
+                null, JsonNull -> emptyList()
+                is JsonArray -> p.toList()
+                else -> listOf(p)
+            }
+            val iris = values.mapNotNull { v ->
+                when (v) {
+                    is JsonPrimitive -> v.takeIf { it.isString }?.content
+                    is JsonObject -> JsonAccess.str(v, "@id") ?: JsonAccess.str(v, "id")
+                    else -> null
+                }
+            }
+            return ExposedMetadataCapability(iris, capability)
         }
     }
 }

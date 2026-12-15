@@ -32,16 +32,18 @@ public class Linkset(contexts: List<LinkContext> = emptyList()) : Iterable<LinkC
     public val contexts: List<LinkContext> get() = ctx.toList()
 
     /**
-     * Every link, flattened, with targets resolved against their anchors (the anchor as an `anchor` parameter,
-     * string attributes as parameters).
+     * Every link, flattened (the anchor as an `anchor` parameter, string attributes as parameters). Anchors and targets
+     * are resolved against [base], the linkset's own URL ([LinksetDocument.links] passes it), and never against an
+     * anchor (RFC 8288 section 3.1; RFC 9264 names no base). Without a base, a relative reference stays as written. A
+     * target that is not a URI reference is left out.
      */
-    public fun links(): List<Link> = ctx.flatMap { c ->
-        val anchor = c.anchor?.let { Urls.resolve(it, null) }
+    public fun links(base: URI? = null): List<Link> = ctx.flatMap { c ->
+        val anchor = c.anchor?.let { a -> base?.let { Urls.resolve(a, it.toString()) } ?: a }
         c.relations.flatMap { (rel, targets) ->
             targets.mapNotNull { t ->
-                val href = Urls.resolve(t.href, anchor)?.let(Urls::toUri) ?: return@mapNotNull null
+                val href = (if (base == null) t.href else Urls.resolve(t.href, base.toString()))?.let(Urls::toUri) ?: return@mapNotNull null
                 val params = LinkedHashMap<String, String>()
-                if (c.anchor != null) params["anchor"] = c.anchor
+                if (anchor != null) params["anchor"] = anchor
                 for ((k, v) in t.attributes) if (v is JsonPrimitive && v.isString) params[k] = v.content
                 Link(href, rel, params)
             }
@@ -218,6 +220,9 @@ public class LinksetDocument(public val url: URI, public val linkset: Linkset, p
     /** Whether the linkset resource allows `PUT` (else update it with `PATCH`). */
     public val supportsPut: Boolean get() = allow.any { it.equals("PUT", ignoreCase = true) }
 
+    /** Every link of the linkset, flattened, anchors and targets resolved against [url] ([Linkset.links]). */
+    public fun links(): List<Link> = linkset.links(url)
+
     /**
      * The JSON Patch that moves the resource into [destinationUrl] (lws10-core "Moving Resources", see
      * [LwsClient.move]): a `test` that its `up` link still holds the target as read, and a `replace` of that target with
@@ -230,7 +235,7 @@ public class LinksetDocument(public val url: URI, public val linkset: Linkset, p
         val contexts = linkset.contexts
         val base = url.toString()
         val resource = resourceUrl.toString()
-        var i = contexts.indexOfFirst { c -> c.anchor?.let { Urls.resolve(it, base) }?.let { Urls.sameResource(it, resource) } == true }
+        var i = contexts.indexOfFirst { c -> c.anchor?.let { Urls.resolve(it, base) }?.let { Urls.sameIdentifier(it, resource) } == true }
         if (i < 0 && contexts.size == 1 && contexts[0].anchor == null) i = 0
         if (i < 0) throw ProtocolException("The linkset $url does not describe $resourceUrl")
         // The positions are those of the document as read, targets that are not links included.

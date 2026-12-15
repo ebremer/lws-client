@@ -33,20 +33,35 @@ public class ResourceMetadata(public val url: URI, public val status: Int, publi
 
     public val contentLength: Long? = headers["content-length"]?.takeIf { s -> s.isNotEmpty() && s.all { it in '0'..'9' } }?.toLongOrNull()
 
-    /** Every link of the `Link` headers, one per relation type, targets resolved. */
+    /**
+     * Every link of the `Link` headers as received, one per relation type, targets resolved; links anchored at other
+     * resources included (lws10-core sends a resource's whole linkset as `Link` headers).
+     */
     public val links: List<Link> = LinkHeader.parse(headers.all("link"), url)
 
+    /**
+     * The resource the links describe: [url], or the `Location` of a `201 Created` (resolved against [url]), whose links
+     * are the created resource's.
+     */
+    private val context: String = headers["location"]?.takeIf { status == 201 }?.let { Urls.resolve(it, url.toString()) } ?: url.toString()
+
+    /** The resource's own links: those without an `anchor`, or anchored at the resource. */
+    private val ownLinks: List<Link> = links.filter(::isOwnLink)
+
     /** The linkset resource (`rel="linkset"`). */
-    public val linkset: URI? = Link.first(links, LinkRelation.LINKSET)?.href
+    public val linkset: URI? = Link.first(ownLinks, LinkRelation.LINKSET)?.href
+
+    /** The description resource (`rel="describedby"`): arbitrary RDF about the resource, as `text/turtle`. */
+    public val describedBy: URI? = Link.first(ownLinks, LinkRelation.DESCRIBEDBY)?.href
 
     /** The parent container (`rel="up"`). */
-    public val parent: URI? = Link.first(links, LinkRelation.UP)?.href
+    public val parent: URI? = Link.first(ownLinks, LinkRelation.UP)?.href
 
     /** The storage (`rel="https://www.w3.org/ns/lws#storage"`). */
-    public val storage: URI? = Link.first(links, LinkRelation.STORAGE)?.href
+    public val storage: URI? = Link.first(ownLinks, LinkRelation.STORAGE)?.href
 
-    /** The targets of the `rel="type"` links. */
-    public val types: List<String> = Link.all(links, LinkRelation.TYPE).map { it.href.toString() }
+    /** The targets of the resource's own `rel="type"` links. */
+    public val types: List<String> = Link.all(ownLinks, LinkRelation.TYPE).map { it.href.toString() }
 
     /** The methods of `Allow`. */
     public val allow: List<String> = HeaderLists.split(headers.all("allow"))
@@ -64,11 +79,23 @@ public class ResourceMetadata(public val url: URI, public val status: Int, publi
     /** Whether a `rel="type"` link names the type (short terms, `lws:` and full IRIs are equal). */
     public fun hasType(type: String): Boolean = Vocabulary.hasType(types, type)
 
-    /** The first link with a relation type, or null. */
-    public fun link(rel: String): Link? = Link.first(links, rel)
+    /** The resource's first own link with a relation type, or null. */
+    public fun link(rel: String): Link? = Link.first(ownLinks, rel)
 
-    /** The links with a relation type. */
-    public fun links(rel: String): List<Link> = Link.all(links, rel)
+    /** The resource's own links with a relation type. */
+    public fun links(rel: String): List<Link> = Link.all(ownLinks, rel)
+
+    /**
+     * Whether a link is about this resource: it has no `anchor`, or its `anchor` resolves against [url] to the resource
+     * (scheme and host compared case-insensitively, default ports dropped; a fragment makes it another resource). The
+     * resource is [url], or the `Location` of a `201 Created`, so that a link anchored at the container is not the
+     * created resource's.
+     */
+    public fun isOwnLink(link: Link): Boolean {
+        val anchor = link.anchor ?: return true
+        val resolved = Urls.resolve(anchor, url.toString()) ?: return false
+        return Urls.sameIdentifier(resolved, context)
+    }
 
     /** The first value of a response header, or null. */
     public fun header(name: String): String? = headers[name]

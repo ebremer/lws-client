@@ -58,12 +58,12 @@ class ParserFixtureTest {
     @Test
     fun linkSerializationRoundTrip() {
         val links = listOf(
-            Link(URI("https://example.org/a"), "describedby", mapOf("type" to "text/turtle", "title" to "say \"hi\"")),
+            Link(URI("https://example.org/a"), "license", mapOf("type" to "text/turtle", "title" to "say \"hi\"")),
             Link.typeLink(URI("https://www.w3.org/ns/lws#Container")),
             Link(URI("https://example.org/e"), "alternate", mapOf("crossorigin" to "")),
         )
         val header = LinkHeader.formatAll(links)
-        assertTrue(header.startsWith("<https://example.org/a>; rel=\"describedby\"; type=\"text/turtle\""))
+        assertTrue(header.startsWith("<https://example.org/a>; rel=\"license\"; type=\"text/turtle\""))
         val parsed = LinkHeader.parse(header, URI("https://example.org/"))
         assertEquals(links, parsed)
         assertEquals("text/turtle", parsed[0].type)

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
@@ -40,6 +41,8 @@ class InteropTest {
         assumeTrue(!server.isNullOrEmpty(), "LWS_TEST_SERVER is not set")
         val base = server!!.trimEnd('/')
         val person = "https://schema.org/Person"
+        val title = "http://purl.org/dc/terms/title"
+        val ccBy = "https://creativecommons.org/licenses/by/4.0/"
 
         // 1. Authenticate and discover.
         val me = SelfSignedCredentials.didKey(SigningKey.generateP256())
@@ -54,6 +57,7 @@ class InteropTest {
         val move = assertNotNull(storage.moveCapability())
         assertTrue(move.movesDataResources && move.movesContainers)
         assertEquals(false, move.preservesIdentifier)
+        assertTrue(assertNotNull(storage.exposedMetadataCapability()).exposes(title))
         val root = storage.storageRoot()
 
         // 2. A container for this run.
@@ -67,6 +71,7 @@ class InteropTest {
         assertTrue(read.metadata.isDataResource)
         assertEquals(c, read.metadata.parent)
         assertNotNull(read.metadata.linkset)
+        val describedBy = assertNotNull(read.metadata.describedBy)
         assertEquals(URI("$base/"), read.metadata.storage)
 
         // 5. Conditional read.
@@ -81,20 +86,28 @@ class InteropTest {
         client.patch(p, jsonPatch { replace("/age", 31); add("/city", "Boston") })
         assertEquals(json("""{"name":"Alice","age":31,"city":"Boston"}"""), client.read(p).json())
 
-        // 8. Linkset: add describedby to the first context.
+        // 8. Linkset: add a license to the first context, the resource's. Then the description resource.
         val doc = client.readLinkset(p)
-        val shape = "https://example.org/shapes/person"
-        client.patchLinkset(doc.url, jsonPatch { add(JsonPointer.fromSegments("linkset", "0", "describedby"), json("""[{"href":"$shape"}]""")) }, ifMatch = doc.etag)
-        assertTrue(shape in client.readLinkset(p).linkset.hrefs("describedby"))
+        client.patchLinkset(doc.url, jsonPatch { add(JsonPointer.fromSegments("linkset", "0", "license"), json("""[{"href":"$ccBy"}]""")) }, ifMatch = doc.etag)
+        assertTrue(ccBy in client.readLinkset(p).linkset.hrefs("license"))
+        assertEquals(URI(ccBy), client.head(p).link("license")?.href)
+        val description = client.descriptionUrl(h)
+        assertEquals(describedBy, description)
+        client.update(description, "<$h> <$title> \"Greeting\" .\n".toByteArray(), MediaType.TURTLE)
+        val read8 = client.readDescription(h)
+        assertEquals(MediaType.TURTLE, read8.contentType?.substringBefore(';')?.trim())
+        assertTrue("Greeting" in read8.text())
 
         // 9. Pagination: eight members.
         repeat(6) { i -> client.createText(c, "item $i", slug = "item-$i.txt") }
         val page = client.readContainer(c)
         assertEquals(8L, page.totalItems)
         assertNotNull(page.next)
-        val ids = client.listContainer(c).map { it.id }.toList()
+        val listed = client.listContainer(c).toList()
+        val ids = listed.map { it.id }
         assertEquals(8, ids.size)
         assertTrue(h in ids && p in ids)
+        assertEquals(JsonPrimitive("Greeting"), listed.first { it.id == h }.property(title))
 
         // 10. Type index and search.
         assertTrue(person in client.listTypes(typeIndex).toList())

@@ -82,6 +82,16 @@ public class ContainedResource(
 
     public fun hasType(type: String): Boolean = Vocabulary.hasType(types, type)
 
+    /**
+     * Exposed metadata (lws10-core since 14 December 2026, #323): the item's members whose names are absolute IRIs, in
+     * order, each with its JSON-LD value as received (`"Notes"`, `{"@value": …, "@language": …}`, `{"@id": …}`, or an
+     * array of them). A storage with an `ExposedMetadata` capability copies them from members' description resources.
+     */
+    public val properties: Map<String, JsonElement> get() = raw.filterKeys(Urls::hasScheme)
+
+    /** The value of the member named [iri] (an exposed property) as received, or null. */
+    public fun property(iri: String): JsonElement? = raw[iri]
+
     override fun toString(): String = id.toString()
 
     public companion object {

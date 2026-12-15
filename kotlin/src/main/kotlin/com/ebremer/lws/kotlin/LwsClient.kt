@@ -342,7 +342,7 @@ public class LwsClient(
     }
 
     // ------------------------------------------------------------------------------------------------
-    // Metadata (linksets)
+    // Metadata (linksets and description resources)
 
     /**
      * The linkset resource of a resource (`HEAD`, `rel="linkset"`).
@@ -382,6 +382,32 @@ public class LwsClient(
         headers: Map<String, String> = emptyMap(),
         timeout: Duration? = null,
     ): UpdateResult = patch(linksetUrl, patch, ifMatch, headers = headers, timeout = timeout)
+
+    /**
+     * The description resource of a resource (`HEAD`, `rel="describedby"`; lws10-core "Auxiliary description
+     * resource"). Replace its content with [update] (`text/turtle`) where the storage allows it.
+     *
+     * @throws ProtocolException when the resource has no describedby link
+     */
+    public suspend fun descriptionUrl(resourceUrl: URI, headers: Map<String, String> = emptyMap(), timeout: Duration? = null): URI {
+        val m = head(resourceUrl, headers, timeout)
+        return m.describedBy ?: throw ProtocolException("${m.url} has no describedby link")
+    }
+
+    /**
+     * Discovers and reads a resource's description resource: arbitrary RDF about the resource, asked for as
+     * `text/turtle` unless [accept] says otherwise. The content is returned as it is; the client does not parse RDF.
+     *
+     * @param accept the `Accept` header (default `text/turtle`)
+     * @param ifNoneMatch an ETag: read only when it changed
+     */
+    public suspend fun readDescription(
+        resourceUrl: URI,
+        accept: String = MediaType.TURTLE,
+        ifNoneMatch: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        timeout: Duration? = null,
+    ): Resource = read(descriptionUrl(resourceUrl, headers, timeout), accept = accept, ifNoneMatch = ifNoneMatch, headers = headers, timeout = timeout)
 
     // ------------------------------------------------------------------------------------------------
     // Moving
