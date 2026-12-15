@@ -48,23 +48,25 @@ final class Linkset implements \IteratorAggregate, \Countable, \JsonSerializable
     }
 
     /**
-     * Every link, flattened, with targets resolved against their anchors (the anchor as an `anchor` parameter,
-     * string attributes as parameters).
+     * Every link, flattened: the anchor as an `anchor` parameter, string attributes as parameters.
      *
+     * Anchors and targets are resolved against `$base`, the linkset resource's own URL (see
+     * {@see LinksetDocument::links()}), and never against an anchor: RFC 9264 recommends absolute references and names
+     * no base for relative ones, and RFC 8288 never resolves a target against its anchor. Without a base, a relative
+     * reference is kept as written.
+     *
+     * @param ?string $base the URL of the linkset resource
      * @return list<Link>
      */
-    public function links(): array
+    public function links(?string $base = null): array
     {
+        $resolve = static fn (string $reference): string => Url::resolve($reference, $base) ?? $reference;
         $out = [];
         foreach ($this->contexts as $c) {
-            $anchor = $c->anchor === null ? null : Url::resolve($c->anchor);
             foreach ($c->relations as $rel => $targets) {
                 foreach ($targets as $t) {
-                    $href = Url::resolve($t->href, $anchor);
-                    if ($href === null) {
-                        continue;
-                    }
-                    $params = $c->anchor === null ? [] : ['anchor' => $c->anchor];
+                    $href = $resolve($t->href);
+                    $params = $c->anchor === null ? [] : ['anchor' => $resolve($c->anchor)];
                     foreach ($t->attributes as $k => $v) {
                         if (is_string($v)) {
                             $params[(string) $k] = $v;

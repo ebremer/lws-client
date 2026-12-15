@@ -20,6 +20,7 @@ use Ebremer\Lws\Internal\Url;
 use Ebremer\Lws\Json\Json;
 use Ebremer\Lws\Model\ContainedResource;
 use Ebremer\Lws\Model\ContainerPage;
+use Ebremer\Lws\Model\ExposedMetadataCapability;
 use Ebremer\Lws\Model\Linkset;
 use Ebremer\Lws\Model\LinksetDocument;
 use Ebremer\Lws\Model\LinkTarget;
@@ -72,6 +73,39 @@ final class ModelFixtureTest extends TestCase
         self::assertNotNull($sd->capability('https://feature.example/PatchSupport'));
         self::assertTrue($sd->hasType('https://www.w3.org/ns/lws#Storage'));
         self::assertMoveCapability($e['moveCapability'], $sd->moveCapability());
+        self::assertExposedMetadataCapability($e['exposedMetadataCapability'], $sd->exposedMetadataCapability());
+    }
+
+    /** @param ?array<string, mixed> $expected */
+    private static function assertExposedMetadataCapability(?array $expected, ?ExposedMetadataCapability $exposed): void
+    {
+        if ($expected === null) {
+            self::assertNull($exposed);
+            return;
+        }
+        self::assertNotNull($exposed);
+        self::assertSame($expected['properties'], $exposed->properties);
+        if ($expected['exposes'] !== null) {
+            self::assertTrue($exposed->exposes($expected['exposes']), $expected['exposes']);
+        }
+        self::assertFalse($exposed->exposes($expected['notExposed']), $expected['notExposed']);
+    }
+
+    public function testExposedMetadataCapabilities(): void
+    {
+        $f = Fixtures::load('responses/storage-description.json');
+        foreach ($f['exposedMetadataCapabilities'] as $c) {
+            $body = $f['body'];
+            unset($body['capability']);
+            if ($c['capability'] !== null) {
+                $body['capability'] = $c['capability'];
+            }
+            $sd = StorageDescription::parse(self::wire($body), $f['url']);
+            self::assertExposedMetadataCapability($c['expected'], $sd->exposedMetadataCapability());
+            if ($c['expected'] !== null) {
+                self::assertSame($sd->capability('ExposedMetadata')?->raw, $sd->exposedMetadataCapability()?->raw, $c['name']);
+            }
+        }
     }
 
     /** @param ?array<string, mixed> $expected */
@@ -148,6 +182,11 @@ final class ModelFixtureTest extends TestCase
             if (isset($x['hasType'])) {
                 self::assertTrue($item->hasType($x['hasType']));
             }
+            self::assertSame($x['properties'], $item->properties, $x['id']);
+            foreach ($x['properties'] as $iri => $value) {
+                self::assertSame($value, $item->property($iri), $iri);
+            }
+            self::assertNull($item->property('http://purl.org/dc/terms/description'));
         }
         // A page body that is not a page.
         $this->expectException(ProtocolException::class);
@@ -183,6 +222,7 @@ final class ModelFixtureTest extends TestCase
         self::assertSame($e['anchor'], $doc->linkset->contexts[0]->anchor);
         self::assertCount($e['linkCount'], $doc->linkset);
         self::assertCount($e['linkCount'], $doc->linkset->links());
+        self::assertCount($e['linkCount'], $doc->links());
         foreach ($e['targets'] as $rel => $targets) {
             self::assertSame($targets, $doc->linkset->hrefs($rel));
         }
@@ -196,15 +236,34 @@ final class ModelFixtureTest extends TestCase
         self::assertSame($original, $doc->linkset->encode());
         $links = $doc->linkset->links();
         self::assertSame($op['anchor'], $links[0]->anchor());
-        self::assertSame('application/schema+json', $links[0]->type());
+        self::assertSame('application/linkset+json', $links[0]->type());
         self::assertSame('Bob', $doc->linkset->targets('https://example.org/rel/reviewer')[0]->attribute('title'));
         self::assertSame(2, $doc->linkset->remove($op['anchor'], 'https://example.org/rel/reviewer'));
         self::assertSame([], $doc->linkset->hrefs('https://example.org/rel/reviewer'));
-        $fresh = (new Linkset())->add('https://s.example/a', 'describedby', 'https://s.example/shape', ['type' => 'text/turtle']);
-        self::assertSame('{"linkset":[{"anchor":"https://s.example/a","describedby":[{"href":"https://s.example/shape","type":"text/turtle"}]}]}', $fresh->encode());
+        $fresh = (new Linkset())->add('https://s.example/a', 'http://www.w3.org/ns/ldp#constrainedBy', 'https://s.example/shape', ['type' => 'text/turtle']);
+        self::assertSame('{"linkset":[{"anchor":"https://s.example/a","http://www.w3.org/ns/ldp#constrainedBy":[{"href":"https://s.example/shape","type":"text/turtle"}]}]}', $fresh->encode());
         self::assertEquals(new LinkTarget('x', ['href' => 'ignored', 'type' => 't']), new LinkTarget('x', ['type' => 't']));
         $this->expectException(ProtocolException::class);
         Linkset::parse('{"nolinkset": []}');
+    }
+
+    public function testLinksetLinksResolveAgainstTheLinksetUrl(): void
+    {
+        $linkset = Linkset::parse(['linkset' => [
+            ['anchor' => '/bob/album/photo.jpg', 'license' => [['href' => 'license.html']]],
+            ['license' => [['href' => '../terms.html']]],
+        ]]);
+        $url = 'https://s.example/alice/notes/list.txt.meta';
+        $doc = new LinksetDocument($url, $linkset, self::metadata($url, 200, []));
+        $flat = static fn ($links): array => array_map(static fn ($l): array => [$l->href, $l->anchor()], $links);
+        // Against the linkset's URL, never against the anchor (which would give /bob/album/license.html).
+        self::assertSame([
+            ['https://s.example/alice/notes/license.html', 'https://s.example/bob/album/photo.jpg'],
+            ['https://s.example/alice/terms.html', null],
+        ], $flat($doc->links()));
+        self::assertSame($flat($doc->links()), $flat($linkset->links($url)));
+        // Without the linkset's URL, relative references stay as written.
+        self::assertSame([['license.html', '/bob/album/photo.jpg'], ['../terms.html', null]], $flat($linkset->links()));
     }
 
     public function testNotificationFixture(): void
@@ -420,6 +479,29 @@ final class ModelFixtureTest extends TestCase
         self::assertSame($f['input']['expires'], (new WebhookSubscriptionRequest($f['input']['topics'], $f['input']['inbox'], new \DateTimeImmutable($f['input']['expires'])))->expires);
         $this->expectException(\InvalidArgumentException::class);
         new WebhookSubscriptionRequest([], $f['input']['inbox']);
+    }
+
+    public function testResourceMetadataFixture(): void
+    {
+        foreach (Fixtures::load('responses/resource-metadata.json')['cases'] as $c) {
+            $m = self::metadata($c['url'], $c['status'], $c['headers']);
+            $e = $c['expected'];
+            $name = $c['name'];
+            self::assertSame($e['linkset'], $m->linkset, $name);
+            self::assertSame($e['describedBy'], $m->describedBy, $name);
+            self::assertSame($e['parent'], $m->parent, $name);
+            self::assertSame($e['storage'], $m->storage, $name);
+            self::assertSame($e['types'], $m->types, $name);
+            self::assertSame($e['isContainer'], $m->isContainer(), $name);
+            self::assertSame($e['isDataResource'], $m->isDataResource(), $name);
+            self::assertCount($e['linkCount'], $m->links, $name);
+            foreach ($e['link'] as $rel => $href) {
+                self::assertSame($href, $m->link($rel)?->href, "$name: link($rel)");
+            }
+            foreach ($e['links'] as $rel => $hrefs) {
+                self::assertSame($hrefs, array_map(static fn ($l): string => $l->href, $m->links($rel)), "$name: links($rel)");
+            }
+        }
     }
 
     public function testResourceMetadata(): void

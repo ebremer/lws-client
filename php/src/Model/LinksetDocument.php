@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ebremer\Lws\Model;
 
 use Ebremer\Lws\Exception\ProtocolException;
+use Ebremer\Lws\Http\Link;
 use Ebremer\Lws\Internal\Url;
 use Ebremer\Lws\Json\Json;
 use Ebremer\Lws\Json\JsonPatch;
@@ -26,6 +27,17 @@ final class LinksetDocument
         $this->etag = $metadata->etag;
         $this->allow = $metadata->allow;
         $this->acceptPatch = $metadata->acceptPatch;
+    }
+
+    /**
+     * Every link of the linkset, flattened, anchors and targets resolved against the linkset resource's URL (see
+     * {@see Linkset::links()}).
+     *
+     * @return list<Link>
+     */
+    public function links(): array
+    {
+        return $this->linkset->links($this->url);
     }
 
     /** Whether the linkset resource allows `PUT` (else update it with `PATCH`). */
@@ -54,7 +66,7 @@ final class LinksetDocument
         $index = null;
         foreach ($contexts as $i => $c) {
             $anchor = $c->anchor === null ? null : Url::resolve($c->anchor, $this->url);
-            if ($anchor !== null && Url::canonical($anchor) === Url::canonical($resourceUrl)) {
+            if ($anchor !== null && Url::sameResource($anchor, $resourceUrl)) {
                 $index = $i;
                 break;
             }

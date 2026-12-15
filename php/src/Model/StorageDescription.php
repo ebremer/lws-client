@@ -130,6 +130,16 @@ final class StorageDescription implements \Stringable
         return $c === null ? null : MoveCapability::of($c);
     }
 
+    /**
+     * The storage's `ExposedMetadata` capability, or null when it describes none: then its container listings carry
+     * no properties from description resources.
+     */
+    public function exposedMetadataCapability(): ?ExposedMetadataCapability
+    {
+        $c = $this->capability(CapabilityType::EXPOSED_METADATA);
+        return $c === null ? null : ExposedMetadataCapability::of($c);
+    }
+
     public function notificationService(): ?Service
     {
         return $this->service(ServiceType::NOTIFICATION);

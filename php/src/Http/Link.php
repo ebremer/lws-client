@@ -42,10 +42,43 @@ final class Link implements \Stringable
         return $this->params['type'] ?? null;
     }
 
-    /** The `anchor` attribute, or null. */
+    /** The `anchor` attribute as received, or null. */
     public function anchor(): ?string
     {
         return $this->params['anchor'] ?? null;
+    }
+
+    /**
+     * Whether the link is about the resource at `$url`: it has no `anchor`, or its `anchor`, resolved against `$base`
+     * (the URL the response came from; `$url` when null), is `$url` itself. lws10-core sends a resource's whole
+     * linkset as `Link` headers, links anchored at other resources (or at a fragment, `#address`) included.
+     */
+    public function isOwnLink(string $url, ?string $base = null): bool
+    {
+        $anchor = $this->anchor();
+        if ($anchor === null) {
+            return true;
+        }
+        $resolved = Url::resolve($anchor, $base ?? $url);
+        return $resolved !== null && Url::sameResource($resolved, $url);
+    }
+
+    /**
+     * The links of a resource: those that are about the resource at `$url` (see {@see isOwnLink()}), anchors
+     * resolved against `$base` (`$url` when null).
+     *
+     * @param iterable<Link> $links
+     * @return list<Link>
+     */
+    public static function own(iterable $links, string $url, ?string $base = null): array
+    {
+        $out = [];
+        foreach ($links as $l) {
+            if ($l->isOwnLink($url, $base)) {
+                $out[] = $l;
+            }
+        }
+        return $out;
     }
 
     /** The `title`, decoded from `title*` (RFC 8187) when that is present, or null. */

@@ -21,6 +21,15 @@ final class ContainedResource implements \Stringable
     public readonly array $representations;
 
     /**
+     * Exposed metadata (lws10-core, #323): the item's members whose names are absolute IRIs, in order, each with its
+     * JSON-LD value as received (a string, an array such as `['@value' => 'liste', '@language' => 'fr']` or
+     * `['@id' => '…']`, or a list of them). The client does not interpret RDF.
+     *
+     * @var array<string, mixed>
+     */
+    public readonly array $properties;
+
+    /**
      * @param string $id the resource (absolute)
      * @param list<string> $types the `type` values as received
      * @param ?string $format the media type of the first representation (present for data resources)
@@ -41,6 +50,19 @@ final class ContainedResource implements \Stringable
     ) {
         $this->modified = Dates::parseRfc3339($modifiedRaw);
         $this->representations = $representations ?? ($format === null ? [] : [new Representation($format, $size)]);
+        $properties = [];
+        foreach ($raw as $name => $value) {
+            if (is_string($name) && Url::hasScheme($name)) {
+                $properties[$name] = $value;
+            }
+        }
+        $this->properties = $properties;
+    }
+
+    /** The value of the member named `$iri` (an exposed property) as received, or null. */
+    public function property(string $iri): mixed
+    {
+        return $this->raw[$iri] ?? null;
     }
 
     /**

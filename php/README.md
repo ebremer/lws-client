@@ -1,12 +1,12 @@
 # LWS Client for PHP
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-12-03 (the drafts of 3 December 2026, `w3c/lws-protocol` c301ba4, with the
-core Working Draft of 3 December 2026): discovery, resources and containers, linkset metadata, moving resources
-between containers, OAuth 2.0 token exchange after RFC 9728 discovery as the LWS OAuth Profile describes it, with the
-OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
-notifications with RFC 9421 signature verification (and signing, for servers), access requests and grants, and the
-type index / type search services.
+specifications, as they stood on 2026-12-14 (`w3c/lws-protocol` dee55cc: the core editor's draft of 14 December
+2026, which is the Working Draft of 3 December 2026 with its new Metadata section): discovery, resources and
+containers, linkset metadata and description resources, moving resources between containers, OAuth 2.0 token
+exchange after RFC 9728 discovery as the LWS OAuth Profile describes it, with the OpenID Connect / SAML 2.0 /
+self-signed (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature
+verification (and signing, for servers), access requests and grants, and the type index / type search services.
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
 (`MediaType::LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`), and a storage description is
@@ -14,6 +14,12 @@ Containers, subscriptions, access requests and grants and index pages are JSON-L
 reads `application/lws+json` and `application/lws+cid` from servers of the drafts before 23 November 2026. A listed
 item's `representations` (`Representation`: `format`, `size`) come from its `representations` member, or from its own
 `format` and `size` in the earlier drafts; `$item->format` and `$item->size` are the first representation's.
+
+A read answers with the resource's whole linkset as `Link` headers, links anchored at other resources included
+(lws10-core since 14 December 2026). `$metadata->links` keeps every link; `link()`, `links()` and the accessors
+(`linkset`, `describedBy`, `parent`, `storage`, `types`, a page's `next` …) take only the resource's own links,
+those without an `anchor` or anchored at the resource itself. The links of a `201 Created` describe the created
+resource, so there the resource is the `Location`, and a link anchored at the container is not its own.
 
 * PHP 8.2 or later, with the bundled extensions ext-curl, ext-openssl and ext-sodium; no Composer dependencies
 * Operation options are named arguments (`slug:`, `ifMatch:`, `recursive:`, `headers:`, `timeout:`); listings are
@@ -98,6 +104,7 @@ notifications).
 | Creating | `create`, `createText`, `createJson`, `createContainer` (`slug:`, `types:`, `links:`) |
 | Updating | `update` (`ifMatch:`, `ifNoneMatch:`, `links:`, `setLinkset:`), `patch` (a `JsonPatch`, or bytes and a content type), `delete` (`ifMatch:`, `recursive:`) |
 | Linksets | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset` |
+| Description resources | `descriptionUrl`, `readDescription` (`accept:`, `ifNoneMatch:`); replace one with `update($url, $turtle, MediaType::TURTLE)` |
 | Moving | `move` (`ifMatch:`), where `getStorageDescription(...)->moveCapability()` allows it |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`; `WebhookVerifier`, and `WebhookSigner` for servers |
 | Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant` |
@@ -122,6 +129,37 @@ requests) encode back to the same JSON. Values you send (`createJson`, JSON Patc
 `JsonPatch::apply($document)` applies a patch to a decoded document (RFC 6902), atomically: it returns the patched
 copy, or throws `JsonPatchException` (a failed `test`, a missing location) and changes nothing. Servers use it to
 honour `PATCH`; `conformance/fixtures/json-patch-apply.json` holds its cases.
+
+## Metadata
+
+Every container and data resource has two auxiliary resources (lws10-core "Metadata"): its linkset
+(`rel="linkset"`, `application/linkset+json`) and its description resource (`rel="describedby"`, arbitrary RDF about
+it, as `text/turtle` at least). In the linkset, the `linkset`, `describedby` and storage links are read-only, `type`
+keeps its LWS type, `up` changes only by a move, and every other relation is the user's, under any anchor. Read the
+linkset, change the copy (`Linkset::add()`, `remove()`) and `updateLinkset` it back, so that the read-only links go
+back as they were; or `patchLinkset` a `JsonPatch` (`JsonPointer` escapes relation keys that are URIs).
+
+```php
+$doc = $client->readLinkset($note);
+$client->patchLinkset($doc->url, (new JsonPatch())->add(JsonPointer::fromSegments('linkset', '0', 'license'),
+    [['href' => 'https://creativecommons.org/licenses/by/4.0/']]), ifMatch: $doc->etag);
+
+$client->update($client->descriptionUrl($note), "<$note> <http://purl.org/dc/terms/title> \"Notes\" .", MediaType::TURTLE);
+echo $client->readDescription($note)->text();   // Turtle, as the storage has it; the client does not parse RDF
+```
+
+A storage that describes an `ExposedMetadata` capability copies, into its container listings, the values of some
+properties of each member's description: `$storage->exposedMetadataCapability()?->properties` lists their IRIs, and a
+listed item has them in `$item->properties` (IRI → JSON-LD value, as received) and `$item->property($iri)`.
+
+```php
+$title = 'http://purl.org/dc/terms/title';
+if ($client->discoverStorage($root)->exposedMetadataCapability()?->exposes($title)) {
+    foreach ($client->listContainer($folder) as $item) {
+        echo $item->id, ' ', json_encode($item->property($title)), "\n";   // "Notes", or {"@value": …, "@language": …}
+    }
+}
+```
 
 ## Moving resources
 

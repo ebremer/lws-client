@@ -407,7 +407,7 @@ final class LwsClient
     }
 
     // ------------------------------------------------------------------------------------------------
-    // Metadata (linksets)
+    // Metadata (linksets and description resources)
 
     /**
      * The linkset resource of a resource (`HEAD`, `rel="linkset"`).
@@ -461,6 +461,40 @@ final class LwsClient
     public function patchLinkset(string $linksetUrl, JsonPatch $patch, ?string $ifMatch = null, Headers|iterable $headers = [], ?float $timeout = null): UpdateResult
     {
         return $this->patch($linksetUrl, $patch, ifMatch: $ifMatch, headers: $headers, timeout: $timeout);
+    }
+
+    /**
+     * The description resource of a resource (`HEAD`, `rel="describedby"`; lws10-core "Auxiliary description
+     * resource"): arbitrary RDF about the resource. Replace its content with {@see update()} (`text/turtle`) where
+     * the storage allows it.
+     *
+     * @param Headers|iterable<array-key, mixed> $headers
+     * @throws ProtocolException when the resource has no describedby link
+     */
+    public function descriptionUrl(string $resourceUrl, Headers|iterable $headers = [], ?float $timeout = null): string
+    {
+        $m = $this->head($resourceUrl, $headers, $timeout);
+        return $m->describedBy ?? throw new ProtocolException("{$m->url} has no describedby link");
+    }
+
+    /**
+     * Discovers and reads a resource's description resource, as `text/turtle` unless `$accept` asks for another
+     * media type. The body is returned as it is: the client does not parse RDF.
+     *
+     * @param ?string $accept the `Accept` header (default `text/turtle`)
+     * @param ?string $ifNoneMatch an ETag: read only when it changed
+     * @param Headers|iterable<array-key, mixed> $headers
+     * @throws ProtocolException when the resource has no describedby link
+     */
+    public function readDescription(
+        string $resourceUrl,
+        ?string $accept = null,
+        ?string $ifNoneMatch = null,
+        Headers|iterable $headers = [],
+        ?float $timeout = null,
+    ): ReadResult {
+        $url = $this->descriptionUrl($resourceUrl, $headers, $timeout);
+        return $this->read($url, accept: $accept ?? MediaType::TURTLE, ifNoneMatch: $ifNoneMatch, headers: $headers, timeout: $timeout);
     }
 
     /**

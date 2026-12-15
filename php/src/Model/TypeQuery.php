@@ -15,7 +15,7 @@ use Ebremer\Lws\MediaType;
  * $q = TypeQuery::create()
  *     ->anyOf('https://schema.org/Person', 'http://xmlns.com/foaf/0.1/Person')   // one OR group
  *     ->allOf('https://www.w3.org/ns/lws#DataResource')                          // one AND group per IRI
- *     ->relation('describedby')->allOf('https://example.org/shapes/person');
+ *     ->relation('http://www.w3.org/ns/ldp#constrainedBy')->allOf('https://example.org/shapes/person');
  * ```
  *
  * Every value must be an absolute IRI and no OR group may be empty (`\InvalidArgumentException` otherwise), as a

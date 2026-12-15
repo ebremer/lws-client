@@ -38,6 +38,7 @@ final class InteropTest extends TestCase
         }
         $base = rtrim($server, '/');
         $person = 'https://schema.org/Person';
+        $title = 'http://purl.org/dc/terms/title';
 
         // 1. Authenticate and discover.
         $me = SelfSignedCredentials::didKey(SigningKey::generateP256());
@@ -50,6 +51,7 @@ final class InteropTest extends TestCase
         $move = $storage->moveCapability();
         self::assertNotNull($move);
         self::assertSame([true, true, false], [$move->movesDataResources(), $move->movesContainers(), $move->preservesIdentifier]);
+        self::assertTrue($storage->exposedMetadataCapability()?->exposes($title), 'ExposedMetadata capability');
         $root = $storage->storageRoot();
 
         // 2. A container for this run.
@@ -64,6 +66,7 @@ final class InteropTest extends TestCase
         self::assertTrue($read->metadata->isDataResource());
         self::assertSame($c, $read->metadata->parent);
         self::assertNotNull($read->metadata->linkset);
+        self::assertNotNull($read->metadata->describedBy);
         self::assertSame("$base/", $read->metadata->storage);
 
         // 5. Conditional read.
@@ -83,11 +86,18 @@ final class InteropTest extends TestCase
         $client->patch($p, (new JsonPatch())->replace('/age', 31)->add('/city', 'Boston'));
         self::assertSame(['name' => 'Alice', 'age' => 31, 'city' => 'Boston'], $client->read($p)->json());
 
-        // 8. Linkset: add describedby to the first context.
+        // 8. Linkset: add a license to the resource's context (the first); then the description resource.
         $doc = $client->readLinkset($p);
-        $shape = 'https://example.org/shapes/person';
-        $client->patchLinkset($doc->url, (new JsonPatch())->add(JsonPointer::fromSegments('linkset', '0', 'describedby'), [['href' => $shape]]), ifMatch: $doc->etag);
-        self::assertContains($shape, $client->readLinkset($p)->linkset->hrefs('describedby'));
+        $license = 'https://creativecommons.org/licenses/by/4.0/';
+        $client->patchLinkset($doc->url, (new JsonPatch())->add(JsonPointer::fromSegments('linkset', '0', 'license'), [['href' => $license]]), ifMatch: $doc->etag);
+        self::assertContains($license, $client->readLinkset($p)->linkset->hrefs('license'));
+        self::assertSame($license, $client->head($p)->link('license')?->href);
+        $description = $client->descriptionUrl($h);
+        self::assertSame($read->metadata->describedBy, $description);
+        $client->update($description, "<$h> <$title> \"Greeting\" .\n", 'text/turtle');
+        $d = $client->readDescription($h);
+        self::assertStringStartsWith('text/turtle', (string) $d->contentType);
+        self::assertStringContainsString('Greeting', $d->text());
 
         // 9. Pagination: eight members.
         for ($i = 0; $i < 6; $i++) {
@@ -96,10 +106,13 @@ final class InteropTest extends TestCase
         $page = $client->readContainer($c);
         self::assertSame(8, $page->totalItems);
         self::assertNotNull($page->next);
-        $ids = array_map(static fn ($item): string => $item->id, $client->listContainer($c)->toArray());
+        $listed = $client->listContainer($c)->toArray();
+        $ids = array_map(static fn ($item): string => $item->id, $listed);
         self::assertCount(8, $ids);
         self::assertContains($h, $ids);
         self::assertContains($p, $ids);
+        $hello = array_values(array_filter($listed, static fn ($item): bool => $item->id === $h));
+        self::assertSame('Greeting', ($hello[0] ?? null)?->property($title), 'exposed metadata');
 
         // 10. Type index and search.
         $typeIndex = $storage->typeIndexService()->serviceEndpoint ?? '';

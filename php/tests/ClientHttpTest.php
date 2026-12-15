@@ -206,12 +206,12 @@ final class ClientHttpTest extends TestCase
         $client = $this->client(static fn (HttpRequest $r): HttpResponse => FakeTransport::response($r, 201,
             ['Location' => 'new-' . strtolower($r->headers->first('slug') ?? 'x'), 'Link' => '<x.meta>; rel="linkset"']));
         $c = $client->createText(self::S . 'c/', 'Hello', slug: 'naïve.txt', types: ['https://schema.org/Note'],
-            links: [new Link('https://example.org/s', 'describedby')]);
+            links: [new Link('https://example.org/s', 'http://www.w3.org/ns/ldp#constrainedBy')]);
         self::assertSame(self::S . 'c/new-na%c3%afve.txt', $c->location);
         self::assertSame(self::S . 'c/x.meta', $c->linkset);
         $r = $this->t->last();
         self::assertSame(['POST', 'Hello', 'text/plain', 'na%C3%AFve.txt'], [$r->method, $r->body, $r->headers->first('content-type'), $r->headers->first('slug')]);
-        self::assertSame(['<https://schema.org/Note>; rel="type"', '<https://example.org/s>; rel="describedby"'], $r->headers->all('link'));
+        self::assertSame(['<https://schema.org/Note>; rel="type"', '<https://example.org/s>; rel="http://www.w3.org/ns/ldp#constrainedBy"'], $r->headers->all('link'));
         $client->createJson(self::S . 'c/', ['name' => 'Alice', 'tags' => [], 'meta' => new \stdClass()]);
         self::assertSame(['application/json', '{"name":"Alice","tags":[],"meta":{}}'], [$this->t->last()->headers->first('content-type'), $this->t->last()->body]);
         $client->createContainer(self::S . 'c/', slug: 'sub');
@@ -295,11 +295,11 @@ final class ClientHttpTest extends TestCase
         self::assertSame('application/linkset+json, application/json;q=0.5', $this->t->last()->headers->first('accept'));
         self::assertSame($fx['url'], $doc->url);
         self::assertSame('"ls-7"', $doc->etag);
-        $pointer = JsonPointer::fromSegments('linkset', '0', 'describedby', '-');
-        $updated = $client->patchLinkset($doc->url, (new JsonPatch())->add($pointer, ['href' => 'https://example.org/shapes/person']), ifMatch: $doc->etag);
+        $pointer = JsonPointer::fromSegments('linkset', '0', 'license', '-');
+        $updated = $client->patchLinkset($doc->url, (new JsonPatch())->add($pointer, ['href' => 'https://example.org/license-2']), ifMatch: $doc->etag);
         self::assertSame('"ls-8"', $updated->etag);
         self::assertSame(['application/json-patch+json', '"ls-7"'], [$this->t->last()->headers->first('content-type'), $this->t->last()->headers->first('if-match')]);
-        self::assertStringContainsString('"path":"/linkset/0/describedby/-"', (string) $this->t->last()->body);
+        self::assertStringContainsString('"path":"/linkset/0/license/-"', (string) $this->t->last()->body);
         try {
             $client->updateLinkset($doc->url, $doc->linkset->add(null, 'license', 'https://example.org/l'));
             self::fail('No 405');
@@ -310,6 +310,33 @@ final class ClientHttpTest extends TestCase
         $client = $this->client(static fn (HttpRequest $r): HttpResponse => FakeTransport::response($r, 200));
         $this->expectException(ProtocolException::class);
         $client->linksetUrl(self::S . 'x');
+    }
+
+    public function testDescriptionResources(): void
+    {
+        $turtle = "<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> \"Notes\" .\n";
+        $client = $this->client(static function (HttpRequest $r) use ($turtle): HttpResponse {
+            if ($r->method === 'HEAD') {
+                return str_ends_with($r->url, '/bare.txt')
+                    ? FakeTransport::response($r, 200, ['Link' => '<bare.txt.meta>; rel="linkset"'])
+                    : FakeTransport::response($r, 200, ['Link' => [
+                        '</bob/x.desc>; rel="describedby"; anchor="/bob/x"',
+                        '<notes.txt.desc>; rel="describedby"; type="text/turtle"',
+                    ]]);
+            }
+            $accept = $r->headers->first('accept') ?? '';
+            return FakeTransport::response($r, 200, ['Content-Type' => $accept, 'ETag' => '"d-1"'], $accept === MediaType::TURTLE ? $turtle : '{}');
+        });
+        self::assertSame(self::S . 'alice/notes.txt.desc', $client->descriptionUrl(self::S . 'alice/notes.txt'));
+        $d = $client->readDescription(self::S . 'alice/notes.txt');
+        self::assertSame(['HEAD', 'GET'], array_map(static fn ($x) => $x->method, array_slice($this->t->requests, -2)));
+        self::assertSame([self::S . 'alice/notes.txt.desc', MediaType::TURTLE], [$this->t->last()->url, $this->t->last()->headers->first('accept')]);
+        self::assertSame([self::S . 'alice/notes.txt.desc', '"d-1"', $turtle], [$d->url, $d->etag, $d->text()]);
+        $ld = $client->readDescription(self::S . 'alice/notes.txt', accept: 'application/ld+json', ifNoneMatch: '"d-0"');
+        self::assertSame('{}', $ld->text());
+        self::assertSame(['application/ld+json', '"d-0"'], [$this->t->last()->headers->first('accept'), $this->t->last()->headers->first('if-none-match')]);
+        $this->expectException(ProtocolException::class);
+        $client->descriptionUrl(self::S . 'alice/bare.txt');
     }
 
     public function testMove(): void

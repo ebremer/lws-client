@@ -24,6 +24,8 @@ final class MediaType
      */
     public const LWS_CID = 'application/lws+cid';
     public const LINKSET_JSON = 'application/linkset+json';
+    /** Turtle: the media type every description resource is available in (lws10-core "Auxiliary description resource"). */
+    public const TURTLE = 'text/turtle';
     public const JSON_PATCH = 'application/json-patch+json';
     public const LWS_QUERY_JSON = 'application/lws-query+json';
     public const LD_JSON = 'application/ld+json';

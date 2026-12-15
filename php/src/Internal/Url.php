@@ -310,6 +310,15 @@ final class Url
         return self::isHttp($a) && self::isHttp($b) && self::canonical($a) === self::canonical($b) && self::fragment($a) === self::fragment($b);
     }
 
+    /**
+     * Whether two absolute URIs name the same resource: equal as {@see canonical()} compares them (scheme and host
+     * case-insensitively, default ports dropped) and with the same fragment, so `doc#a` is not `doc`.
+     */
+    public static function sameResource(string $a, string $b): bool
+    {
+        return self::canonical($a) === self::canonical($b) && self::fragment($a) === self::fragment($b);
+    }
+
     /** Compares two URI strings, ignoring one trailing slash on each. */
     public static function equalsIgnoringTrailingSlash(string $a, string $b): bool
     {

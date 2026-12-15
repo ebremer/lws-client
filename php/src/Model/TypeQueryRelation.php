@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ebremer\Lws\Model;
 
-/** The filters of a {@see TypeQuery} on one relation: `$query->relation('describedby')->anyOf(…)`. */
+/** The filters of a {@see TypeQuery} on one relation: `$query->relation('license')->anyOf(…)`. */
 final class TypeQueryRelation
 {
     /** @internal */
