@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 
 import httpx
 import pytest
 from fakeserver import FakeLws
 
 from lws_client import (
+    ODRL_PROFILE,
     AccessGrant,
     AccessPolicy,
     AccessRequest,
@@ -24,6 +26,7 @@ from lws_client import (
     Link,
     LwsClient,
     NotFoundError,
+    Permission,
     PreconditionFailedError,
     ProtocolError,
     SelfSignedCredentials,
@@ -151,16 +154,22 @@ def test_full_scenario_sync(fake: FakeLws, client: LwsClient) -> None:
     assert posted.headers["accept"] == LWS_JSONLD_ACCEPT
 
     agent = client.authenticator.credentials.agent  # type: ignore[union-attr]
-    policy = AccessPolicy(actions=["read"], assignee=agent,
-                          target=AccessTarget("StorageResource", [c.location]),
-                          constraints=[Constraint.purpose("https://purpose.example/x")])
+    permission = Permission(actions=["read"], assignee=agent,
+                            targets=[AccessTarget.collection(c.location)],
+                            constraints=[Constraint.purpose("https://purpose.example/x")])
     req_url = client.request_access(sd.access_request_service() or "",
-                                    AccessRequest(storage=sd.id, access=[policy]))
-    assert client.get_access_request(req_url).access[0].assignee == agent
+                                    AccessRequest(storage=sd.id,
+                                                  access=[AccessPolicy(permissions=[permission])]))
+    got = client.get_access_request(req_url)
+    assert got.access[0].permissions[0].assignee == agent
+    assert got.access[0].profile == ODRL_PROFILE
+    assert got.access[0].permissions[0].targets[0].source == c.location
     assert req_url in [i.id for i in client.list_access_requests(sd.access_request_service() or "")]
+    agreement = AccessPolicy(permissions=[replace(permission, assigner=agent)])
     grant_url = client.grant_access(sd.access_grant_service() or "",
-                                    AccessGrant(storage=sd.id, access=[policy]))
+                                    AccessGrant(storage=sd.id, access=[agreement]))
     assert client.get_access_grant(grant_url).storage == sd.id
+    assert list(client.get_access_grant(grant_url).access[0].types) == ["Agreement"]
     client.revoke_access_grant(grant_url)
     client.cancel_access_request(req_url)
     for r in fake.requests:

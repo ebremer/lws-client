@@ -2,16 +2,19 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-12-14** (`w3c/lws-protocol` dee55cc: the core editor's draft of
-14 December 2026, which is the Working Draft of 3 December 2026 with its new Metadata section):
+Group specifications as of **2026-12-15** (`w3c/lws-protocol` c7e94f0: the core editor's draft of
+15 December 2026, which is the Working Draft of 3 December 2026 with its new Metadata section, the LWS
+OAuth Profile whose `401` names a realm, and the LWS ODRL Access Profile, an ODRL profile):
 
 - LWS Protocol 1.0 core — discovery, containers, CRUD, linksets and description resources (metadata),
   exposed metadata, moving resources, pagination
 - Authentication suites — OpenID Connect, SAML 2.0, self-signed controlled identifiers (incl. `did:key`)
 - OAuth 2.0 authorization (the LWS OAuth Profile) — discovery through protected resource metadata
-  (RFC 9728), token exchange (RFC 8693, `/.well-known/lws-configuration`)
+  (RFC 9728), token exchange (RFC 8693, `/.well-known/lws-configuration`), the realm as the token's
+  audience
 - Webhook notifications — subscriptions plus RFC 9421 / RFC 9530 delivery verification
-- Access requests and grants (LWS Access Requests and Grants, ODRL-based access profile)
+- Access requests and grants (LWS Access Requests and Grants), whose policies are ODRL `Request`s
+  and `Agreement`s (the LWS ODRL Access Profile)
 - Type Index and Type Search services (HTTP `QUERY`)
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
@@ -88,30 +91,33 @@ Both are built on one sans-I/O core, so their behaviour is identical.
 
 ## Authentication
 
-LWS storages answer unauthenticated requests with `401`,
-`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage
-(`rel="https://www.w3.org/ns/lws#storage"`). `TokenExchangeAuthenticator` handles the whole flow:
+LWS storages answer unauthenticated requests with `401` and
+`WWW-Authenticate: Bearer realm="…", resource_metadata="…"` (the LWS OAuth Profile since
+15 December 2026): the realm URI is the protection space the resource belongs to, and the audience of
+a token for it. `TokenExchangeAuthenticator` handles the whole flow:
 
-1. it reads the protected resource metadata (RFC 9728) the challenge names, which lists the
-   authorization servers;
-2. before it asks for a token it makes the three checks of the LWS OAuth Profile: the metadata URL is on the
-   origin of the URL requested, the metadata's `resource` is that URL, and the storage the `401`
-   links to has its root on that origin (it reads the storage description, and keeps it until
-   `clear()`). This stops a server from having you get a token for another storage and replaying it;
+1. it checks that the realm is an absolute URI, and reads the protected resource metadata (RFC 9728)
+   the challenge names, which lists the authorization servers;
+2. before it asks for a token it makes the checks of the LWS OAuth Profile: the metadata URL is on the
+   origin of the URL requested, and the metadata's `resource` is that URL;
 3. it takes the first authorization server that uses https (loopback excepted) and passes your
-   filter, reads its metadata, and makes an RFC 8693 token exchange for the storage with a subject
-   token from a *credential provider*;
-4. it retries the request with the token (even when its URL is outside the storage and its root:
-   it has just passed the checks), caches it per (issuer, storage), and sends it ahead to URLs
-   inside the storage and its root (the longest match wins), and nowhere else, refreshing it 30 s
-   before it expires, one exchange at a time. A `401` from a URL outside them reuses the cached
-   token without a new exchange.
+   filter, reads its metadata, and makes an RFC 8693 token exchange for **the URL requested**
+   (`resource`, RFC 8707) with a subject token from a *credential provider*;
+4. it checks that the token's `aud` includes the realm, and presents no token that fails;
+5. it retries the request with the token, caches it per (issuer, realm), and sends it ahead to URLs
+   inside the realm (taken as a directory; the longest match wins), and nowhere else, refreshing it
+   30 s before it expires, one exchange at a time. A `401` from a URL outside the realm asks for a
+   token of its own, even when it names the same realm: the authorization server's mapping of that
+   URL to the realm is half of what keeps a token from being replayed elsewhere.
 
 None of these requests follows a redirect. A `401` to a request that carried a token runs the flow
-again, and exchanges again when it names the same issuer and storage; a `401` that fails a check
-gets no token, and does not cost you the token you have. A server on the drafts before 19 October 2026, which answers
-`Bearer as_uri="…", realm="…"` without `resource_metadata`, is still followed: the URL requested
-must lie inside the realm, which is then the token's `resource` and the only place it is sent.
+again; a `401` that fails a check gets no token, and does not cost you the token you have. Servers of
+earlier drafts are still followed. One whose challenge has `resource_metadata` and no `realm` (the
+drafts from 19 October to 14 December 2026) gets a token for the storage the `401` links to, once its
+root is found on the same origin (the storage description is kept until `clear()`), sent ahead to
+URLs inside the storage and its root, and reused by `401`s elsewhere. One that answers
+`Bearer as_uri="…", realm="…"` without `resource_metadata` (before 19 October 2026) must have the URL
+requested inside the realm, which is then the token's `resource` and the only place it is sent.
 
 ```python
 from lws_client import (LwsClient, TokenExchangeAuthenticator, SelfSignedCredentials,
@@ -135,9 +141,11 @@ client = LwsClient(authenticator=auth)
 ```
 
 Options: `allow_insecure_http` (loopback is always allowed),
-`authorization_server_filter=lambda issuer, storage: ...` (policy for which authorization servers may
-receive credentials), `refresh_skew`. Credential providers receive a `CredentialContext` with the
-`issuer`, the `storage` and the authorization server's `metadata`.
+`authorization_server_filter=lambda issuer, audience: ...` (policy for which authorization servers may
+receive credentials, for a token whose audience is the realm URI, or the storage in the earlier
+drafts' flows), `refresh_skew`. Credential providers receive a `CredentialContext` with the
+`issuer`, the token's audience as `storage` (the realm URI) and the authorization server's
+`metadata`. A cached `AccessToken` carries its `realm` when its audience was checked against one.
 `BearerTokenAuthenticator(token, realm=...)` sends a known token. Custom schemes subclass
 `Authenticator` (`authorize` / `handle_challenge`, sync or async).
 
@@ -222,16 +230,33 @@ client.unsubscribe(sub)
 
 ## Access requests and grants
 
-```python
-from lws_client import AccessRequest, AccessPolicy, AccessTarget, Constraint
+Each policy of an access request is an ODRL `Request`, and each policy of a grant an `Agreement`,
+made of permissions (the LWS ODRL Access Profile, `ODRL_PROFILE`). A permission's target is a single
+resource (`AccessTarget.single(url)`; a container as a single resource does not cover its members) or
+the asset collection of a container (`AccessTarget.collection(url, *refinements)`): the container and
+everything in it that satisfies every refinement.
 
-policy = AccessPolicy(actions=["read"], assignee="https://id.example/agent",
-                      target=AccessTarget("StorageResource", [folder_url]),
-                      constraints=[Constraint.purpose("https://purpose.example/research"),
-                                   Constraint.not_after("2026-12-31T00:00:00Z")])
+```python
+from lws_client import AccessGrant, AccessPolicy, AccessRequest, AccessTarget, Constraint, Permission
+
+permission = Permission(
+    actions=["read"],
+    assignee="https://id.example/agent",
+    targets=[AccessTarget.collection(photos_url, Constraint.format_any_of("image/jpeg", "image/png"))],
+    constraints=[Constraint.purpose("https://purpose.example/research"),
+                 Constraint.not_after("2027-06-01T00:00:00Z")],
+)
 url = client.request_access(storage.access_request_service(),
-                            AccessRequest(storage=storage.id, access=[policy]))
+                            AccessRequest(storage=storage.id, access=[AccessPolicy(permissions=[permission])]))
 ```
+
+A grant's permissions also name their `assigner` (`AccessGrant.to_json` refuses one without). Constraint
+factories: `purpose`, `purpose_any_of`, `client`, `not_before`, `not_after`; refinements of an asset
+collection: `format`, `format_any_of`, `resource_type`, `resource_type_any_of`. A URI right operand is
+written as `{"id": …}` and a date-time as `{"@value": …, "type": "xsd:dateTime"}`. Documents carry both
+contexts (`LWS_CONTEXT`, `ODRL_CONTEXT`), and a document read from a service its `id`. A policy of the
+drafts before 15 December 2026 (`AccessPolicy` with its own action, assignee and `target.value`) still
+parses, as one permission whose targets are single resources, and is written again in the new shape.
 
 Also `list_access_requests`, `get_access_request`, `cancel_access_request`, `grant_access`,
 `list_access_grants`, `get_access_grant`, `revoke_access_grant`.

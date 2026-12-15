@@ -4,6 +4,7 @@ against a server answering as the fixture describes (httpx.MockTransport)."""
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 from urllib.parse import parse_qs
@@ -44,11 +45,27 @@ def place(value: Any) -> Any:
     return value
 
 
+def b64url(value: Any) -> str:
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode("ascii")
+
+
+def access_token(case: dict[str, Any]) -> str:
+    """The case's access token: its ``accessToken``, else a JWT of its ``accessTokenClaims``
+    (signature ``c2ln``, which clients do not verify), else the shared ``token-1``."""
+    if "accessToken" in case:
+        return str(case["accessToken"])
+    if "accessTokenClaims" in case:
+        header = {"alg": "ES256", "typ": "at+jwt"}
+        return f"{b64url(header)}.{b64url(case['accessTokenClaims'])}.c2ln"
+    return str(FX["tokenResponse"]["access_token"])
+
+
 class Server:
     """Answers as discovery.json's description says, and records what the client asked for."""
 
     def __init__(self, case: dict[str, Any]) -> None:
         self.case = place(case)
+        self.token = access_token(self.case)
         self.expected = self.case["expected"]
         self.later = {t["request"] for t in self.expected.get("then", [])}
         self.fetched: list[str] = []
@@ -59,13 +76,13 @@ class Server:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         self.fetched.append(url)
-        has_token = request.headers.get("authorization") == "Bearer token-1"
+        has_token = request.headers.get("authorization") == f"Bearer {self.token}"
         if self.then and url in self.later:
             self.carried[url] = has_token
             return httpx.Response(200, text="ok")
         if request.method == "POST" and url == f"{A}/as/token":
             self.token_requests.append((url, parse_qs(request.content.decode())))
-            return httpx.Response(200, json=FX["tokenResponse"])
+            return httpx.Response(200, json={**FX["tokenResponse"], "access_token": self.token})
         if url == self.case["request"]:
             return httpx.Response(200, text="ok") if has_token else httpx.Response(
                 401, headers=self.case["challenge"])
@@ -88,7 +105,8 @@ class Server:
 
     def check_then(self) -> None:
         assert self.carried == {t["request"]: t["sendsToken"] for t in self.expected["then"]}
-        assert len(self.token_requests) == 1  # no second token request
+        # No further token request than the one the 401 led to, if any.
+        assert len(self.token_requests) == (0 if self.expected["tokenRequest"] is None else 1)
 
 
 def authenticator() -> TokenExchangeAuthenticator:

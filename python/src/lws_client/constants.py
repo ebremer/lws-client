@@ -136,11 +136,25 @@ WELL_KNOWN_LWS_CONFIGURATION = "/.well-known/lws-configuration"
 WELL_KNOWN_OAUTH_PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource"  # RFC 9728
 OPENID_PROVIDER_SERVICE = "https://www.w3.org/ns/lws#OpenIdProvider"
 
-# Access requests / grants (ODRL-based access profile)
+# Access requests / grants (lws10-access), with the LWS ODRL Access Profile (lws10-odrl-profile)
+#: The LWS ODRL Access Profile: a policy's ``profile``, and the access services' ``conformsTo``.
+ODRL_PROFILE = "https://www.w3.org/TR/lws10-odrl-profile/"
+#: The JSON-LD context of the LWS ODRL Access Profile.
+ODRL_CONTEXT = "https://www.w3.org/ns/lws/odrl/v1"
+#: The access profile of the drafts before 15 December 2026 (deprecated; use :data:`ODRL_PROFILE`).
 ACCESS_PROFILE = "https://www.w3.org/ns/lws#AccessProfile"
 TYPE_ACCESS_REQUEST = "AccessRequest"
 TYPE_ACCESS_GRANT = "AccessGrant"
+#: An ODRL policy in an access request.
+TYPE_REQUEST = "Request"
+#: An ODRL policy in an access grant.
+TYPE_AGREEMENT = "Agreement"
+#: A container target with its members.
+TYPE_ASSET_COLLECTION = "AssetCollection"
+#: The policy type of the drafts before 15 December 2026 (deprecated; still read).
 TYPE_ACCESS_POLICY = "AccessPolicy"
+#: The datatype of a ``dateTime`` constraint's right operand.
+XSD_DATE_TIME = "xsd:dateTime"
 
 
 class Action:

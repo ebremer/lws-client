@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import uuid
@@ -87,6 +88,7 @@ class FakeLws:
         page_size: int = 2,
         as_base: str = "https://as.example",
         legacy_challenge: bool = False,
+        realm: bool = False,
     ) -> None:
         self.base = base
         self.storage_id = base + "/"
@@ -94,6 +96,13 @@ class FakeLws:
         self.as_base = as_base
         self.auth = auth
         self.legacy_challenge = legacy_challenge
+        #: Challenge as the LWS OAuth Profile does since 15 December 2026: a realm (the storage's
+        #: URI) beside the resource metadata, a token request for any URL of this origin, and JWT
+        #: access tokens whose aud is ``token_audience`` (the realm, unless a test changes it).
+        self.realm = realm
+        #: The realm URI the challenge names (the storage's URI unless a test narrows it).
+        self.realm_uri = self.storage_id
+        self.token_audience: str | None = None
         self.page_size = page_size
         #: The storage description's media type (``application/lws+cid`` for a server of the drafts
         #: before 23 November 2026).
@@ -171,6 +180,11 @@ class FakeLws:
     def _challenge(self, request: httpx.Request) -> httpx.Response:
         if self.legacy_challenge:  # the drafts before 19 October 2026
             challenge = f'Bearer as_uri="{self.as_base}", realm="{self.storage_id}"'
+        elif self.realm:  # the LWS OAuth Profile since 15 December 2026
+            challenge = (
+                f'Bearer realm="{self.realm_uri}", '
+                f'resource_metadata="{self.base}{PRM}{request.url.raw_path.decode()}"'
+            )
         else:
             challenge = f'Bearer resource_metadata="{self.base}{PRM}{request.url.raw_path.decode()}"'
         return httpx.Response(
@@ -248,7 +262,11 @@ class FakeLws:
                 return self._json(400, {"error": code}, content_type="application/json")
             if form.get("grant_type") != ["urn:ietf:params:oauth:grant-type:token-exchange"]:
                 return error("unsupported_grant_type")
-            if form.get("resource") != [self.storage_id]:
+            if self.realm:
+                resource = form.get("resource", [""])[0]
+                if not (resource == self.base or resource.startswith(self.base + "/")):
+                    return error("invalid_target")
+            elif form.get("resource") != [self.storage_id]:
                 return error("invalid_target")
             token_type = form.get("subject_token_type", [""])[0]
             subject = form.get("subject_token", [""])[0]
@@ -268,6 +286,12 @@ class FakeLws:
             elif not subject:
                 return error("invalid_request")
             token = f"tok-{uuid.uuid4().hex[:8]}"
+            if self.realm:  # a JWT whose aud is the realm (the clients verify no signature)
+                def b64(value: Any) -> str:
+                    raw = json.dumps(value).encode()
+                    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+                aud = self.token_audience or self.realm_uri
+                token = f'{b64({"alg": "ES256", "typ": "at+jwt"})}.{b64({"aud": aud, "jti": token})}.c2ln'
             self.tokens.add(token)
             return self._json(200, {"access_token": token, "token_type": "Bearer",
                                     "expires_in": 300}, content_type="application/json")

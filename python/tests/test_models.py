@@ -10,10 +10,12 @@ import pytest
 from conftest import load, make_response
 
 from lws_client import (
+    ODRL_PROFILE,
     AccessGrant,
     AccessPolicy,
     AccessRequest,
     AccessTarget,
+    Action,
     AuthenticationError,
     Capability,
     ConflictError,
@@ -23,6 +25,7 @@ from lws_client import (
     Linkset,
     MoveCapability,
     Notification,
+    Permission,
     ProblemDetails,
     ProtectedResourceMetadata,
     ProtocolError,
@@ -57,6 +60,8 @@ def test_storage_description_fixture() -> None:
     assert sd.type_search_service() == exp["typeSearchService"]
     assert sd.access_request_service() == exp["accessRequestService"]
     assert sd.access_grant_service() == exp["accessGrantService"]
+    grant_service = sd.service("AccessGrantService")
+    assert grant_service is not None and grant_service.conforms_to == (ODRL_PROFILE,)
     assert len(sd.services) == exp["serviceCount"]
     assert [c.types[0] for c in sd.capabilities] == exp["capabilityTypes"]
     custom = sd.service(exp["customService"]["type"])
@@ -261,26 +266,58 @@ def test_notification_fixture() -> None:
                       Notification)
 
 
+def _describe(doc: AccessRequest | AccessGrant) -> dict[str, Any]:
+    """The first policy and its first permission, in the shape of access.json's expectations."""
+    policy = doc.access[0]
+    permission = policy.permissions[0]
+    return {
+        "id": doc.id,
+        "types": list(doc.types),
+        "storage": doc.storage,
+        "inbox": doc.inbox,
+        "policyTypes": list(policy.types),
+        "uid": policy.uid,
+        "profile": policy.profile,
+        "actions": list(permission.actions),
+        "assignee": permission.assignee,
+        "assigner": permission.assigner,
+        "targets": [
+            {
+                "collection": t.is_collection,
+                "resource": t.resource,
+                "source": t.source,
+                "refinements": [[r.left_operand, r.operator] for r in t.refinements],
+            }
+            for t in permission.targets
+        ],
+        "constraints": [[c.left_operand, c.operator] for c in permission.constraints],
+    }
+
+
 def test_access_fixture() -> None:
     fx = load("responses/access.json")
     req = AccessRequest.from_json(fx["request"])
-    assert req.storage == "https://storage.example/"
-    assert req.access[0].actions == ("read", "create")
+    assert _describe(req) == fx["expected"]["request"]
     assert req.to_json() == fx["request"]
     grant = AccessGrant.from_json(fx["grant"])
+    assert _describe(grant) == fx["expected"]["grant"]
     assert grant.to_json() == fx["grant"]
-    assert grant.access[0].constraints[0].right_operand == ["image/jpeg", "image/png"]
     built = AccessRequest(
         storage="https://storage.example/",
         inbox="https://id.example/agent/inbox/",
         access=[
             AccessPolicy(
-                actions=["read", "create"],
-                assignee="https://id.example/agent",
-                target=AccessTarget("StorageResource", ["https://storage.example/root/projects/"]),
-                constraints=[
-                    Constraint.purpose("https://purpose.example/collaboration"),
-                    Constraint.not_after("2026-06-09T10:00:00Z"),
+                uid="https://id.example/agent/requests/1#policy",
+                permissions=[
+                    Permission(
+                        actions=[Action.READ, Action.CREATE],
+                        assignee="https://id.example/agent",
+                        targets=[AccessTarget.collection("https://storage.example/root/projects/")],
+                        constraints=[
+                            Constraint.purpose("https://purpose.example/collaboration"),
+                            Constraint.not_after("2026-06-09T10:00:00Z"),
+                        ],
+                    )
                 ],
             )
         ],
@@ -288,21 +325,66 @@ def test_access_fixture() -> None:
     assert built.to_json() == fx["request"]
     with pytest.raises(ProtocolError):
         AccessGrant.from_json(fx["request"])
+
+
+def test_access_earlier_drafts() -> None:
+    fx = load("responses/access.json")["earlierDrafts"]
+    req = AccessRequest.from_json(fx["request"])
+    assert _describe(req) == fx["expected"]
+    written = req.to_json()["access"][0]
+    assert written["type"] == ["Request"]  # written again in the new shape
+    assert written["profile"] == ODRL_PROFILE
+    assert len(written["permission"]) == 1
+
+
+def test_access_validation() -> None:
+    target = [AccessTarget.single("https://s.example/a")]
     with pytest.raises(ValueError):
-        AccessPolicy(actions=[], assignee="https://id.example/agent")
+        Permission(actions=[], assignee="https://id.example/agent", targets=target)
+    with pytest.raises(ValueError):
+        Permission(actions=["read"], assignee="", targets=target)
+    with pytest.raises(ValueError):
+        AccessPolicy(permissions=[])
     with pytest.raises(ValueError):
         AccessRequest(storage="https://storage.example/", access=[])
+    no_target = AccessPolicy(permissions=[Permission(actions=["read"], assignee="x")])
+    with pytest.raises(ValueError):
+        AccessRequest(storage="https://s.example/", access=[no_target]).to_json()
+    unassigned = AccessPolicy(permissions=[Permission(actions=["read"], assignee="x", targets=target)])
+    with pytest.raises(ValueError, match="assigner"):
+        AccessGrant(storage="https://s.example/", access=[unassigned]).to_json()
+    assert AccessRequest(storage="https://s.example/", access=[unassigned]).to_json()["access"][0][
+        "type"
+    ] == ["Request"]
+
+
+#: access.json's factory names, as the Python factories are named.
+FACTORIES = {
+    "purpose": Constraint.purpose,
+    "purposeAnyOf": Constraint.purpose_any_of,
+    "client": Constraint.client,
+    "notBefore": Constraint.not_before,
+    "notAfter": Constraint.not_after,
+    "format": Constraint.format,
+    "formatAnyOf": Constraint.format_any_of,
+    "type": Constraint.resource_type,
+    "typeAnyOf": Constraint.resource_type_any_of,
+}
 
 
 def test_constraint_factories() -> None:
     from datetime import datetime, timezone
 
+    for case in load("responses/access.json")["factories"]:
+        arg = case["args"][0]
+        factory = FACTORIES[case["factory"]]
+        built = factory(*arg) if isinstance(arg, list) else factory(arg)
+        assert built.to_json() == case["json"], case["factory"]
     assert Constraint.not_before(datetime(2026, 3, 9, 12, tzinfo=timezone.utc)).to_json() == {
-        "leftOperand": "dateTime", "operator": "gteq", "rightOperand": "2026-03-09T12:00:00Z"
+        "leftOperand": "dateTime",
+        "operator": "gteq",
+        "rightOperand": {"@value": "2026-03-09T12:00:00Z", "type": "xsd:dateTime"},
     }
-    assert Constraint.format_any_of("image/png").to_json()["rightOperand"] == ["image/png"]
-    assert Constraint.resource_type("https://type.example/Song").left_operand == "type"
-    assert Constraint.client("https://app.example/id").operator == "eq"
 
 
 def test_type_index_and_search_fixture() -> None:

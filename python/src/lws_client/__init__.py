@@ -19,7 +19,7 @@ Quick start::
 from __future__ import annotations
 
 from ._util import format_datetime, has_type, parse_datetime
-from .access import AccessGrant, AccessPolicy, AccessRequest, AccessTarget, Constraint
+from .access import AccessGrant, AccessPolicy, AccessRequest, AccessTarget, Constraint, Permission
 from .auth import (
     AccessToken,
     Authenticator,
@@ -48,6 +48,8 @@ from .constants import (
     LWS_CONTEXT,
     LWS_NS,
     LWS_PROFILE,
+    ODRL_CONTEXT,
+    ODRL_PROFILE,
     OPENID_PROVIDER_SERVICE,
     PREFER_LINK_RELATIONS,
     PREFER_SET_LINKSET,
@@ -56,9 +58,13 @@ from .constants import (
     TYPE_ACCESS_GRANT,
     TYPE_ACCESS_POLICY,
     TYPE_ACCESS_REQUEST,
+    TYPE_AGREEMENT,
+    TYPE_ASSET_COLLECTION,
+    TYPE_REQUEST,
     VERSION,
     WELL_KNOWN_LWS_CONFIGURATION,
     WELL_KNOWN_OAUTH_PROTECTED_RESOURCE,
+    XSD_DATE_TIME,
     Action,
     ActivityType,
     CapabilityType,
@@ -195,6 +201,7 @@ __all__ = [
     "AccessGrant",
     "AccessPolicy",
     "AccessTarget",
+    "Permission",
     "Constraint",
     # auth
     "Authenticator",
@@ -284,6 +291,12 @@ __all__ = [
     "TYPE_ACCESS_REQUEST",
     "TYPE_ACCESS_GRANT",
     "TYPE_ACCESS_POLICY",
+    "TYPE_REQUEST",
+    "TYPE_AGREEMENT",
+    "TYPE_ASSET_COLLECTION",
+    "ODRL_PROFILE",
+    "ODRL_CONTEXT",
+    "XSD_DATE_TIME",
     "Action",
     "ActivityType",
     "Operand",

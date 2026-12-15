@@ -14,11 +14,13 @@ import queue
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from lws_client import (
+    ODRL_PROFILE,
     AccessGrant,
     AccessPolicy,
     AccessRequest,
@@ -29,6 +31,7 @@ from lws_client import (
     JsonPatch,
     LwsClient,
     NotFoundError,
+    Permission,
     PreconditionFailedError,
     SelfSignedCredentials,
     SigningKey,
@@ -156,17 +159,24 @@ def test_interop_scenario(inbox: tuple[str, queue.Queue[Delivery]]) -> None:
         assert verified.storage == sd.id
         client.unsubscribe(sub)
         # 12. access requests / grants
-        policy = AccessPolicy(actions=["read"], assignee=creds.agent,
-                              target=AccessTarget("StorageResource", [container]),
-                              constraints=[Constraint.purpose("https://purpose.example/interop")])
-        request_url = client.request_access(sd.access_request_service() or "",
-                                            AccessRequest(storage=sd.id, access=[policy]))
-        assert client.get_access_request(request_url).access[0].assignee == creds.agent
+        permission = Permission(actions=["read"], assignee=creds.agent,
+                                targets=[AccessTarget.collection(container)],
+                                constraints=[Constraint.purpose("https://purpose.example/interop")])
+        request_url = client.request_access(
+            sd.access_request_service() or "",
+            AccessRequest(storage=sd.id, access=[AccessPolicy(permissions=[permission])]))
+        got = client.get_access_request(request_url)
+        assert got.access[0].profile == ODRL_PROFILE
+        assert got.access[0].permissions[0].assignee == creds.agent
+        assert got.access[0].permissions[0].targets[0].source == container
         assert request_url in [i.id for i in client.list_access_requests(
             sd.access_request_service() or "")]
+        agreement = AccessPolicy(permissions=[replace(permission, assigner=creds.agent)])
         grant_url = client.grant_access(sd.access_grant_service() or "",
-                                        AccessGrant(storage=sd.id, access=[policy]))
-        assert client.get_access_grant(grant_url).storage == sd.id
+                                        AccessGrant(storage=sd.id, access=[agreement]))
+        grant = client.get_access_grant(grant_url)
+        assert grant.storage == sd.id
+        assert list(grant.access[0].types) == ["Agreement"]
         client.revoke_access_grant(grant_url)
         client.cancel_access_request(request_url)
         # 13. move

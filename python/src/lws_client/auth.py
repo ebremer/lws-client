@@ -5,9 +5,10 @@
   ``handle_challenge`` on ``401``.
 * :class:`BearerTokenAuthenticator` — send a known access token.
 * :class:`TokenExchangeAuthenticator` — the LWS flow: ``401`` challenge
-  (``resource_metadata``) → protected resource metadata (RFC 9728) and the discovery checks →
-  authorization server metadata (``/.well-known/lws-configuration``) → OAuth 2.0 Token
-  Exchange (RFC 8693) with a subject token from a :class:`CredentialProvider` → retry with
+  (``realm`` and ``resource_metadata``) → protected resource metadata (RFC 9728) and the
+  discovery checks → authorization server metadata (``/.well-known/lws-configuration``) →
+  OAuth 2.0 Token Exchange (RFC 8693) for the requested URL with a subject token from a
+  :class:`CredentialProvider` → the audience check (``aud`` includes the realm) → retry with
   ``Authorization: Bearer``.
 * Credential providers for the authentication suites: :class:`OpenIdCredentials`,
   :class:`SamlCredentials`, :class:`SelfSignedCredentials`.
@@ -29,6 +30,7 @@ import httpx
 from ._flow import Exclusive, Flow, Invoke, Send
 from ._util import (
     b64url_decode,
+    is_absolute_iri,
     is_loopback,
     normalize_url,
     origin_parts,
@@ -140,6 +142,21 @@ def _jwt_exp(token: str) -> float | None:
     return float(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None
 
 
+def _audience_includes(token: str, realm: str) -> bool:
+    """True if ``token`` is a JWT whose ``aud`` (a string or an array of strings) includes
+    ``realm``, compared as a metadata ``resource`` is (:func:`same_resource`)."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    try:
+        claims = json.loads(b64url_decode(parts[1]))
+    except ValueError:
+        return False
+    aud = claims.get("aud") if isinstance(claims, dict) else None
+    values = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+    return any(isinstance(a, str) and same_resource(realm, a) for a in values)
+
+
 # --- models -------------------------------------------------------------------------
 
 
@@ -207,10 +224,12 @@ class ProtectedResourceMetadata:
 
 @dataclass(frozen=True, slots=True)
 class AccessToken:
-    """An access token obtained from an authorization server for a storage.
+    """An access token obtained from an authorization server.
 
-    It is sent ahead to URLs inside its ``scopes``: the storage URL and the storage root, each
-    treated as a directory, or the realm for the challenge of the drafts before 19 October 2026.
+    ``storage`` is its audience: the realm URI of the ``401`` (the LWS OAuth Profile since
+    15 December 2026; then ``realm`` is set too, its audience having been checked), or the storage
+    of the earlier drafts. It is sent ahead to URLs inside its ``scopes``: the realm, or the
+    storage URL and the storage root, each treated as a directory.
     """
 
     value: str
@@ -219,6 +238,7 @@ class AccessToken:
     issuer: str
     storage: str
     scopes: tuple[str, ...] = ()
+    realm: str | None = None
 
     def expired(self, skew: float = 0.0, now: float | None = None) -> bool:
         return (time.time() if now is None else now) >= self.expires_at - skew
@@ -227,7 +247,8 @@ class AccessToken:
 @dataclass(frozen=True, slots=True)
 class CredentialContext:
     """What a credential provider knows about the token exchange it is asked to support: the
-    authorization server and the storage the token is for."""
+    authorization server and the token's audience (``storage``: the realm URI of the ``401``, or
+    the storage of the drafts before 15 December 2026)."""
 
     issuer: str
     storage: str
@@ -439,18 +460,26 @@ class BearerTokenAuthenticator(Authenticator):
 class TokenExchangeAuthenticator(Authenticator):
     """The LWS OAuth 2.0 token-exchange flow (design contract §6.2).
 
-    On a ``401`` it follows the challenge's ``resource_metadata`` (RFC 9728), and makes the
-    discovery checks of the LWS OAuth Profile before it asks for a token: the metadata is on the
-    requested origin and describes the requested URL, and the storage the ``401`` links to has its
-    root on the requested origin. A challenge that fails a check gets no token, and does not cost
-    the client the token it has. A ``401`` with the ``as_uri`` and ``realm`` of the drafts before
-    19 October 2026, and no ``resource_metadata``, is still followed after the realm check.
+    On a ``401`` whose challenge has ``realm`` and ``resource_metadata`` (the LWS OAuth Profile
+    since 15 December 2026) it makes the discovery checks before it asks for a token: the realm is
+    an absolute URI, and the metadata (RFC 9728) is on the requested origin and describes the
+    requested URL. It asks for a token for that URL, and presents it only if its ``aud`` includes
+    the realm. A token for a realm is sent ahead to URLs inside the realm, and is never reused for
+    another URL's ``401`` without a token request of its own.
+
+    A challenge with ``resource_metadata`` and no ``realm`` is followed as the drafts from
+    19 October to 14 December 2026 had it: the storage the ``401`` links to must have its root on
+    the requested origin, and the token is for the storage. A ``401`` with the ``as_uri`` and
+    ``realm`` of the drafts before 19 October 2026, and no ``resource_metadata``, is still
+    followed after the realm check. A challenge that fails a check gets no token, and does not
+    cost the client the token it has.
 
     :param credentials: supplies the subject token (authentication credential).
     :param allow_insecure_http: allow ``http`` authorization servers (loopback hosts are
         always allowed, for testing).
-    :param authorization_server_filter: ``(issuer, storage) -> bool`` policy deciding whether
-        credentials may be presented to an authorization server named by a storage.
+    :param authorization_server_filter: ``(issuer, audience) -> bool`` policy deciding whether
+        credentials may be presented to an authorization server for a token whose audience is
+        the realm URI (or the storage, in the earlier drafts' flows).
     :param refresh_skew: seconds before expiry at which cached tokens are refreshed.
     """
 
@@ -511,9 +540,14 @@ class TokenExchangeAuthenticator(Authenticator):
         if entry is None:
             return
         if entry.expired(self.refresh_skew, self._clock()):
+            # A token for a realm is refreshed for the URL it is about to go to, inside the realm.
+            resource = url if entry.realm is not None else entry.storage
             entry = yield Exclusive(
-                ("lws-token", entry.issuer, entry.storage),
-                self._obtain(entry.issuer, entry.storage, entry.scopes, failed=entry.value),
+                self._exclusive_key(entry.issuer, entry.storage, resource, entry.realm),
+                self._obtain(
+                    entry.issuer, entry.storage, entry.scopes, failed=entry.value,
+                    resource=resource, realm=entry.realm, url=url,
+                ),
             )
         request.headers["Authorization"] = f"Bearer {entry.value}"
 
@@ -527,21 +561,76 @@ class TokenExchangeAuthenticator(Authenticator):
         ]
         url = str(request.url)
         current = next((ch for ch in challenges if ch.resource_metadata), None)
-        if current is not None:
+        realm: str | None = None
+        if current is not None and current.realm is not None:
+            issuer, storage, scopes = yield from self._realm(url, current)
+            realm, resource = storage, url
+        elif current is not None:
             issuer, storage, scopes = yield from self._discover(url, current, response)
+            resource = storage
         else:
             legacy = next((ch for ch in challenges if ch.as_uri and ch.realm), None)
             if legacy is None:
                 return False
             issuer, storage, scopes = self._legacy(url, legacy)
+            resource = storage
         sent = request.headers.get("authorization", "")
         failed = sent[7:] if sent.lower().startswith("bearer ") else None
         token = yield Exclusive(
-            ("lws-token", issuer, storage), self._obtain(issuer, storage, scopes, failed=failed)
+            self._exclusive_key(issuer, storage, resource, realm),
+            self._obtain(
+                issuer, storage, scopes, failed=failed, resource=resource, realm=realm, url=url
+            ),
         )
         # The retry carries the token obtained for the URL that drew the 401, inside its scopes
         # or not (a storage with opaque identifiers).
         return f"Bearer {token.value}"
+
+    @staticmethod
+    def _exclusive_key(
+        issuer: str, storage: str, resource: str, realm: str | None
+    ) -> tuple[str, ...]:
+        """One token request at a time per token, and, in the realm flow, per URL asked for."""
+        if realm is None:
+            return ("lws-token", issuer, storage)
+        return ("lws-token", issuer, storage, resource)
+
+    def _realm(
+        self, url: str, challenge: AuthChallenge
+    ) -> Flow[tuple[str, str, tuple[str, ...]]]:
+        """The issuer, the realm and the token's scope for a ``401`` with ``realm`` and
+        ``resource_metadata`` (the LWS OAuth Profile since 15 December 2026), after its checks:
+        the realm is an absolute URI (taken as written), the metadata is on the requested origin
+        and describes the requested URL. No storage description is read."""
+        realm = str(challenge.realm)
+        if not is_absolute_iri(realm):
+            raise AuthenticationError(
+                f"the realm {realm!r} of the 401 from {url} is not an absolute URI; refusing to "
+                "obtain credentials"
+            )
+        prm_url = resolve(url, str(challenge.resource_metadata))
+        if not same_origin(prm_url, url):
+            raise AuthenticationError(
+                f"the protected resource metadata {prm_url} is not on the origin of {url}; "
+                "refusing to obtain credentials"
+            )
+        metadata = yield from self._resource_metadata_flow(prm_url)
+        if not same_resource(url, metadata.resource):
+            raise AuthenticationError(
+                f"the protected resource metadata {prm_url} describes {metadata.resource}, not "
+                f"{url}; refusing to obtain credentials"
+            )
+        refused: list[str] = []
+        for issuer in metadata.authorization_servers:
+            if not self._secure(issuer):
+                refused.append(f"{issuer} is insecure (https is required)")
+            elif not self._allowed(issuer, realm):
+                refused.append(f"{issuer} is rejected by policy")
+            else:
+                return issuer, realm, (realm,)
+        raise AuthenticationError(
+            f"no authorization server of {prm_url} can be used: {'; '.join(refused)}"
+        )
 
     def _discover(
         self, url: str, challenge: AuthChallenge, response: httpx.Response
@@ -669,19 +758,38 @@ class TokenExchangeAuthenticator(Authenticator):
         return metadata
 
     def _obtain(
-        self, issuer: str, storage: str, scopes: tuple[str, ...], failed: str | None
+        self,
+        issuer: str,
+        storage: str,
+        scopes: tuple[str, ...],
+        failed: str | None,
+        *,
+        resource: str | None = None,
+        realm: str | None = None,
+        url: str | None = None,
     ) -> Flow[AccessToken]:
+        """A token for ``(issuer, storage)``: the cached one when it still serves, else one from
+        a token request for ``resource`` (``storage`` when not given). In the realm flow the cached
+        token serves only ``url``s inside its scope: elsewhere the authorization server's mapping
+        of the URL to the realm, half of the realm binding, needs a token request of its own; and
+        the new token's ``aud`` must include ``realm``."""
         key = (issuer, storage)
         with self._lock:
             current = self._tokens.get(key)
+        reusable = realm is None or (
+            url is not None and any(realm_contains(scope, url) for scope in scopes)
+        )
         if (
             current is not None
             and current.value != failed
             and not current.expired(self.refresh_skew, self._clock())
+            and reusable
         ):
             return current  # another request obtained it meanwhile
         metadata = yield from self._metadata_flow(issuer)
-        if current is not None:
+        if current is not None and (
+            current.value == failed or current.expired(self.refresh_skew, self._clock())
+        ):
             with self._lock:
                 if self._tokens.get(key) is current:
                     del self._tokens[key]  # refused by the storage, or expired: exchange again
@@ -697,7 +805,7 @@ class TokenExchangeAuthenticator(Authenticator):
         form = urlencode(
             {
                 "grant_type": GRANT_TYPE_TOKEN_EXCHANGE,
-                "resource": storage,
+                "resource": resource or storage,
                 "subject_token": subject_token,
                 "subject_token_type": token_type,
             }
@@ -710,13 +818,18 @@ class TokenExchangeAuthenticator(Authenticator):
                 content=form.encode("ascii"),
             )
         )
-        token = self._parse_token_response(response, issuer, storage, scopes)
+        token = self._parse_token_response(response, issuer, storage, scopes, realm)
         with self._lock:
             self._tokens[key] = token
         return token
 
     def _parse_token_response(
-        self, response: httpx.Response, issuer: str, storage: str, scopes: tuple[str, ...]
+        self,
+        response: httpx.Response,
+        issuer: str,
+        storage: str,
+        scopes: tuple[str, ...],
+        realm: str | None = None,
     ) -> AccessToken:
         try:
             data = response.json()
@@ -741,8 +854,17 @@ class TokenExchangeAuthenticator(Authenticator):
         token_type = data.get("token_type")
         if not isinstance(token_type, str) or token_type.lower() != "bearer":
             raise AuthenticationError(f"unsupported token_type {token_type!r} (Bearer required)")
+        # The audience check (client MUST, LWS OAuth Profile since 15 December 2026): a token whose
+        # aud does not include the realm of the 401 is neither presented nor cached.
+        if realm is not None and not _audience_includes(data["access_token"], realm):
+            raise AuthenticationError(
+                f"the access token from {issuer} is not for the realm {realm} (its aud does not "
+                "include it); refusing to present it"
+            )
         expires_at = parse_token_response_expiry(data, self._clock())
-        return AccessToken(data["access_token"], "Bearer", expires_at, issuer, storage, scopes)
+        return AccessToken(
+            data["access_token"], "Bearer", expires_at, issuer, storage, scopes, realm
+        )
 
 
 def parse_token_response_expiry(body: Mapping[str, Any], now: float) -> float:

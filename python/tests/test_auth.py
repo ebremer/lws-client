@@ -132,6 +132,56 @@ def test_challenge_before_2026_10_19_is_followed() -> None:
     assert not any(PRM in str(r.url) for r in fake.requests)
 
 
+def test_realm_challenge_is_followed() -> None:
+    """The LWS OAuth Profile since 15 December 2026: no storage description is read, the token
+    request names the URL requested, and the token is sent ahead inside the realm."""
+    fake = FakeLws(auth=True, realm=True)
+    auth = self_signed()
+    with make(fake, auth) as client:
+        client.head(fake.root)
+        client.read_container(fake.root)
+        client.head(fake.base + "/notifications/")
+    assert [form["resource"] for form in fake.token_requests] == [[fake.root]]
+    token = auth.cached_token(fake.root)
+    assert token is not None and token.realm == fake.storage_id and token.scopes == (fake.storage_id,)
+    assert not any(r.url.path == "/" for r in fake.requests)  # no storage description
+
+
+def test_realm_token_with_another_audience_is_not_presented() -> None:
+    fake = FakeLws(auth=True, realm=True)
+    fake.token_audience = "https://other.example/"
+    auth = self_signed()
+    with make(fake, auth) as client, pytest.raises(AuthenticationError, match="realm"):
+        client.head(fake.root)
+    assert len(fake.token_requests) == 1
+    assert auth.cached_token(fake.root) is None
+    assert not any("authorization" in r.headers for r in fake.requests if r.url.host == "storage.example")
+
+
+@pytest.mark.parametrize("realm", ["storage_1", "/storage_1"])
+def test_realm_must_be_absolute(realm: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, headers={
+            "WWW-Authenticate": f'Bearer realm="{realm}", resource_metadata="{PRM}/x"'})
+
+    with make(handler, self_signed()) as client, pytest.raises(AuthenticationError, match="absolute"):
+        client.head("https://storage.example/x")
+
+
+def test_realm_token_is_not_reused_outside_its_scope() -> None:
+    """A 401 outside the realm's scope asks for a token of its own: the authorization server's
+    mapping of that URL to the realm is half of the realm binding."""
+    fake = FakeLws(auth=True, realm=True)
+    fake.realm_uri = fake.root  # a realm narrower than the origin
+    auth = self_signed()
+    with make(fake, auth) as client:
+        client.head(fake.root)
+        client.read_container(fake.root)  # inside the realm: the token goes ahead
+        client.head(fake.base + "/notifications/")  # outside: its 401 names the same realm
+    assert [form["resource"] for form in fake.token_requests] == [
+        [fake.root], [fake.base + "/notifications/"]]
+
+
 def test_insecure_authorization_server_rejected() -> None:
     handler = challenge_server(issuer="http://as.example")
     with make(handler, self_signed()) as client, pytest.raises(AuthenticationError, match="insecure"):
