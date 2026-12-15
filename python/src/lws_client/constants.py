@@ -54,6 +54,8 @@ class Rel:
 
     STORAGE = "https://www.w3.org/ns/lws#storage"
     LINKSET = "linkset"
+    #: The resource's auxiliary description resource (lws10-core "Metadata", #323).
+    DESCRIBEDBY = "describedby"
     UP = "up"
     TYPE = "type"
     FIRST = "first"
@@ -87,6 +89,8 @@ class MediaType:
     #: still read (use :attr:`CID`).
     LWS_CID = "application/lws+cid"
     LINKSET_JSON = "application/linkset+json"
+    #: Turtle: the media type every description resource is available in.
+    TURTLE = "text/turtle"
     JSON_PATCH = "application/json-patch+json"
     LWS_QUERY_JSON = "application/lws-query+json"
     LD_JSON = "application/ld+json"
@@ -113,6 +117,9 @@ class CapabilityType:
     """``type`` values of capabilities in a storage description."""
 
     MOVE_RESOURCE = "MoveResource"
+    #: The storage's container listings carry properties from members' description resources
+    #: (lws10-core, #323).
+    EXPOSED_METADATA = "ExposedMetadata"
 
 
 class TokenType:

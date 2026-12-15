@@ -40,6 +40,8 @@ from lws_client import (
 BASE = os.environ.get("LWS_TEST_SERVER", "").rstrip("/")
 pytestmark = pytest.mark.skipif(not BASE, reason="set LWS_TEST_SERVER to run the interop scenario")
 PERSON = "https://schema.org/Person"
+DCT_TITLE = "http://purl.org/dc/terms/title"
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 
 Delivery = tuple[str, str, list[tuple[str, str]], bytes]
 
@@ -83,6 +85,8 @@ def test_interop_scenario(inbox: tuple[str, queue.Queue[Delivery]]) -> None:
         move = sd.move_capability()
         assert move is not None and move.moves_data_resources and move.moves_containers
         assert move.preserves_identifier is False
+        exposed = sd.exposed_metadata_capability()
+        assert exposed is not None and exposed.exposes(DCT_TITLE)
         # 2. container
         c = client.create_container(sd.storage_root(), slug=f"interop-python-{int(time.time() * 1000)}")
         container = c.location
@@ -92,6 +96,7 @@ def test_interop_scenario(inbox: tuple[str, queue.Queue[Delivery]]) -> None:
         assert res.text == "Hello, LWS!"
         assert res.etag and res.is_data_resource
         assert res.parent == container and res.linkset and res.storage == f"{BASE}/"
+        assert res.described_by
         # 5. conditional read
         assert client.read(h, if_none_match=res.etag).not_modified
         # 6. update + stale update
@@ -103,21 +108,28 @@ def test_interop_scenario(inbox: tuple[str, queue.Queue[Delivery]]) -> None:
                                types=[PERSON]).location
         client.patch(p, JsonPatch().replace("/age", 31).add("/city", "Boston"))
         assert client.read_json(p) == {"name": "Alice", "age": 31, "city": "Boston"}
-        # 8. linkset
+        # 8. linkset and description
         doc = client.read_linkset(p)
-        client.patch_linkset(doc.url, JsonPatch().add("/linkset/0/describedby",
-                                                      [{"href": "https://example.org/shapes/person"}]),
+        client.patch_linkset(doc.url, JsonPatch().add("/linkset/0/license", [{"href": CC_BY}]),
                              if_match=doc.etag)
-        assert "https://example.org/shapes/person" in client.read_linkset(p).linkset.targets(
-            "describedby"
-        )
+        assert CC_BY in client.read_linkset(p).linkset.targets("license")
+        license_link = client.head(p).link("license")
+        assert license_link is not None and license_link.href == CC_BY
+        description = client.description_url(h)
+        assert description == res.described_by
+        client.update(description, f'<{h}> <{DCT_TITLE}> "Greeting" .\n', "text/turtle")
+        d = client.read_description(h)
+        assert d.media_type == "text/turtle" and "Greeting" in d.text
         # 9. pagination
         for i in range(6):
             client.create_text(container, f"item {i}", slug=f"item-{i}.txt")
         first = client.read_container(container)
         assert first.total_items == 8 and first.next
-        ids = [item.id for item in client.list_container(container)]
+        listed = list(client.list_container(container))
+        ids = [item.id for item in listed]
         assert len(ids) == 8 and h in ids and p in ids
+        hello = next(item for item in listed if item.id == h)
+        assert hello.property(DCT_TITLE) == "Greeting"
         # 10. type index / search
         assert PERSON in list(client.list_types(sd.type_index_service() or ""))
         search = sd.type_search_service() or ""

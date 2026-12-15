@@ -442,6 +442,16 @@ class Core:
     ) -> Flow[UpdateResult]:
         return (yield from self.patch(linkset_url, patch, if_match=if_match))
 
+    # -- description resources ----------------------------------------------------------
+
+    def description_url(self, resource_url: str, headers: HeaderInput = None) -> Flow[str]:
+        metadata = yield from self.head(resource_url, headers)
+        if metadata.described_by is None:
+            raise ProtocolError(
+                f"{resource_url} advertises no description resource (Link rel=describedby)"
+            )
+        return metadata.described_by
+
     # -- moving --------------------------------------------------------------------------
 
     def move(

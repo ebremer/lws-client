@@ -35,6 +35,8 @@ class Res:
     links: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     linkset_etag: str = '"ls-0"'
     children: list[str] = field(default_factory=list)
+    #: The description resource (lws10-core "Auxiliary description resource"), Turtle.
+    description: bytes = b""
 
 
 class PatchError(Exception):
@@ -153,6 +155,7 @@ class FakeLws:
         links = [
             ("Link", f'<{urlsplit(res.url).path}.meta>; rel="linkset"; type="application/linkset+json"'
              if res.kind == "data" else f'<{res.url}.meta>; rel="linkset"; type="application/linkset+json"'),
+            ("Link", f'<{urlsplit(res.url).path}.desc>; rel="describedby"; type="text/turtle"'),
             ("Link", f'<{self.storage_id}>; rel="{LWS}storage"'),
             ("Link", f'<{CONTAINER if res.kind == "container" else DATA}>; rel="type"'),
         ]
@@ -204,6 +207,8 @@ class FakeLws:
             return self._type_search(request, query)
         if path_url.endswith(".meta"):
             return self._linkset(request, path_url[: -len(".meta")])
+        if path_url.endswith(".desc"):
+            return self._description(request, path_url[: -len(".desc")])
         res = self.resources.get(path_url)
         if res is None:
             return self._problem(404, "not found")
@@ -418,6 +423,21 @@ class FakeLws:
             del self.resources[u]
         self.resources[res.parent].children.remove(res.url)
         return httpx.Response(204)
+
+    # -- description resources ----------------------------------------------------------
+
+    def _description(self, request: httpx.Request, url: str) -> httpx.Response:
+        res = self.resources.get(url)
+        if res is None:
+            return self._problem(404, "not found")
+        if request.method in ("GET", "HEAD"):
+            return httpx.Response(200, headers=[("Content-Type", "text/turtle")], content=res.description)
+        if request.method == "PUT":
+            if request.headers.get("content-type", "").split(";")[0].strip() != "text/turtle":
+                return self._problem(415, "a description resource is text/turtle")
+            res.description = request.content
+            return httpx.Response(204)
+        return self._problem(405, "method not allowed")
 
     # -- linksets -----------------------------------------------------------------------
 

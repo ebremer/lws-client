@@ -35,6 +35,9 @@ from lws_client import (
 )
 
 PERSON = "https://schema.org/Person"
+#: A user-defined relation for a shape: describedby is the read-only link to the description resource.
+SHAPE_REL = "http://www.w3.org/ns/ldp#constrainedBy"
+DCT_TITLE = "http://purl.org/dc/terms/title"
 LWS_JSONLD = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"'
 LWS_JSONLD_ACCEPT = 'application/ld+json; profile="https://www.w3.org/ns/lws/v1", application/lws+json;q=0.9'
 
@@ -103,12 +106,12 @@ def test_full_scenario_sync(fake: FakeLws, client: LwsClient) -> None:
     assert doc.url == p.location + ".meta" and doc.etag and "PATCH" in doc.allow
     client.patch_linkset(
         doc.url,
-        JsonPatch().add(JsonPointer.from_segments("linkset", 0, "describedby"),
+        JsonPatch().add(JsonPointer.from_segments("linkset", 0, SHAPE_REL),
                         [{"href": "https://example.org/shapes/person"}]),
         if_match=doc.etag,
     )
     again = client.read_linkset(p.location)
-    assert again.linkset.targets("describedby") == ["https://example.org/shapes/person"]
+    assert again.linkset.targets(SHAPE_REL) == ["https://example.org/shapes/person"]
     again.linkset.add(p.location, "license", "https://creativecommons.org/licenses/by/4.0/")
     client.update_linkset(again.url, again.linkset, if_match=again.etag)
     assert client.read_linkset_at(again.url).linkset.targets("license")
@@ -203,10 +206,15 @@ async def test_full_scenario_async(fake: FakeLws) -> None:
         await client.patch(p.location, [{"op": "replace", "path": "/age", "value": 31}])
         assert await client.read_json(p.location) == {"age": 31}
         doc = await client.read_linkset(p.location)
-        await client.patch_linkset(doc.url, JsonPatch().add("/linkset/0/describedby",
+        await client.patch_linkset(doc.url, JsonPatch().add("/linkset/0/license",
                                                             [{"href": "https://example.org/s"}]),
                                    if_match=doc.etag)
-        assert (await client.read_linkset(p.location)).linkset.targets("describedby")
+        assert (await client.read_linkset(p.location)).linkset.targets("license")
+        description = await client.description_url(p.location)
+        assert description == p.location + ".desc"
+        await client.update(description, f'<{p.location}> <{DCT_TITLE}> "P" .', "text/turtle")
+        d = await client.read_description(p.location)
+        assert d.media_type == "text/turtle" and "P" in d.text
         for i in range(3):
             await client.create_text(c.location, str(i))
         items = [i.id async for i in client.list_container(c.location)]
@@ -261,15 +269,31 @@ def test_streaming_read_and_upload(fake: FakeLws, client: LwsClient) -> None:
 
 def test_types_and_links_on_create(fake: FakeLws, client: LwsClient) -> None:
     client.create(fake.root, b"{}", "application/json", slug="naïve doc",
-                  types=[PERSON], links=[Link("https://example.org/s", "describedby")])
+                  types=[PERSON], links=[Link("https://example.org/s", SHAPE_REL)])
     post = next(r for r in fake.requests if r.method == "POST")
     assert post.headers["slug"] == "na%C3%AFve doc"
     assert post.headers.get_list("link") == [
-        '<https://example.org/s>; rel="describedby"', f'<{PERSON}>; rel="type"'
+        f'<https://example.org/s>; rel="{SHAPE_REL}"', f'<{PERSON}>; rel="type"'
     ]
     created = fake.resources[fake.root + "na%C3%AFve%20doc"]
     assert created.types == [PERSON]
-    assert created.links == {"describedby": [{"href": "https://example.org/s"}]}
+    assert created.links == {SHAPE_REL: [{"href": "https://example.org/s"}]}
+
+
+def test_description_resource(fake: FakeLws, client: LwsClient) -> None:
+    h = client.create_text(fake.root, "x", slug="d.txt")
+    assert client.head(h.location).described_by == h.location + ".desc"
+    url = client.description_url(h.location)
+    assert url == h.location + ".desc"
+    turtle = f'<{h.location}> <{DCT_TITLE}> "Notes" .\n'
+    client.update(url, turtle, "text/turtle")
+    d = client.read_description(h.location)
+    assert d.url == url and d.media_type == "text/turtle" and d.text == turtle
+    assert fake.requests[-1].headers["accept"] == "text/turtle"
+    client.read_description(h.location, accept="application/ld+json")
+    assert fake.requests[-1].headers["accept"] == "application/ld+json"
+    with pytest.raises(ProtocolError):
+        client.description_url(fake.storage_id)  # the storage description has no describedby
 
 
 def test_create_container_and_set_linkset_headers(fake: FakeLws, client: LwsClient) -> None:

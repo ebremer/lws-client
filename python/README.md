@@ -2,10 +2,11 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-12-03** (the drafts of 3 December 2026, `w3c/lws-protocol`
-c301ba4, with the core Working Draft of 3 December 2026):
+Group specifications as of **2026-12-14** (`w3c/lws-protocol` dee55cc: the core editor's draft of
+14 December 2026, which is the Working Draft of 3 December 2026 with its new Metadata section):
 
-- LWS Protocol 1.0 core — discovery, containers, CRUD, linksets (metadata), moving resources, pagination
+- LWS Protocol 1.0 core — discovery, containers, CRUD, linksets and description resources (metadata),
+  exposed metadata, moving resources, pagination
 - Authentication suites — OpenID Connect, SAML 2.0, self-signed controlled identifiers (incl. `did:key`)
 - OAuth 2.0 authorization (the LWS OAuth Profile) — discovery through protected resource metadata
   (RFC 9728), token exchange (RFC 8693, `/.well-known/lws-configuration`)
@@ -20,6 +21,11 @@ asks for it first; it still reads `application/lws+json` and `application/lws+ci
 drafts before 23 November 2026. A listed item's `representations` (`Representation`: `format`, `size`)
 come from its `representations` member, or from its own `format` and `size` in the earlier drafts;
 `item.format` and `item.size` are the first representation's.
+
+A read returns the resource's whole linkset as `Link` headers, and a user-defined link may be anchored
+at another resource (lws10-core Metadata): `metadata.links` keeps every link, while `link(rel)`,
+`links_for(rel)` and the accessors (`linkset`, `described_by`, `parent`, `storage`, `types`, a page's
+`next`…) take only the resource's own links, those without an `anchor` or anchored at it.
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python) sharing one API design. MIT licensed.
@@ -139,19 +145,44 @@ Key helpers: `SigningKey.generate/from_jwk/from_pem`, `.public_jwk()`, `.private
 `.did_key()`, `did_key_from_jwk`, `did_key_to_jwk`, `controlled_identifier_document(agent, jwk, kid)`,
 `encode_jwt`, `verify_jwt`.
 
-## Metadata (linksets)
+## Metadata (linksets and description resources)
+
+Every container and data resource has a linkset resource (`rel="linkset"`) and a description resource
+(`rel="describedby"`). The linkset's `linkset`, `describedby` and storage links are read-only, `type`
+keeps its LWS type and `up` changes only by a move; every other relation is yours, with any anchor.
 
 ```python
 doc = client.read_linkset(resource_url)            # discovers rel="linkset"
-doc.linkset.targets("describedby")
+doc.linkset.targets("license")
 client.patch_linkset(doc.url,
                      JsonPatch().add("/linkset/0/license", [{"href": "https://creativecommons.org/licenses/by/4.0/"}]),
                      if_match=doc.etag)
-doc.linkset.add(resource_url, "describedby", "https://example.org/shape")
+doc.linkset.add(resource_url, "http://www.w3.org/ns/ldp#constrainedBy", "https://example.org/shape")
 client.update_linkset(doc.url, doc.linkset, if_match=doc.etag)   # PUT, if the server allows it
 ```
 
 Use `JsonPointer.from_segments("linkset", 0, "https://example.org/rel", "-")` for relation URIs.
+
+The description resource holds arbitrary RDF about the resource, as `text/turtle` at least; the client
+returns it as it is:
+
+```python
+url = client.description_url(resource_url)         # discovers rel="describedby"
+client.update(url, f'<{resource_url}> <http://purl.org/dc/terms/title> "Notes" .', "text/turtle")
+print(client.read_description(resource_url).text)  # Accept: text/turtle (or accept=...)
+```
+
+A storage that describes an `ExposedMetadata` capability copies some properties of each member's
+description into its container listings, under their full IRIs:
+
+```python
+exposed = storage.exposed_metadata_capability()    # None: listings carry no such properties
+if exposed and exposed.exposes("http://purl.org/dc/terms/title"):
+    for item in client.list_container(folder_url):
+        print(item.id, item.property("http://purl.org/dc/terms/title"))   # JSON-LD, as received
+```
+
+`item.properties` holds every member whose name is an absolute IRI, in order.
 
 ## Moving resources
 

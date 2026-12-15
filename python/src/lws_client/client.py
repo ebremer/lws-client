@@ -20,6 +20,7 @@ from ._flow import AsyncDriver, SyncDriver
 from ._util import json_dumps
 from .access import AccessGrant, AccessRequest
 from .auth import Authenticator
+from .constants import MediaType
 from .errors import error_for_response
 from .headers import Link
 from .json_patch import JsonPatch
@@ -377,6 +378,30 @@ class LwsClient:
     ) -> UpdateResult:
         """Patch a linkset with JSON Patch."""
         return self._driver.run(self._core.patch_linkset(linkset_url, patch, if_match=if_match))
+
+    # -- description resources -----------------------------------------------------------
+
+    def description_url(self, resource_url: str, *, headers: HeaderInput = None) -> str:
+        """Discover a resource's description resource (``rel="describedby"``, lws10-core
+        "Auxiliary description resource"). Replace its content with :meth:`update`
+        (``text/turtle``) where the storage allows it."""
+        return self._driver.run(self._core.description_url(resource_url, headers))
+
+    def read_description(
+        self,
+        resource_url: str,
+        *,
+        accept: str | None = None,
+        if_none_match: str | None = None,
+        headers: HeaderInput = None,
+    ) -> Resource:
+        """Discover and read a resource's description resource: arbitrary RDF about the
+        resource, asked for as ``text/turtle`` unless ``accept`` says otherwise. The body is
+        returned as it is; the client does not parse RDF."""
+        url = self.description_url(resource_url, headers=headers)
+        return self.read(
+            url, accept=accept or MediaType.TURTLE, if_none_match=if_none_match, headers=headers
+        )
 
     # -- moving --------------------------------------------------------------------------
 
@@ -750,6 +775,24 @@ class AsyncLwsClient:
     ) -> UpdateResult:
         return await self._driver.run(
             self._core.patch_linkset(linkset_url, patch, if_match=if_match)
+        )
+
+    # -- description resources -----------------------------------------------------------
+
+    async def description_url(self, resource_url: str, *, headers: HeaderInput = None) -> str:
+        return await self._driver.run(self._core.description_url(resource_url, headers))
+
+    async def read_description(
+        self,
+        resource_url: str,
+        *,
+        accept: str | None = None,
+        if_none_match: str | None = None,
+        headers: HeaderInput = None,
+    ) -> Resource:
+        url = await self.description_url(resource_url, headers=headers)
+        return await self.read(
+            url, accept=accept or MediaType.TURTLE, if_none_match=if_none_match, headers=headers
         )
 
     # -- moving --------------------------------------------------------------------------

@@ -16,7 +16,9 @@ from ._util import (
     as_list,
     charset_of,
     has_type,
+    is_absolute_iri,
     media_type_essence,
+    normalize_url,
     parse_datetime,
     resolve,
     split_header_list,
@@ -39,6 +41,7 @@ __all__ = [
     "Service",
     "Capability",
     "MoveCapability",
+    "ExposedMetadataCapability",
     "VerificationMethod",
     "StorageDescription",
     "parse_json_body",
@@ -118,16 +121,39 @@ class ResourceMetadata:
 
     # -- links ---------------------------------------------------------------------------
 
+    @property
+    def _context(self) -> str:
+        """The resource the links describe: :attr:`url`, or the ``Location`` of a
+        ``201 Created`` (resolved against :attr:`url`), whose links are the created
+        resource's."""
+        location = self.headers.get("location") if self.status == 201 else None
+        return resolve(self.url, location) if location else self.url
+
+    def is_own(self, link: Link) -> bool:
+        """True when ``link`` is about this resource: it has no ``anchor``, or its ``anchor``
+        (resolved against :attr:`url`) is the resource, which is :attr:`url`, or the
+        ``Location`` of a ``201 Created``. lws10-core sends a resource's whole linkset as
+        ``Link`` headers, links anchored at other resources included."""
+        anchor = link.anchor
+        if anchor is None:
+            return True
+        resolved = resolve(self.url, anchor)
+        context = self._context
+        return resolved == context or (normalize_url(resolved) or resolved) == (
+            normalize_url(context) or context
+        )
+
     def link(self, rel: str) -> Link | None:
-        """The first link with relation ``rel``."""
+        """The resource's first own link with relation ``rel``."""
         for candidate in self.links_for(rel):
             return candidate
         return None
 
     def links_for(self, rel: str) -> list[Link]:
-        """All links with relation ``rel`` (registered relations compare case-insensitively)."""
+        """The resource's own links with relation ``rel`` (registered relations compare
+        case-insensitively); :attr:`links` holds every link as received."""
         wanted = rel if ":" in rel else rel.lower()
-        return [link for link in self.links if link.rel == wanted]
+        return [link for link in self.links if link.rel == wanted and self.is_own(link)]
 
     def _href(self, rel: str) -> str | None:
         found = self.link(rel)
@@ -137,6 +163,12 @@ class ResourceMetadata:
     def linkset(self) -> str | None:
         """URL of the linkset resource (``rel="linkset"``)."""
         return self._href(Rel.LINKSET)
+
+    @property
+    def described_by(self) -> str | None:
+        """URL of the description resource (``rel="describedby"``): arbitrary RDF about the
+        resource, as ``text/turtle``."""
+        return self._href(Rel.DESCRIBEDBY)
 
     @property
     def parent(self) -> str | None:
@@ -252,6 +284,9 @@ class ContainedResource:
     raw: Mapping[str, Any] = field(default_factory=dict)
     #: The representations the listing describes, in order (none for a container).
     representations: tuple[Representation, ...] = ()
+    #: Exposed metadata (lws10-core, #323): the members whose names are absolute IRIs, in
+    #: order, each with its JSON-LD value as received.
+    properties: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any], base: str) -> ContainedResource:
@@ -270,6 +305,7 @@ class ContainedResource:
             modified_raw=modified_raw if isinstance(modified_raw, str) else None,
             raw=dict(data),
             representations=representations,
+            properties={name: value for name, value in data.items() if is_absolute_iri(name)},
         )
 
     def has_type(self, type_: str) -> bool:
@@ -282,6 +318,12 @@ class ContainedResource:
     @property
     def is_data_resource(self) -> bool:
         return has_type(self.types, Types.DATA_RESOURCE)
+
+    # Defined last: in the class body this name shadows the ``property`` decorator.
+    def property(self, iri: str) -> Any:
+        """The value of the member named ``iri`` (an exposed property), as received, or
+        ``None``."""
+        return self.raw.get(iri)
 
 
 def _pagination(metadata: ResourceMetadata) -> dict[str, str | None]:
@@ -531,6 +573,41 @@ class MoveCapability:
         return has_type(self.applies_to, Types.CONTAINER)
 
 
+def _iri_of(value: Any) -> str | None:
+    """An IRI of ``properties``: a string, or a node object's string ``@id`` or ``id``."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        found = value.get("@id", value.get("id"))
+        return found if isinstance(found, str) else None
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class ExposedMetadataCapability:
+    """The ``ExposedMetadata`` capability (lws10-core "Storage Capabilities", #323): the
+    storage's container listings carry, for each member, the values of these properties in the
+    member's description resource.
+
+    ``properties`` holds the IRIs as received (a single string counts as a list of one, an
+    object with a string ``@id`` or ``id`` as that string; other entries are skipped), and is
+    empty when the capability lists none.
+    """
+
+    properties: tuple[str, ...] = ()
+    raw: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_capability(cls, capability: Capability) -> ExposedMetadataCapability:
+        raw = capability.raw
+        iris = (_iri_of(v) for v in as_list(raw.get("properties")))
+        return cls(properties=tuple(i for i in iris if i is not None), raw=dict(raw))
+
+    def exposes(self, iri: str) -> bool:
+        """True when listings may carry the property ``iri`` (compared exactly)."""
+        return iri in self.properties
+
+
 @dataclass(frozen=True, slots=True)
 class VerificationMethod:
     """A controlled-identifier verification method (``publicKeyJwk`` keys)."""
@@ -666,6 +743,12 @@ class StorageDescription:
         ``up`` links are then not modifiable."""
         found = self.capability(CapabilityType.MOVE_RESOURCE)
         return MoveCapability.from_capability(found) if found is not None else None
+
+    def exposed_metadata_capability(self) -> ExposedMetadataCapability | None:
+        """The ``ExposedMetadata`` capability, or ``None`` when the storage describes none: its
+        listings then carry no properties from description resources."""
+        found = self.capability(CapabilityType.EXPOSED_METADATA)
+        return ExposedMetadataCapability.from_capability(found) if found is not None else None
 
     def storage_root(self) -> str:
         """URL of the storage root container (the required ``StorageRoot`` service)."""

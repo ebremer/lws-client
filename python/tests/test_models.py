@@ -19,6 +19,7 @@ from lws_client import (
     ConflictError,
     Constraint,
     ContainerPage,
+    ExposedMetadataCapability,
     Linkset,
     MoveCapability,
     Notification,
@@ -65,6 +66,33 @@ def test_storage_description_fixture() -> None:
     assert sd.capability("https://feature.example/PatchSupport") is not None
     assert sd.has_type("https://www.w3.org/ns/lws#Storage")
     check_move_capability(sd.move_capability(), exp["moveCapability"])
+    check_exposed_metadata(sd.exposed_metadata_capability(), exp["exposedMetadataCapability"])
+
+
+def check_exposed_metadata(found: ExposedMetadataCapability | None, exp: dict[str, Any] | None) -> None:
+    if exp is None:
+        assert found is None
+        return
+    assert found is not None
+    assert list(found.properties) == exp["properties"]
+    if exp["exposes"] is not None:
+        assert found.exposes(exp["exposes"])
+    assert not found.exposes(exp["notExposed"])
+
+
+EXPOSED_METADATA = load("responses/storage-description.json")["exposedMetadataCapabilities"]
+
+
+@pytest.mark.parametrize("case", EXPOSED_METADATA, ids=[c["name"] for c in EXPOSED_METADATA])
+def test_exposed_metadata_capability_fixture(case: dict[str, Any]) -> None:
+    body: dict[str, Any] = {"id": "https://storage.example/", "type": "Storage"}
+    if case["capability"] is not None:
+        body["capability"] = case["capability"]
+    sd = StorageDescription.from_json(body)
+    check_exposed_metadata(sd.exposed_metadata_capability(), case["expected"])
+    if case["expected"] is not None:
+        found = sd.exposed_metadata_capability()
+        assert found is not None and found.raw == case["capability"][0]
 
 
 def check_move_capability(move: MoveCapability | None, exp: dict[str, Any] | None) -> None:
@@ -135,6 +163,34 @@ def test_container_page_fixture() -> None:
             assert item.modified_raw == e["modifiedRaw"]
         if "hasType" in e:
             assert item.has_type(e["hasType"])
+        assert dict(item.properties) == e["properties"]
+        assert list(item.properties) == list(e["properties"])
+        for iri, value in e["properties"].items():
+            assert item.property(iri) == value
+        assert item.property("http://purl.org/dc/terms/description") is None
+
+
+RESOURCE_METADATA = load("responses/resource-metadata.json")["cases"]
+
+
+@pytest.mark.parametrize("case", RESOURCE_METADATA, ids=[c["name"] for c in RESOURCE_METADATA])
+def test_resource_metadata_fixture(case: dict[str, Any]) -> None:
+    response = make_response(case["url"], case["status"], case["headers"], None)
+    meta = ResourceMetadata.from_response(response)
+    exp = case["expected"]
+    assert meta.linkset == exp["linkset"]
+    assert meta.described_by == exp["describedBy"]
+    assert meta.parent == exp["parent"]
+    assert meta.storage == exp["storage"]
+    assert list(meta.types) == exp["types"]
+    assert meta.is_container is exp["isContainer"]
+    assert meta.is_data_resource is exp["isDataResource"]
+    assert len(meta.links) == exp["linkCount"]
+    for rel, href in exp["link"].items():
+        found = meta.link(rel)
+        assert (found.href if found else None) == href, rel
+    for rel, hrefs in exp["links"].items():
+        assert [link.href for link in meta.links_for(rel)] == hrefs, rel
 
 
 def test_container_page_rejects_wrong_media_type_and_non_container() -> None:
