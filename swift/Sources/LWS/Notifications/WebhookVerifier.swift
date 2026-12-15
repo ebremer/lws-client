@@ -77,7 +77,7 @@ public actor WebhookVerifier {
             let client = options.client ?? LWSClient()
             descriptions = { try await client.getStorageDescription($0) }
         }
-        trusted = options.trustedStorages.map { Set($0.map(URLs.canonical)) }
+        trusted = options.trustedStorages.map { Set($0.map { URLs.canonical($0) }) }
     }
 
     /// Verifies a delivery: the request method (`POST`), the inbox URL as registered, every request header field
