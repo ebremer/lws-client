@@ -66,6 +66,9 @@ final class MockLwsServer implements AutoCloseable {
         final List<String> children = new ArrayList<>();
         ObjectNode linkset;
         final List<String> types = new ArrayList<>();
+        /** The description resource (lws10-core "Auxiliary description resource"), Turtle. */
+        byte[] description = new byte[0];
+        int descriptionVersion = 1;
 
         Res(boolean container) {
             this.container = container;
@@ -240,6 +243,10 @@ final class MockLwsServer implements AutoCloseable {
             linkset(ex, method, path.substring(0, path.length() - 5), body);
             return;
         }
+        if (path.endsWith(".desc")) {
+            description(ex, method, path.substring(0, path.length() - 5), body);
+            return;
+        }
         Res r = store.get(path);
         if (r == null) {
             send(ex, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
@@ -407,11 +414,46 @@ final class MockLwsServer implements AutoCloseable {
     }
 
     private void addLinks(HttpExchange ex, String path, Res r) {
+        // A link anchored at another resource comes first: the client must take only the resource's own.
+        ex.getResponseHeaders().add("Link", "</elsewhere.desc>; rel=\"describedby\"; anchor=\"/elsewhere\"");
         ex.getResponseHeaders().add("Link", "<" + path + ".meta>; rel=\"linkset\"; type=\"application/linkset+json\"");
+        ex.getResponseHeaders().add("Link", "<" + path + ".desc>; rel=\"describedby\"; type=\"text/turtle\"");
         if (!path.equals("/root/")) ex.getResponseHeaders().add("Link", "<" + parentPath(path) + ">; rel=\"up\"");
         ex.getResponseHeaders().add("Link", "<" + (r.container ? Lws.Type.CONTAINER : Lws.Type.DATA_RESOURCE) + ">; rel=\"type\"");
         for (String t : r.types) ex.getResponseHeaders().add("Link", "<" + t + ">; rel=\"type\"");
         ex.getResponseHeaders().add("Link", "<" + base + "/>; rel=\"" + Lws.Rel.STORAGE + "\"");
+    }
+
+    private void description(HttpExchange ex, String method, String resourcePath, byte[] body) throws IOException {
+        Res r = store.get(resourcePath);
+        if (r == null) {
+            send(ex, 404, null, null);
+            return;
+        }
+        String etag = "\"d" + r.descriptionVersion + "\"";
+        ex.getResponseHeaders().add("Allow", "GET, HEAD, PUT");
+        switch (method) {
+            case "GET", "HEAD" -> {
+                String accept = ex.getRequestHeaders().getFirst("Accept");
+                if (accept != null && !accept.contains("text/turtle") && !accept.contains("*/*")) {
+                    send(ex, 406, null, null);
+                    return;
+                }
+                ex.getResponseHeaders().add("ETag", etag);
+                send(ex, 200, "text/turtle", r.description, method.equals("HEAD"));
+            }
+            case "PUT" -> {
+                if (!"text/turtle".equals(ex.getRequestHeaders().getFirst("Content-Type"))) {
+                    send(ex, 415, null, null);
+                    return;
+                }
+                r.description = body;
+                r.descriptionVersion++;
+                ex.getResponseHeaders().add("ETag", "\"d" + r.descriptionVersion + "\"");
+                send(ex, 204, null, null);
+            }
+            default -> send(ex, 405, null, null);
+        }
     }
 
     private void linkset(HttpExchange ex, String method, String resourcePath, byte[] body) throws IOException {

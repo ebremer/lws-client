@@ -94,6 +94,29 @@ class ModelFixturesTest {
             else body.set("capability", c.get("capability"));
             assertMoveCapability(c.get("expected"), StorageDescription.parse(body, URI.create(f.get("url").asText())).moveCapability());
         }
+
+        assertExposedMetadataCapability(e.get("exposedMetadataCapability"), d.exposedMetadataCapability());
+        assertEquals(d.capability("ExposedMetadata").orElseThrow().raw(), d.exposedMetadataCapability().orElseThrow().raw());
+        for (JsonNode c : f.get("exposedMetadataCapabilities")) {
+            ObjectNode body = f.get("body").deepCopy();
+            if (c.get("capability").isNull()) body.remove("capability");
+            else body.set("capability", c.get("capability"));
+            assertExposedMetadataCapability(c.get("expected"),
+                    StorageDescription.parse(body, URI.create(f.get("url").asText())).exposedMetadataCapability());
+        }
+    }
+
+    private static void assertExposedMetadataCapability(JsonNode expected, Optional<StorageDescription.ExposedMetadataCapability> actual) {
+        if (expected.isNull()) {
+            assertTrue(actual.isEmpty());
+            return;
+        }
+        StorageDescription.ExposedMetadataCapability x = actual.orElseThrow();
+        List<String> properties = new ArrayList<>();
+        expected.get("properties").forEach(t -> properties.add(t.asText()));
+        assertEquals(properties, x.properties());
+        if (!expected.get("exposes").isNull()) assertTrue(x.exposes(expected.get("exposes").asText()));
+        assertFalse(x.exposes(expected.get("notExposed").asText()));
     }
 
     private static void assertMoveCapability(JsonNode expected, Optional<StorageDescription.MoveCapability> actual) {
@@ -156,6 +179,52 @@ class ModelFixturesTest {
             ei.get("types").forEach(t -> types.add(t.asText()));
             assertEquals(types, item.types());
             if (ei.has("hasType")) assertTrue(item.hasType(ei.get("hasType").asText()));
+            Map<String, JsonNode> properties = new LinkedHashMap<>();
+            ei.get("properties").properties().forEach(p -> properties.put(p.getKey(), p.getValue()));
+            assertEquals(List.copyOf(properties.keySet()), List.copyOf(item.properties().keySet()), "properties of " + item.id());
+            assertEquals(properties, item.properties(), "properties of " + item.id());
+            properties.forEach((iri, value) -> assertEquals(Optional.of(value), item.property(iri)));
+            assertTrue(item.property("http://purl.org/dc/terms/description").isEmpty());
+        }
+    }
+
+    @Test
+    void linksetLinksResolveAgainstTheLinksetUrlNeverTheAnchor() {
+        Linkset ls = Linkset.parse(Json.parse("{\"linkset\":[{\"anchor\":\"/bob/album/\",\"license\":[{\"href\":\"photo.jpg\"}]}]}"));
+        URI url = URI.create("https://storage.example/alice/notes/list.txt.meta");
+        LinksetDocument doc = new LinksetDocument(url, ls, ResourceMetadata.of(url, 200, HttpHeaders.of(Map.of(), (a, b) -> true)));
+        com.ebremer.lws.http.Link resolved = doc.links().get(0);
+        assertEquals(URI.create("https://storage.example/alice/notes/photo.jpg"), resolved.href());
+        assertEquals(Optional.of("https://storage.example/bob/album/"), resolved.anchor());
+        com.ebremer.lws.http.Link asWritten = ls.links().get(0);
+        assertEquals(URI.create("photo.jpg"), asWritten.href(), "without a base a relative reference stays as written");
+        assertEquals(Optional.of("/bob/album/"), asWritten.anchor());
+    }
+
+    @Test
+    void resourceMetadata() {
+        JsonNode f = Fixtures.json("responses/resource-metadata.json");
+        for (JsonNode c : f.get("cases")) {
+            String name = c.get("name").asText();
+            ResourceMetadata md = metadata(c);
+            JsonNode e = c.get("expected");
+            assertEquals(opt(e.get("linkset")), md.linkset().map(URI::toString), name);
+            assertEquals(opt(e.get("describedBy")), md.describedBy().map(URI::toString), name);
+            assertEquals(opt(e.get("parent")), md.parent().map(URI::toString), name);
+            assertEquals(opt(e.get("storage")), md.storage().map(URI::toString), name);
+            List<String> types = new ArrayList<>();
+            e.get("types").forEach(t -> types.add(t.asText()));
+            assertEquals(types, md.types(), name);
+            assertEquals(e.get("isContainer").asBoolean(), md.isContainer(), name);
+            assertEquals(e.get("isDataResource").asBoolean(), md.isDataResource(), name);
+            assertEquals(e.get("linkCount").asInt(), md.links().size(), name);
+            e.get("link").properties().forEach(l ->
+                    assertEquals(opt(l.getValue()), md.link(l.getKey()).map(x -> x.href().toString()), name + ": link " + l.getKey()));
+            e.get("links").properties().forEach(l -> {
+                List<String> hrefs = new ArrayList<>();
+                l.getValue().forEach(h -> hrefs.add(h.asText()));
+                assertEquals(hrefs, md.links(l.getKey()).stream().map(x -> x.href().toString()).toList(), name + ": links " + l.getKey());
+            });
         }
     }
 

@@ -1,9 +1,9 @@
 # LWS Client for Java
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and
-its companion specifications, as they stand in the drafts of 3 December 2026 (`w3c/lws-protocol`
-`c301ba4`, with the core Working Draft of 3 December 2026): discovery, resources and containers,
-linkset metadata, moving resources between containers, authorization server discovery through OAuth
+its companion specifications, as they stand in the drafts of 14 December 2026 (`w3c/lws-protocol`
+`dee55cc`, the core editor's draft of 14 December 2026): discovery, resources and containers,
+linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth
 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange with the OpenID Connect /
 SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
 notifications with RFC 9421 signature verification, access requests and grants, and the type index /
@@ -77,10 +77,10 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 
 | Area | API |
 |---|---|
-| Discovery | `discoverStorage(resource)`, `getStorageDescription(storage)` → `StorageDescription` (`storageRoot()`, `notificationService()`, `typeSearchService()`, `moveCapability()`, …) |
-| Read | `head`, `read` (conditional `304` → `notModified()`, byte ranges), `readStream`, `readContainer`, `listContainer` (lazy `Stream`); a `ContainedResource` lists its `representations()` (`Representation`: `format()`, `size()`), and its `format()` and `size()` are the first one's |
+| Discovery | `discoverStorage(resource)`, `getStorageDescription(storage)` → `StorageDescription` (`storageRoot()`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …) |
+| Read | `head`, `read` (conditional `304` → `notModified()`, byte ranges), `readStream`, `readContainer`, `listContainer` (lazy `Stream`); a `ContainedResource` lists its `representations()` (`Representation`: `format()`, `size()`), and its `format()` and `size()` are the first one's; its `properties()` and `property(iri)` are the exposed metadata a listing carries |
 | Write | `create`, `createJson`, `createContainer` (identity hint via `Slug`, extra types and links), `update` (PUT), `patch` (JSON Patch or any advertised format), `delete` (recursive) |
-| Metadata | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; immutable `Linkset` model; `JsonPointer` escaping |
+| Metadata | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; immutable `Linkset` model; `JsonPointer` escaping; `descriptionUrl`, `readDescription` (the description resource, `text/turtle`); `ResourceMetadata.describedBy()` |
 | Move | `move(resource, destination)` (a JSON Patch of the `up` link, conditional on the linkset's ETag) → `MoveResult` (`location()`, `linkset()`, `identifierPreserved()`); `StorageDescription.MoveCapability` (`appliesTo()`, `preservesIdentifier()`, `movesDataResources()`, `movesContainers()`) |
 | Auth | pluggable `Authenticator`; `TokenExchangeAuthenticator` (401 → protected resource metadata (RFC 9728) → storage description → `/.well-known/lws-configuration` → RFC 8693 token exchange → retry, token cache, the discovery and HTTPS checks); `ProtectedResourceMetadata`; `BearerTokenAuthenticator` |
 | Auth suites | `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials` (ES256 / EdDSA, `did:key`); `KeyPairs`, `Jwk`, `DidKey`, `ControlledIdentifiers`, `Jwt` |
@@ -96,6 +96,16 @@ sends it and asks for it first, then for `application/lws+json`, the media type 
 23 November 2026, which it still reads, as it does `application/json`. Storage descriptions are asked for
 as `application/cid` (`Lws.MediaType.CID`), then `application/lws+cid`, and read whatever their media type.
 A listed member of the earlier drafts, with a `format` and `size` of its own, reads as one representation.
+
+A read returns the resource's whole linkset as `Link` headers (lws10-core since 14 December 2026), links that a
+user anchored at another resource included. `ResourceMetadata.links()` keeps every link as received;
+`link(rel)`, `links(rel)` and the accessors by relation (`linkset()`, `describedBy()`, `parent()`, `storage()`,
+`types()`, a page's `next()` …) take only the resource's own: those without an `anchor`, or anchored at the
+resource itself (`LinkHeader.isOwn`). Each resource also has a description resource (`rel="describedby"`), RDF
+about it as `text/turtle`: `readDescription` returns it as it is, and `update(descriptionUrl, body,
+Lws.MediaType.TURTLE, options)` replaces it where the storage allows. A storage with an `ExposedMetadata`
+capability (`exposedMetadataCapability()`, whose `properties()` are IRIs) copies those properties of each
+member's description into its listings, where `ContainedResource.property(iri)` reads them as JSON-LD values.
 
 ## Errors
 

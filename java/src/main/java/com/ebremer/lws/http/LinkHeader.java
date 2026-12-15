@@ -129,6 +129,29 @@ public final class LinkHeader {
         return i;
     }
 
+    /**
+     * Whether {@code link} is about the resource at {@code url}: it has no {@code anchor}, or its {@code anchor}
+     * resolves against {@code url} to {@code url} (scheme and host compared case-insensitively, default ports
+     * dropped; a fragment makes it another resource). lws10-core sends a resource's whole linkset as {@code Link}
+     * headers, links anchored at other resources included.
+     */
+    public static boolean isOwn(Link link, URI url) {
+        return isOwn(link, url, url);
+    }
+
+    /**
+     * Whether {@code link}, received in a response to a request for {@code base}, is about {@code resource}: it
+     * has no {@code anchor}, or its {@code anchor} resolves against {@code base} to {@code resource}. The two differ
+     * for a {@code 201 Created}, whose links describe the resource at its {@code Location}.
+     */
+    public static boolean isOwn(Link link, URI base, URI resource) {
+        Optional<String> anchor = link.anchor();
+        if (anchor.isEmpty()) return true;
+        if (base == null || resource == null) return false;
+        URI resolved = Uris.resolveOrNull(base, anchor.get());
+        return resolved != null && Uris.sameResource(resolved, resource);
+    }
+
     /** Registered relation types are case-insensitive (lower-cased); extension relation URIs are kept. */
     public static String normalizeRel(String rel) {
         return rel.indexOf(':') >= 0 ? rel : rel.toLowerCase(Locale.ROOT);

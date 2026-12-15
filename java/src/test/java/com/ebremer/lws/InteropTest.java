@@ -15,6 +15,7 @@ import com.ebremer.lws.access.Constraint;
 import com.ebremer.lws.auth.KeyPairs;
 import com.ebremer.lws.auth.SelfSignedCredentials;
 import com.ebremer.lws.auth.TokenExchangeAuthenticator;
+import com.ebremer.lws.http.Link;
 import com.ebremer.lws.index.TypeQuery;
 import com.ebremer.lws.notify.Notification;
 import com.ebremer.lws.notify.Subscription;
@@ -40,6 +41,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 /** The cross-language interop scenario ({@code conformance/scenario.md}) against the LWS mock server. */
 @EnabledIfEnvironmentVariable(named = "LWS_TEST_SERVER", matches = ".+")
 class InteropTest {
+    private static final String DCT_TITLE = "http://purl.org/dc/terms/title";
+    private static final String CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
     private record Delivery(String method, Map<String, List<String>> headers, byte[] body) {}
 
@@ -60,6 +63,7 @@ class InteropTest {
         StorageDescription.MoveCapability moves = sd.moveCapability().orElseThrow();
         assertTrue(moves.movesDataResources() && moves.movesContainers());
         assertEquals(Optional.of(false), moves.preservesIdentifier());
+        assertTrue(sd.exposedMetadataCapability().orElseThrow().exposes(DCT_TITLE));
         // An Ed25519 (EdDSA) did:key agent authenticates as well.
         LwsClient ed = LwsClient.builder()
                 .authenticator(TokenExchangeAuthenticator.of(SelfSignedCredentials.didKey(KeyPairs.generateEd25519())))
@@ -78,6 +82,7 @@ class InteropTest {
         assertTrue(r.metadata().isDataResource());
         assertEquals(c, r.metadata().parent().orElseThrow());
         assertTrue(r.metadata().linkset().isPresent());
+        URI describedBy = r.metadata().describedBy().orElseThrow();
         assertEquals(URI.create(base + "/"), r.metadata().storage().orElseThrow());
 
         // 5. Conditional read
@@ -97,23 +102,34 @@ class InteropTest {
         assertEquals("Boston", profile.get("city").asText());
         assertEquals("Alice", profile.get("name").asText());
 
-        // 8. Linkset
+        // 8. Linkset and description
         LinksetDocument ls = client.readLinkset(p);
         client.patchLinkset(ls.url(), JsonPatch.builder()
-                        .add(JsonPointer.of("linkset", "0", "describedby"), List.of(Map.of("href", "https://example.org/shapes/person")))
+                        .add(JsonPointer.of("linkset", "0", "license"), List.of(Map.of("href", CC_BY)))
                         .build(),
                 ls.etag().map(UpdateOptions::ifMatch).orElse(UpdateOptions.DEFAULT));
-        assertTrue(client.readLinkset(p).linkset().targets("describedby").stream()
-                .anyMatch(t -> t.href().equals("https://example.org/shapes/person")));
+        assertTrue(client.readLinkset(p).linkset().targets("license").stream()
+                .anyMatch(t -> t.href().equals(CC_BY)));
+        assertEquals(Optional.of(URI.create(CC_BY)), client.head(p).link("license").map(Link::href));
+        URI description = client.descriptionUrl(h);
+        assertEquals(describedBy, description);
+        client.update(description, Body.of("<" + h + "> <" + DCT_TITLE + "> \"Greeting\" .\n"), Lws.MediaType.TURTLE,
+                UpdateOptions.DEFAULT);
+        Resource read = client.readDescription(h);
+        assertTrue(read.contentType().orElseThrow().startsWith(Lws.MediaType.TURTLE));
+        assertTrue(read.text().contains("Greeting"));
 
         // 9. Pagination
         for (int i = 0; i < 6; i++) client.create(c, Body.of("item " + i), "text/plain", CreateOptions.slug("item" + i + ".txt"));
         ContainerPage first = client.readContainer(c);
         assertEquals(8, first.totalItems().orElseThrow());
         assertTrue(first.next().isPresent());
-        List<URI> members = client.listContainer(c).map(ContainedResource::id).toList();
+        List<ContainedResource> listed = client.listContainer(c).toList();
+        List<URI> members = listed.stream().map(ContainedResource::id).toList();
         assertEquals(8, members.size());
         assertTrue(members.contains(h) && members.contains(p));
+        ContainedResource hello = listed.stream().filter(i -> i.id().equals(h)).findFirst().orElseThrow();
+        assertEquals("Greeting", hello.property(DCT_TITLE).orElseThrow().asText(), "exposed metadata");
 
         // 10. Type index / search
         assertTrue(client.listTypes(typeIndex).anyMatch("https://schema.org/Person"::equals));

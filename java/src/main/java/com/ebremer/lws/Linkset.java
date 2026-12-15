@@ -58,17 +58,31 @@ public record Linkset(List<LinkContext> contexts) {
         return o;
     }
 
-    /** Every link, flattened; targets are resolved against their anchor. */
+    /** Every link, flattened, with relative anchors and targets kept as written (see {@link #links(URI)}). */
     public List<Link> links() {
+        return links(null);
+    }
+
+    /**
+     * Every link, flattened. Relative anchors and targets are resolved against {@code base}, the linkset
+     * resource's own URL ({@link LinksetDocument#links()} passes it), and never against an anchor: RFC 9264 names
+     * no base for them and RFC 8288 never resolves a target against its anchor. Without a base (null) a relative
+     * reference is kept as written. A link's {@code anchor} parameter holds its context.
+     */
+    public List<Link> links(URI base) {
         List<Link> out = new ArrayList<>();
         for (LinkContext c : contexts) {
-            URI anchor = c.anchor() == null ? null : Uris.resolveOrNull(null, c.anchor());
+            String anchor = c.anchor();
+            if (anchor != null && base != null) {
+                URI resolved = Uris.resolveOrNull(base, anchor);
+                if (resolved != null) anchor = resolved.toString();
+            }
             for (Map.Entry<String, List<LinkTarget>> e : c.relations().entrySet()) {
                 for (LinkTarget t : e.getValue()) {
-                    URI href = Uris.resolveOrNull(anchor, t.href());
+                    URI href = Uris.resolveOrNull(base, t.href());
                     if (href == null) continue;
                     Map<String, String> params = new LinkedHashMap<>();
-                    if (c.anchor() != null) params.put("anchor", c.anchor());
+                    if (anchor != null) params.put("anchor", anchor);
                     Iterator<Map.Entry<String, JsonNode>> it = t.attributes().properties().iterator();
                     while (it.hasNext()) {
                         Map.Entry<String, JsonNode> a = it.next();

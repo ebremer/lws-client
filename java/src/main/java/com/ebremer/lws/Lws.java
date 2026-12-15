@@ -42,6 +42,8 @@ public final class Lws {
         private Rel() {}
         public static final String STORAGE = LWS_NS + "storage";
         public static final String LINKSET = "linkset";
+        /** The resource's auxiliary description resource (lws10-core "Metadata"). */
+        public static final String DESCRIBEDBY = "describedby";
         public static final String UP = "up";
         public static final String TYPE = "type";
         public static final String FIRST = "first";
@@ -86,6 +88,8 @@ public final class Lws {
          */
         public static final String LWS_CID = "application/lws+cid";
         public static final String LINKSET_JSON = "application/linkset+json";
+        /** Turtle: the media type every description resource is available in. */
+        public static final String TURTLE = "text/turtle";
         public static final String JSON_PATCH = "application/json-patch+json";
         public static final String LWS_QUERY_JSON = "application/lws-query+json";
         public static final String LD_JSON = "application/ld+json";
@@ -112,6 +116,8 @@ public final class Lws {
         private Capability() {}
         /** The storage moves resources between containers when their {@code up} link changes. */
         public static final String MOVE_RESOURCE = "MoveResource";
+        /** The storage's container listings carry properties from members' description resources (lws10-core). */
+        public static final String EXPOSED_METADATA = "ExposedMetadata";
     }
 
     /** Notification subscription types. */

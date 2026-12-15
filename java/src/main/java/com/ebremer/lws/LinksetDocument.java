@@ -34,6 +34,11 @@ public record LinksetDocument(URI url, Linkset linkset, ResourceMetadata metadat
         return metadata.acceptPatch();
     }
 
+    /** Every link of the linkset, flattened, with anchors and targets resolved against {@link #url()}. */
+    public List<com.ebremer.lws.http.Link> links() {
+        return linkset.links(url);
+    }
+
     /** Whether the server advertises {@code PUT} for full replacement. */
     public boolean supportsPut() {
         return allow().stream().anyMatch(m -> m.equalsIgnoreCase("PUT"));

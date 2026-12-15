@@ -155,6 +155,14 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
     }
 
     /**
+     * The {@code ExposedMetadata} capability: the storage's container listings carry, for each member, the values
+     * of these properties in the member's description resource. Without it they carry none.
+     */
+    public Optional<ExposedMetadataCapability> exposedMetadataCapability() {
+        return capability(Lws.Capability.EXPOSED_METADATA).map(ExposedMetadataCapability::of);
+    }
+
+    /**
      * Finds a verification method by full id, by fragment ({@code #key} or {@code key}), or by an id that
      * resolves against the storage id to the requested id.
      */
@@ -275,6 +283,45 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
         /** Whether the storage moves containers (with everything in them). */
         public boolean movesContainers() {
             return Lws.hasType(appliesTo, Lws.Type.CONTAINER);
+        }
+    }
+
+    /**
+     * The {@code ExposedMetadata} capability of a storage description (lws10-core "Storage Capabilities").
+     *
+     * @param properties the IRIs of the exposed properties, as received: a single string counts as a list of one,
+     *     an object with a string {@code @id} (or {@code id}) as that string, and other entries are skipped; empty
+     *     when the capability lists none
+     * @param raw the capability object
+     */
+    public record ExposedMetadataCapability(List<String> properties, ObjectNode raw) {
+        public ExposedMetadataCapability {
+            properties = List.copyOf(properties);
+        }
+
+        static ExposedMetadataCapability of(Capability c) {
+            JsonNode props = c.raw().get("properties");
+            List<String> out = new ArrayList<>();
+            if (props != null && props.isArray()) {
+                for (JsonNode p : props) addIri(p, out);
+            } else if (props != null) {
+                addIri(props, out);
+            }
+            return new ExposedMetadataCapability(out, c.raw());
+        }
+
+        private static void addIri(JsonNode node, List<String> out) {
+            if (node.isTextual()) {
+                out.add(node.textValue());
+            } else if (node.isObject()) {
+                JsonNode id = node.has("@id") ? node.get("@id") : node.get("id");
+                if (id != null && id.isTextual()) out.add(id.textValue());
+            }
+        }
+
+        /** Whether listings may carry the property {@code iri} (compared exactly). */
+        public boolean exposes(String iri) {
+            return properties.contains(iri);
         }
     }
 

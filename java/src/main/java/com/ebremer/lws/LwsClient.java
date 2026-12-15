@@ -378,7 +378,7 @@ public final class LwsClient {
     }
 
     // ================================================================================================
-    // Metadata (linksets)
+    // Metadata (linksets and description resources)
     // ================================================================================================
 
     /** The linkset resource URL of a resource (from {@code rel="linkset"}). */
@@ -413,6 +413,33 @@ public final class LwsClient {
     /** Patches a linkset with JSON Patch. Use {@link com.ebremer.lws.patch.JsonPointer} to address relation keys. */
     public UpdateResult patchLinkset(URI linksetUrl, JsonPatch patch, UpdateOptions options) {
         return patch(linksetUrl, patch, options);
+    }
+
+    /**
+     * The description resource URL of a resource (from {@code rel="describedby"}, lws10-core "Auxiliary
+     * description resource"). Replace its content with {@link #update(URI, Body, String, UpdateOptions)} and
+     * {@code text/turtle} where the storage allows it.
+     */
+    public URI descriptionUrl(URI resource) {
+        return head(resource).describedBy()
+                .orElseThrow(() -> new LwsProtocolException("Resource " + resource + " has no describedby link"));
+    }
+
+    /** Discovers and reads a resource's description resource, as {@code text/turtle}. */
+    public Resource readDescription(URI resource) {
+        return readDescription(resource, ReadOptions.DEFAULT);
+    }
+
+    /**
+     * Discovers and reads a resource's description resource: arbitrary RDF about the resource, asked for as
+     * {@code text/turtle} unless {@code options} names another {@code Accept}. The body is returned as it is; the
+     * client does not parse RDF.
+     */
+    public Resource readDescription(URI resource, ReadOptions options) {
+        URI url = descriptionUrl(resource);
+        Map<String, List<String>> h = readHeaders(options);
+        if (options.acceptValue().isEmpty()) h.put("Accept", List.of(Lws.MediaType.TURTLE));
+        return toResource(send("GET", url, Body.empty(), h, options.timeout().orElse(null)));
     }
 
     // ================================================================================================

@@ -207,14 +207,37 @@ class ClientHttpTest {
         LinksetDocument ls = client.readLinkset(p.location());
         assertEquals(server.uri("/root/profile.json.meta"), ls.url());
         assertEquals(p.location().toString(), ls.linkset().contexts().get(0).anchor());
-        String pointer = JsonPointer.of("linkset", "0", "describedby");
+        String pointer = JsonPointer.of("linkset", "0", "http://www.w3.org/ns/ldp#constrainedBy");
+        assertEquals("/linkset/0/http:~1~1www.w3.org~1ns~1ldp#constrainedBy", pointer);
         client.patchLinkset(ls.url(), JsonPatch.builder()
                 .add(pointer, List.of(Map.of("href", "https://example.org/shapes/person"))).build(),
                 UpdateOptions.ifMatch(ls.etag().orElseThrow()));
         LinksetDocument again = client.readLinkset(p.location());
-        assertEquals("https://example.org/shapes/person", again.linkset().targets("describedby").get(0).href());
+        assertEquals("https://example.org/shapes/person",
+                again.linkset().targets("http://www.w3.org/ns/ldp#constrainedBy").get(0).href());
         assertThrows(PreconditionFailedException.class, () -> client.patchLinkset(ls.url(),
                 JsonPatch.builder().remove(pointer).build(), UpdateOptions.ifMatch(ls.etag().orElseThrow())));
+    }
+
+    @Test
+    void descriptionResource() {
+        URI root = server.uri("/root/");
+        URI h = client.create(root, Body.of("Hello"), "text/plain", CreateOptions.slug("described.txt")).location();
+        ResourceMetadata md = client.head(h);
+        assertEquals(Optional.of(server.uri("/root/described.txt.desc")), md.describedBy(), "the resource's own describedby");
+        assertEquals(2, md.links().stream().filter(l -> l.rel().equals("describedby")).count(), "every link is kept");
+        URI description = client.descriptionUrl(h);
+        assertEquals(server.uri("/root/described.txt.desc"), description);
+
+        String turtle = "<" + h + "> <http://purl.org/dc/terms/title> \"Greeting\" .\n";
+        client.update(description, Body.of(turtle), Lws.MediaType.TURTLE, UpdateOptions.DEFAULT);
+        Resource d = client.readDescription(h);
+        assertEquals(description, d.url());
+        assertEquals(turtle, d.text());
+        assertEquals(List.of(Lws.MediaType.TURTLE), server.lastHeaders.get("GET /root/described.txt.desc").get("Accept"));
+        assertThrows(NotAcceptableException.class, () -> client.readDescription(h, ReadOptions.accept("application/ld+json")));
+        assertEquals(List.of("application/ld+json"), server.lastHeaders.get("GET /root/described.txt.desc").get("Accept"));
+        assertThrows(LwsProtocolException.class, () -> client.descriptionUrl(server.uri("/root/described.txt.desc")));
     }
 
     @Test

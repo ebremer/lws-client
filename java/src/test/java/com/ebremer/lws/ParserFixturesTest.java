@@ -79,7 +79,7 @@ class ParserFixturesTest {
 
     @Test
     void linkSerializationRoundTrips() {
-        Link l = new Link(URI.create("https://example.org/a"), "describedby", Map.of("title", "say \"hi\""));
+        Link l = new Link(URI.create("https://example.org/a"), "license", Map.of("title", "say \"hi\""));
         Link parsed = LinkHeader.parse(l.toHeaderValue(), URI.create("https://example.org/")).get(0);
         assertEquals(l, parsed);
     }

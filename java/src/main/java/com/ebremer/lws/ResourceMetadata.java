@@ -4,6 +4,7 @@ package com.ebremer.lws;
 import com.ebremer.lws.http.Link;
 import com.ebremer.lws.http.LinkHeader;
 import com.ebremer.lws.internal.HeaderLists;
+import com.ebremer.lws.internal.Uris;
 import java.net.URI;
 import java.net.http.HttpHeaders;
 import java.time.Instant;
@@ -21,7 +22,9 @@ import java.util.OptionalLong;
  * @param url the final request URL
  * @param status the HTTP status code
  * @param headers the raw response headers
- * @param links all {@code Link} header links, resolved against {@code url}
+ * @param links all {@code Link} header links as received, resolved against {@code url}; {@link #link(String)},
+ *     {@link #links(String)} and the accessors by relation take only the resource's own (no {@code anchor}, or
+ *     one that names this resource: {@code url}, or the {@code Location} of a {@code 201 Created})
  */
 public record ResourceMetadata(URI url, int status, HttpHeaders headers, List<Link> links) {
     public ResourceMetadata {
@@ -58,19 +61,47 @@ public record ResourceMetadata(URI url, int status, HttpHeaders headers, List<Li
         return headers.firstValueAsLong("content-length");
     }
 
-    /** The first link with relation {@code rel}. */
-    public Optional<Link> link(String rel) {
-        return LinkHeader.first(links, rel);
+    /**
+     * The resource the links describe: {@code url}, or the {@code Location} of a {@code 201 Created}, whose links
+     * are the created resource's.
+     */
+    private URI context() {
+        if (status != 201) return url;
+        return headers.firstValue("location").map(l -> Uris.resolveOrNull(url, l.trim())).orElse(url);
     }
 
-    /** All links with relation {@code rel}. */
+    /** The resource's first own link with relation {@code rel} (see {@link LinkHeader#isOwn}). */
+    public Optional<Link> link(String rel) {
+        String r = LinkHeader.normalizeRel(rel);
+        URI context = context();
+        for (Link l : links) {
+            if (l.rel().equals(r) && LinkHeader.isOwn(l, url, context)) return Optional.of(l);
+        }
+        return Optional.empty();
+    }
+
+    /** The resource's own links with relation {@code rel} (see {@link LinkHeader#isOwn}). */
     public List<Link> links(String rel) {
-        return LinkHeader.all(links, rel);
+        String r = LinkHeader.normalizeRel(rel);
+        URI context = context();
+        List<Link> out = new ArrayList<>();
+        for (Link l : links) {
+            if (l.rel().equals(r) && LinkHeader.isOwn(l, url, context)) out.add(l);
+        }
+        return out;
     }
 
     /** The linkset resource ({@code rel="linkset"}). */
     public Optional<URI> linkset() {
         return link(Lws.Rel.LINKSET).map(Link::href);
+    }
+
+    /**
+     * The description resource ({@code rel="describedby"}): arbitrary RDF about the resource, available as
+     * {@code text/turtle} (lws10-core "Auxiliary description resource").
+     */
+    public Optional<URI> describedBy() {
+        return link(Lws.Rel.DESCRIBEDBY).map(Link::href);
     }
 
     /** The parent container ({@code rel="up"}). */

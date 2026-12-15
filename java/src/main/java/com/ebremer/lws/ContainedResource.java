@@ -7,9 +7,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.regex.Pattern;
 
 /**
  * One member of a container listing (or of a type search result).
@@ -39,6 +44,26 @@ public record ContainedResource(URI id, List<String> types, List<Representation>
         String modifiedRaw = Json.text(o, "modified");
         return new ContainedResource(id, Json.stringOrArray(o.get("type")), Representation.listOf(o),
                 Json.instant(modifiedRaw), Optional.ofNullable(modifiedRaw), o);
+    }
+
+    private static final Pattern ABSOLUTE_IRI = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:.*", Pattern.DOTALL);
+
+    /**
+     * Exposed metadata (lws10-core "Enriching contained resource descriptions"): the members whose names are
+     * absolute IRIs, in order, each with its JSON-LD value as received.
+     */
+    public Map<String, JsonNode> properties() {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        for (Iterator<Map.Entry<String, JsonNode>> it = raw.properties().iterator(); it.hasNext(); ) {
+            Map.Entry<String, JsonNode> e = it.next();
+            if (ABSOLUTE_IRI.matcher(e.getKey()).matches()) out.put(e.getKey(), e.getValue());
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    /** The value of the member named {@code iri} (an exposed property), as received. */
+    public Optional<JsonNode> property(String iri) {
+        return Optional.ofNullable(raw.get(iri));
     }
 
     /** The media type of the first representation (lws10-core requires one for a data resource). */
