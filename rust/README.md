@@ -3,8 +3,9 @@
 An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 specifications — authentication suites (OpenID Connect, SAML 2.0, self-signed controlled
 identifiers / `did:key`), webhook notifications, access requests/grants, and the Search and Type
-Index services — tracking the Working Group drafts as of **2026-12-03** (the drafts of 3 December
-2026, `w3c/lws-protocol` commit `c301ba4`, with the core Working Draft of 3 December 2026).
+Index services — tracking the Working Group drafts as of **2026-12-14** (`w3c/lws-protocol` commit
+`dee55cc`: the core editor's draft of 14 December 2026, which gives metadata a section of its own,
+with each resource's linkset and description resources and the `ExposedMetadata` capability).
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).
@@ -15,6 +16,8 @@ Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).
 * Automatic LWS OAuth 2.0 token exchange on `401`: authorization server discovery through protected
   resource metadata (RFC 9728), checked against the URL requested; tokens cached per issuer and storage.
 * Moving resources between containers (`move_resource`), with the storage's `MoveResource` capability.
+* Description resources (`description_url`, `read_description`) and exposed metadata in listings
+  (`ContainedResource::properties`, the storage's `ExposedMetadata` capability).
 * Self-signed ES256 / EdDSA identities (`did:key` or HTTPS agents) — no OIDC provider needed for bots.
 * RFC 9421 / RFC 9530 webhook signature verification.
 * `#![forbid(unsafe_code)]`, minimal dependencies (RustCrypto for crypto, no date/time crate in the API).
@@ -101,13 +104,16 @@ storage.type_search_service();
 storage.service("DataSharingService");   // any service type; terms and full IRIs both match
 storage.capability("https://feature.example/PatchSupport");
 storage.move_capability();               // Option<MoveCapability>: moves_data_resources(), moves_containers(), preserves_identifier
+storage.exposed_metadata_capability();   // Option<ExposedMetadataCapability>: properties, exposes(iri)
 ```
 
 ### Reading
 
 ```rust
 let meta = client.head(&url).await?;                          // ResourceMetadata
-meta.etag; meta.linkset(); meta.parent(); meta.storage(); meta.types(); meta.is_container();
+meta.etag; meta.linkset(); meta.described_by(); meta.parent(); meta.storage(); meta.types(); meta.is_container();
+meta.links;                                                   // every Link header, as received
+meta.link("license"); meta.links_with("type");                // the resource's own links only
 
 let r = client.read(&url).accept("text/plain").await?;        // Resource { metadata, body, not_modified }
 let r = client.read(&url).if_none_match(&etag).await?;        // 304 → r.not_modified == true (not an error)
@@ -120,8 +126,16 @@ let all: Vec<_> = client.list_container(&container).try_collect().await?; // fol
 for item in &all {
     item.representations;   // Vec<Representation { format, size, raw }>; a container has none
     item.format; item.size; // the first representation's
+    item.property("http://purl.org/dc/terms/title"); // exposed metadata: Option<&serde_json::Value>
+    item.properties;        // every member named by an absolute IRI, its JSON-LD value as received
 }
 ```
+
+lws10-core (#323) makes a read return every link of the resource's linkset as a `Link` header, and a
+user-defined link may be anchored at another resource or at a fragment (`#address`). `link`,
+`links_with` and the accessors built on them (`linkset`, `described_by`, `parent`, `storage`, `types`,
+a page's `next`…) take only the resource's own links: those without an `anchor`, or anchored at the
+resource (for a `201 Created`, at its `Location`). `meta.links` keeps them all.
 
 `read_container` asks for JSON-LD in the LWS profile
 (`application/ld+json; profile="https://www.w3.org/ns/lws/v1"`, `media_type::LWS_JSONLD`), then for
@@ -147,7 +161,7 @@ client.delete(&container).recursive(true).await?;                             //
 The identity hint is sent as `Slug` (RFC 5023; percent-encoded) — the core draft defines the
 hint but not yet its header.
 
-### Metadata (linksets)
+### Metadata (linksets and description resources)
 
 ```rust
 let doc = client.read_linkset(&resource).await?;               // LinksetDocument { url, etag, linkset, allow, accept_patch }
@@ -158,9 +172,19 @@ let patch = JsonPatch::new().add(
 client.patch_linkset(&doc.url, &patch).if_match(doc.etag.as_deref().unwrap_or("*")).await?;
 
 let mut ls = doc.linkset.clone();
-ls.add(anchor, "describedby", "https://example.org/shape", None);
+ls.add(anchor, "http://www.w3.org/ns/ldp#constrainedBy", "https://example.org/shape", None);
 client.update_linkset(&doc.url, &ls).if_match(&etag).await?;   // only if Allow lists PUT
+
+let description = client.description_url(&resource).await?;   // rel="describedby"
+client.update(&description, turtle, "text/turtle").await?;    // where the storage allows PUT
+let rdf = client.read_description(&resource).await?;          // Resource, asked for as text/turtle
+let rdf = client.read_description(&resource).accept("application/ld+json").await?;
 ```
+
+Every resource has a linkset and a description resource (lws10-core "Metadata"). The linkset's
+`linkset`, `describedby` and storage links are read-only, and `type` and `up` are the server's too, so
+read the linkset and change the copy rather than building one from nothing. The description resource
+holds arbitrary RDF about the resource; the client returns it as it is and does not parse RDF.
 
 ### Moving resources
 
@@ -265,7 +289,7 @@ let types: Vec<String> = client.list_types(&index_service).try_collect().await?;
 let query = TypeQuery::new()
     .any_of(["https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person"])   // OR group
     .all_of(["https://www.w3.org/ns/lws#DataResource"])                          // AND
-    .relation("describedby").all_of(["https://example.org/shapes/person"]);
+    .relation("http://www.w3.org/ns/ldp#constrainedBy").all_of(["https://example.org/shapes/person"]);
 let people: Vec<_> = client.search_all(&search_service, &query).try_collect().await?; // QUERY, then GET next pages
 let formats = client.accepted_query_formats(&search_service).await?;               // OPTIONS → Accept-Query
 ```

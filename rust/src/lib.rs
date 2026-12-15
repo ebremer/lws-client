@@ -3,14 +3,15 @@
 //!
 //! An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 //! specifications (authentication suites, webhook notifications, Search and Type Index
-//! services), as of the Working Group drafts of 2026-12-03.
+//! services), as of the Working Group drafts of 2026-12-14 (the core editor's draft of 14 December
+//! 2026: the Metadata section, description resources and exposed metadata).
 //!
 //! | Area | Entry points |
 //! |---|---|
 //! | Discovery | [`Client::discover_storage`], [`Client::get_storage_description`], [`StorageDescription`] |
 //! | Read | [`Client::head`], [`Client::read`], [`Client::read_container`], [`Client::list_container`] |
 //! | Write | [`Client::create`], [`Client::create_container`], [`Client::update`], [`Client::patch`], [`Client::delete`] |
-//! | Metadata | [`Client::read_linkset`], [`Client::patch_linkset`], [`Client::update_linkset`], [`Linkset`] |
+//! | Metadata | [`Client::read_linkset`], [`Client::patch_linkset`], [`Client::update_linkset`], [`Linkset`], [`Client::description_url`], [`Client::read_description`], [`StorageDescription::exposed_metadata_capability`] |
 //! | Move | [`Client::move_resource`], [`StorageDescription::move_capability`], [`MoveResult`] |
 //! | Auth | [`TokenExchangeAuthenticator`], [`SelfSignedCredentials`], [`OpenIdCredentials`], [`SamlCredentials`], [`BearerTokenAuthenticator`] |
 //! | Notifications | [`Client::subscribe`], [`WebhookVerifier`], [`Notification`] |
@@ -110,7 +111,7 @@ pub use auth::{
 };
 pub use client::{
     Body, Client, ClientBuilder, CreateRequest, DeleteRequest, HeadRequest, IntoUrl, LwsStream,
-    MoveRequest, PatchRequest, ReadRequest, UpdateRequest,
+    MoveRequest, PatchRequest, ReadDescriptionRequest, ReadRequest, UpdateRequest,
 };
 #[cfg(target_os = "wasi")]
 pub use error::TransportError;
@@ -118,9 +119,9 @@ pub use error::{Error, HttpError, Result};
 pub use headers::Link;
 pub use index::{SearchPage, TypeIndexPage, TypeQuery};
 pub use model::{
-    ContainedResource, ContainerPage, CreateResult, Linkset, LinksetDocument, MoveCapability,
-    MoveResult, Representation, Resource, ResourceMetadata, Service, StorageDescription,
-    UpdateResult,
+    ContainedResource, ContainerPage, CreateResult, ExposedMetadataCapability, Linkset,
+    LinksetDocument, MoveCapability, MoveResult, Representation, Resource, ResourceMetadata,
+    Service, StorageDescription, UpdateResult,
 };
 pub use notification::{
     Activity, Notification, Subscription, WebhookSubscriptionRequest, parse_notification,

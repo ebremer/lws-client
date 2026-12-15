@@ -28,6 +28,8 @@ pub mod rel {
     pub const STORAGE: &str = "https://www.w3.org/ns/lws#storage";
     /// Link to a resource's linkset (metadata) resource.
     pub const LINKSET: &str = "linkset";
+    /// Link to a resource's auxiliary description resource (lws10-core "Metadata", #323).
+    pub const DESCRIBEDBY: &str = "describedby";
     /// Link to the parent container.
     pub const UP: &str = "up";
     /// Link to a type of the resource.
@@ -72,6 +74,8 @@ pub mod media_type {
     pub const LWS_CID: &str = "application/lws+cid";
     /// RFC 9264 linksets.
     pub const LINKSET_JSON: &str = "application/linkset+json";
+    /// Turtle: the media type every description resource is available in.
+    pub const TURTLE: &str = "text/turtle";
     /// RFC 6902 JSON Patch.
     pub const JSON_PATCH: &str = "application/json-patch+json";
     /// Type Search Service filter documents.
@@ -108,6 +112,8 @@ pub mod service {
 pub mod capability {
     /// Resources move between containers by a change of their `up` link.
     pub const MOVE_RESOURCE: &str = "MoveResource";
+    /// Container listings carry properties from members' description resources (lws10-core, #323).
+    pub const EXPOSED_METADATA: &str = "ExposedMetadata";
 }
 
 /// OAuth 2.0 / authentication suite identifiers.

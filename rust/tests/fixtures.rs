@@ -418,6 +418,31 @@ fn storage_description() {
             case["name"].as_str().unwrap(),
         );
     }
+    assert_exposed_metadata(
+        sd.exposed_metadata_capability(),
+        &e["exposedMetadataCapability"],
+        "expected",
+    );
+    assert_eq!(
+        sd.capability("ExposedMetadata").unwrap().raw,
+        sd.exposed_metadata_capability().unwrap().raw
+    );
+    for case in f["exposedMetadataCapabilities"].as_array().unwrap() {
+        let mut body = f["body"].clone();
+        match &case["capability"] {
+            Value::Null => body.as_object_mut().unwrap().remove("capability"),
+            c => body
+                .as_object_mut()
+                .unwrap()
+                .insert("capability".into(), c.clone()),
+        };
+        let sd = StorageDescription::from_json(&url, body).unwrap();
+        assert_exposed_metadata(
+            sd.exposed_metadata_capability(),
+            &case["expected"],
+            case["name"].as_str().unwrap(),
+        );
+    }
     let custom = sd
         .service(e["customService"]["type"].as_str().unwrap())
         .unwrap();
@@ -440,6 +465,20 @@ fn storage_description() {
     );
     let no_root = StorageDescription::from_json(&url, f["invalid"]["noRoot"].clone()).unwrap();
     assert!(no_root.storage_root().unwrap_err().is_protocol());
+}
+
+fn assert_exposed_metadata(got: Option<ExposedMetadataCapability>, expected: &Value, name: &str) {
+    let Some(x) = got else {
+        assert!(expected.is_null(), "{name}: no ExposedMetadata capability");
+        return;
+    };
+    assert!(!expected.is_null(), "{name}: an ExposedMetadata capability");
+    assert_eq!(x.properties, strs(&expected["properties"]), "{name}");
+    if let Some(iri) = expected["exposes"].as_str() {
+        assert!(x.exposes(iri), "{name}: exposes {iri}");
+    }
+    let not = expected["notExposed"].as_str().unwrap();
+    assert!(!x.exposes(not), "{name}: does not expose {not}");
 }
 
 fn assert_move_capability(got: Option<MoveCapability>, expected: &Value, name: &str) {
@@ -520,6 +559,12 @@ fn container_page() {
         if let Some(t) = x.get("hasType").and_then(Value::as_str) {
             assert!(i.has_type(t));
         }
+        let properties = x["properties"].as_object().unwrap();
+        assert_eq!(&i.properties, properties, "{}", x["id"]);
+        for (iri, value) in properties {
+            assert_eq!(i.property(iri), Some(value), "{iri}");
+        }
+        assert_eq!(i.property("http://purl.org/dc/terms/description"), None);
     }
     // A non-container response is rejected.
     let not_container = metadata(
@@ -540,6 +585,52 @@ fn container_page() {
             .unwrap_err()
             .is_protocol()
     );
+}
+
+#[test]
+fn resource_metadata() {
+    let f = fixture("responses/resource-metadata.json");
+    for case in f["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let md = ResourceMetadata::from_parts(
+            Url::parse(case["url"].as_str().unwrap()).unwrap(),
+            StatusCode::from_u16(case["status"].as_u64().unwrap() as u16).unwrap(),
+            headers_from(&case["headers"]),
+        );
+        let e = &case["expected"];
+        let url = |u: Option<&Url>| u.map(|u| json!(u.as_str())).unwrap_or(Value::Null);
+        assert_eq!(url(md.linkset()), e["linkset"], "{name}");
+        assert_eq!(url(md.described_by()), e["describedBy"], "{name}");
+        assert_eq!(url(md.parent()), e["parent"], "{name}");
+        assert_eq!(url(md.storage()), e["storage"], "{name}");
+        assert_eq!(md.types(), strs(&e["types"]), "{name}");
+        assert_eq!(
+            md.is_container(),
+            e["isContainer"].as_bool().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            md.is_data_resource(),
+            e["isDataResource"].as_bool().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            md.links.len() as u64,
+            e["linkCount"].as_u64().unwrap(),
+            "{name}"
+        );
+        for (rel, href) in e["link"].as_object().unwrap() {
+            assert_eq!(
+                url(md.link(rel).map(|l| &l.href)),
+                *href,
+                "{name}: link {rel}"
+            );
+        }
+        for (rel, hrefs) in e["links"].as_object().unwrap() {
+            let got: Vec<&str> = md.links_with(rel).map(|l| l.href.as_str()).collect();
+            assert_eq!(got, strs(hrefs), "{name}: links {rel}");
+        }
+    }
 }
 
 #[test]

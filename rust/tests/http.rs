@@ -388,7 +388,7 @@ async fn create_resources_and_containers() {
         .resource_type("https://schema.org/Note")
         .link(Link::new(
             Url::parse("https://example.org/shape").unwrap(),
-            "describedby",
+            "http://www.w3.org/ns/ldp#constrainedBy",
         ))
         .await
         .unwrap();
@@ -422,7 +422,9 @@ async fn create_resources_and_containers() {
     assert_eq!(reqs[0].body, b"Hello, LWS!");
     let links = all_headers(&reqs[0], "link");
     assert!(links.contains(&"<https://schema.org/Note>; rel=\"type\"".to_owned()));
-    assert!(links.contains(&"<https://example.org/shape>; rel=\"describedby\"".to_owned()));
+    assert!(links.contains(
+        &"<https://example.org/shape>; rel=\"http://www.w3.org/ns/ldp#constrainedBy\"".to_owned()
+    ));
     assert_eq!(
         all_headers(&reqs[1], "link"),
         vec!["<https://www.w3.org/ns/lws#Container>; rel=\"type\"".to_owned()]
@@ -627,7 +629,7 @@ async fn linkset_read_patch_put() {
                 .insert_header("etag", "\"ls1\"")
                 .insert_header("allow", "GET, HEAD, PATCH")
                 .insert_header("accept-patch", "application/json-patch+json")
-                .set_body_raw(json!({"linkset": [{"anchor": anchor, "describedby": [{"href": "https://example.org/s"}]}]}).to_string(), "application/linkset+json"),
+                .set_body_raw(json!({"linkset": [{"anchor": anchor, "license": [{"href": "https://example.org/s"}]}]}).to_string(), "application/linkset+json"),
         )
         .mount(&server)
         .await;
@@ -646,10 +648,7 @@ async fn linkset_read_patch_put() {
     assert_eq!(doc.url, url(&server, "/doc.meta"));
     assert_eq!(doc.etag.as_deref(), Some("\"ls1\""));
     assert_eq!(doc.allow, ["GET", "HEAD", "PATCH"]);
-    assert_eq!(
-        doc.linkset.targets("describedby"),
-        ["https://example.org/s"]
-    );
+    assert_eq!(doc.linkset.targets("license"), ["https://example.org/s"]);
     let patch = JsonPatch::new().add(
         JsonPointer::root().push("linkset").push(0).push("license"),
         json!([{"href": "https://example.org/l"}]),
@@ -680,6 +679,88 @@ async fn linkset_read_patch_put() {
     );
 }
 
+// ---------------------------------------------------------------- description resources
+
+#[tokio::test]
+async fn description_url_and_read_description() {
+    let server = MockServer::start().await;
+    let turtle =
+        "<https://storage.example/alice/notes.txt> <http://purl.org/dc/terms/title> \"Notes\" .\n";
+    Mock::given(method("HEAD"))
+        .and(path("/alice/notes.txt"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header(
+                    "link",
+                    "</bob/x.desc>; rel=\"describedby\"; anchor=\"/bob/x\"",
+                )
+                .append_header(
+                    "link",
+                    "</alice/notes.txt.desc>; rel=\"describedby\"; type=\"text/turtle\"",
+                ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("HEAD"))
+        .and(path("/alice/bare.txt"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header("link", "</alice/bare.txt.meta>; rel=\"linkset\""),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/alice/notes.txt.desc"))
+        .and(header("accept", "application/ld+json"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("{}", "application/ld+json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/alice/notes.txt.desc"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"d-1\"")
+                .set_body_raw(turtle, "text/turtle"),
+        )
+        .mount(&server)
+        .await;
+    let client = Client::new();
+    assert_eq!(
+        client
+            .description_url(url(&server, "/alice/notes.txt"))
+            .await
+            .unwrap(),
+        url(&server, "/alice/notes.txt.desc")
+    );
+    assert!(
+        client
+            .description_url(url(&server, "/alice/bare.txt"))
+            .await
+            .unwrap_err()
+            .is_protocol()
+    );
+    let d = client
+        .read_description(url(&server, "/alice/notes.txt"))
+        .await
+        .unwrap();
+    assert_eq!(d.metadata.url, url(&server, "/alice/notes.txt.desc"));
+    assert_eq!(d.metadata.etag.as_deref(), Some("\"d-1\""));
+    assert_eq!(d.metadata.media_type().as_deref(), Some("text/turtle"));
+    assert_eq!(d.text().unwrap(), turtle);
+    let ld = client
+        .read_description(url(&server, "/alice/notes.txt"))
+        .accept("application/ld+json")
+        .header("x-trace", "1")
+        .await
+        .unwrap();
+    assert_eq!(ld.text().unwrap(), "{}");
+    let reqs = requests(&server).await;
+    let gets: Vec<&Request> = reqs.iter().filter(|r| r.method.as_str() == "GET").collect();
+    assert_eq!(header_str(gets[0], "accept"), Some("text/turtle"));
+    assert_eq!(header_str(gets[1], "accept"), Some("application/ld+json"));
+    assert_eq!(header_str(gets[1], "x-trace"), Some("1"));
+}
+
 // ---------------------------------------------------------------- moving
 
 /// A resource `/notes/a.txt` whose linkset `/notes/a.txt.meta` has its up link second, after a
@@ -702,7 +783,7 @@ async fn move_server() -> MockServer {
                 .insert_header("etag", "\"ls1\"")
                 .set_body_raw(
                     json!({"linkset": [
-                        {"anchor": format!("{base}/notes/"), "describedby": [{"href": "https://example.org/s"}]},
+                        {"anchor": format!("{base}/notes/"), "license": [{"href": "https://example.org/s"}]},
                         {"anchor": "/notes/a.txt", "up": [{"href": "/notes/"}]},
                     ]})
                     .to_string(),
@@ -785,7 +866,7 @@ async fn move_without_an_up_link_sends_nothing() {
     Mock::given(method("GET"))
         .and(path("/a.meta"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
-            json!({"linkset": [{"anchor": "/a", "describedby": [{"href": "https://example.org/s"}]}]})
+            json!({"linkset": [{"anchor": "/a", "license": [{"href": "https://example.org/s"}]}]})
                 .to_string(),
             "application/linkset+json",
         ))

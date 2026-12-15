@@ -11,6 +11,6 @@ pub use container::{ContainedResource, ContainerPage, Pagination, Representation
 pub use linkset::{LinkContext, LinkTarget, Linkset, LinksetDocument, LinksetLink, MoveResult};
 pub use resource::{CreateResult, Resource, ResourceMetadata, StreamingResource, UpdateResult};
 pub use storage::{
-    Capability, MoveCapability, Service, StorageDescription, VerificationMethod,
-    VerificationRelationship,
+    Capability, ExposedMetadataCapability, MoveCapability, Service, StorageDescription,
+    VerificationMethod, VerificationRelationship,
 };

@@ -29,7 +29,8 @@ pub struct ResourceMetadata {
     pub content_type: Option<String>,
     /// `Content-Length`, when present.
     pub content_length: Option<u64>,
-    /// All links, resolved against the response URL.
+    /// Every link as received, resolved against the response URL (links anchored at other
+    /// resources included; the lookups by relation skip those).
     pub links: Vec<Link>,
     /// Methods from `Allow`.
     pub allow: Vec<String>,
@@ -72,19 +73,44 @@ impl ResourceMetadata {
         }
     }
 
-    /// The first link with the given relation type.
-    pub fn link(&self, relation: &str) -> Option<&Link> {
-        self.links.iter().find(|l| rel_eq(&l.rel, relation))
+    /// The resource the links describe: the response URL, except for a `201 Created` with a
+    /// `Location`, whose links describe the created resource (the `Location`, resolved against
+    /// the response URL).
+    pub fn subject(&self) -> Url {
+        if self.status == StatusCode::CREATED {
+            if let Some(location) = self.header("location").and_then(|l| self.url.join(l).ok()) {
+                return location;
+            }
+        }
+        self.url.clone()
     }
 
-    /// All links with the given relation type.
+    /// The resource's first own link with the given relation type (one without an `anchor`, or
+    /// anchored at the resource; see [`Link::is_about`] and [`subject`](Self::subject)).
+    pub fn link(&self, relation: &str) -> Option<&Link> {
+        let subject = self.subject();
+        self.links
+            .iter()
+            .find(|l| rel_eq(&l.rel, relation) && l.is_about(&self.url, &subject))
+    }
+
+    /// The resource's own links with the given relation type.
     pub fn links_with<'a>(&'a self, relation: &'a str) -> impl Iterator<Item = &'a Link> + 'a {
-        self.links.iter().filter(move |l| rel_eq(&l.rel, relation))
+        let subject = self.subject();
+        self.links
+            .iter()
+            .filter(move |l| rel_eq(&l.rel, relation) && l.is_about(&self.url, &subject))
     }
 
     /// The linkset (metadata) resource (`rel="linkset"`).
     pub fn linkset(&self) -> Option<&Url> {
         self.link(rel::LINKSET).map(|l| &l.href)
+    }
+
+    /// The description resource (`rel="describedby"`, lws10-core "Auxiliary description
+    /// resource"): arbitrary RDF about the resource, available as `text/turtle`.
+    pub fn described_by(&self) -> Option<&Url> {
+        self.link(rel::DESCRIBEDBY).map(|l| &l.href)
     }
 
     /// The parent container (`rel="up"`).

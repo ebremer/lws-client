@@ -106,6 +106,48 @@ impl MoveCapability {
     }
 }
 
+/// The `ExposedMetadata` capability of a storage (lws10-core "Storage Capabilities", #323): its
+/// container listings carry, for each member, the values of these properties in the member's
+/// description resource.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExposedMetadataCapability {
+    /// The exposed properties' IRIs, as received: a single string counts as a list of one, an
+    /// object with a string `@id` (or `id`) as that string, and any other entry is skipped. Empty
+    /// when the capability lists none.
+    pub properties: Vec<String>,
+    /// The raw capability object.
+    pub raw: Map<String, Value>,
+}
+
+impl ExposedMetadataCapability {
+    fn from_capability(c: &Capability) -> Self {
+        let iri = |v: &Value| -> Option<String> {
+            match v {
+                Value::String(s) => Some(s.clone()),
+                Value::Object(o) => o
+                    .get("@id")
+                    .or_else(|| o.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                _ => None,
+            }
+        };
+        let properties = match c.raw.get("properties") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(entries)) => entries.iter().filter_map(iri).collect(),
+            Some(entry) => iri(entry).into_iter().collect(),
+        };
+        Self {
+            properties,
+            raw: c.raw.clone(),
+        }
+    }
+    /// `true` when listings may carry the property `iri` (compared exactly).
+    pub fn exposes(&self, iri: &str) -> bool {
+        self.properties.iter().any(|p| p == iri)
+    }
+}
+
 /// A verification method (public key) from a controlled identifier document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerificationMethod {
@@ -293,6 +335,13 @@ impl StorageDescription {
     pub fn move_capability(&self) -> Option<MoveCapability> {
         self.capability(capability::MOVE_RESOURCE)
             .map(MoveCapability::from_capability)
+    }
+
+    /// The `ExposedMetadata` capability; `None` when the storage describes none, and then its
+    /// listings carry no properties from description resources.
+    pub fn exposed_metadata_capability(&self) -> Option<ExposedMetadataCapability> {
+        self.capability(capability::EXPOSED_METADATA)
+            .map(ExposedMetadataCapability::from_capability)
     }
 
     /// The `NotificationService`.

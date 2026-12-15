@@ -54,6 +54,27 @@ impl Link {
         self.param("anchor")
     }
 
+    /// The link context: the `anchor` attribute resolved against `base` (the request URL), or
+    /// `base` itself when there is none. `None` when the anchor cannot be resolved.
+    pub fn context(&self, base: &Url) -> Option<Url> {
+        match self.anchor() {
+            None => Some(base.clone()),
+            Some(a) => base.join(a).ok(),
+        }
+    }
+
+    /// `true` when the link is about `resource`: it has no `anchor`, or its `anchor`, resolved
+    /// against `base` (the request URL), is `resource`. lws10-core (#323) sends a resource's
+    /// whole linkset as `Link` headers, links anchored at other resources (or at a fragment of
+    /// this one) included; those are not the resource's own. `resource` is the response URL,
+    /// except for a `201 Created`, whose links describe the resource at its `Location`.
+    pub fn is_about(&self, base: &Url, resource: &Url) -> bool {
+        match self.anchor() {
+            None => true,
+            Some(a) => base.join(a).is_ok_and(|c| c == *resource),
+        }
+    }
+
     /// Returns `true` when this link has the given relation type (registered names compared
     /// case-insensitively, extension URIs exactly).
     pub fn has_rel(&self, rel: &str) -> bool {

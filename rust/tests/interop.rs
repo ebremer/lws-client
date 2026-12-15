@@ -19,6 +19,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
+const DCT_TITLE: &str = "http://purl.org/dc/terms/title";
+const CC_BY: &str = "https://creativecommons.org/licenses/by/4.0/";
+
 struct Delivery {
     method: String,
     headers: HeaderMap,
@@ -107,6 +110,12 @@ async fn interop_scenario() -> Result<()> {
     let moves = storage.move_capability().expect("MoveResource capability");
     assert!(moves.moves_data_resources() && moves.moves_containers());
     assert_eq!(moves.preserves_identifier, Some(false));
+    assert!(
+        storage
+            .exposed_metadata_capability()
+            .expect("ExposedMetadata capability")
+            .exposes(DCT_TITLE)
+    );
     // The token came through the protected resource metadata: it is for the storage the 401
     // linked to, and sent ahead to the storage and its root.
     let token = auth.cached_token(&root).expect("a token for the root");
@@ -163,6 +172,7 @@ async fn interop_scenario() -> Result<()> {
     assert!(r.metadata.is_data_resource());
     assert_eq!(r.metadata.parent(), Some(&c));
     assert!(r.metadata.linkset().is_some());
+    let described_by = r.metadata.described_by().cloned().expect("describedby");
     assert_eq!(
         r.metadata.storage().map(Url::as_str),
         Some(storage_id.as_str())
@@ -202,19 +212,9 @@ async fn interop_scenario() -> Result<()> {
         json!({"name": "Alice", "age": 31, "city": "Boston"})
     );
 
-    // 8. Linkset.
+    // 8. Linkset and description.
     let ls = client.read_linkset(&p).await?;
-    let shape = "https://example.org/shapes/person";
-    let patch = match ls.linkset.contexts.first() {
-        None => JsonPatch::new().add(
-            "/linkset/-",
-            json!({"anchor": p.as_str(), "describedby": [{"href": shape}]}),
-        ),
-        Some(ctx) if ctx.targets("describedby").next().is_some() => {
-            JsonPatch::new().add("/linkset/0/describedby/-", json!({"href": shape}))
-        }
-        Some(_) => JsonPatch::new().add("/linkset/0/describedby", json!([{"href": shape}])),
-    };
+    let patch = JsonPatch::new().add("/linkset/0/license", json!([{"href": CC_BY}]));
     client
         .patch_linkset(&ls.url, &patch)
         .if_match(ls.etag.as_deref().unwrap_or("*"))
@@ -224,9 +224,29 @@ async fn interop_scenario() -> Result<()> {
             .read_linkset(&p)
             .await?
             .linkset
-            .targets("describedby")
-            .contains(&shape)
+            .targets("license")
+            .contains(&CC_BY)
     );
+    assert_eq!(
+        client
+            .head(&p)
+            .await?
+            .link("license")
+            .map(|l| l.href.as_str()),
+        Some(CC_BY)
+    );
+    let description = client.description_url(&h).await?;
+    assert_eq!(description, described_by);
+    client
+        .update(
+            &description,
+            format!("<{h}> <{DCT_TITLE}> \"Greeting\" .\n"),
+            "text/turtle",
+        )
+        .await?;
+    let d = client.read_description(&h).await?;
+    assert_eq!(d.metadata.media_type().as_deref(), Some("text/turtle"));
+    assert!(d.text()?.contains("Greeting"));
 
     // 9. Pagination.
     for i in 0..6 {
@@ -241,6 +261,12 @@ async fn interop_scenario() -> Result<()> {
     let members: Vec<ContainedResource> = client.list_container(&c).try_collect().await?;
     assert_eq!(members.len(), 8);
     assert!(members.iter().any(|m| m.id == h) && members.iter().any(|m| m.id == p));
+    let hello = members.iter().find(|m| m.id == h).unwrap();
+    assert_eq!(
+        hello.property(DCT_TITLE),
+        Some(&json!("Greeting")),
+        "exposed metadata"
+    );
 
     // 10. Type index / search.
     let types: Vec<String> = client.list_types(&index_svc).try_collect().await?;

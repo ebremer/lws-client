@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use url::Url;
 
 use crate::constants::{rel, types as lws_types};
@@ -87,8 +87,23 @@ pub struct ContainedResource {
     pub modified: Option<SystemTime>,
     /// Raw `modified` value.
     pub modified_raw: Option<String>,
+    /// Exposed metadata (lws10-core, #323): the item's members whose names are absolute IRIs,
+    /// each with its JSON-LD value as received. A storage with an `ExposedMetadata` capability
+    /// copies them from the member's description resource. They are in the order of
+    /// `serde_json`'s map (by name: this crate does not enable `preserve_order`).
+    pub properties: Map<String, Value>,
     /// The raw JSON object.
     pub raw: Value,
+}
+
+/// `true` for an absolute IRI: a scheme (a letter, then letters, digits, `+`, `-` or `.`) and `:`.
+fn is_absolute_iri(name: &str) -> bool {
+    let Some((scheme, _)) = name.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 impl ContainedResource {
@@ -106,6 +121,15 @@ impl ContainedResource {
             .map(str::to_owned);
         let representations = Representation::list_of(value);
         let first = representations.first();
+        let properties = value
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter(|(name, _)| is_absolute_iri(name))
+                    .map(|(name, v)| (name.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(Self {
             id,
             types: string_list(value.get("type")),
@@ -114,6 +138,7 @@ impl ContainedResource {
             representations,
             modified: modified_raw.as_deref().and_then(parse_rfc3339),
             modified_raw,
+            properties,
             raw: value.clone(),
         })
     }
@@ -129,6 +154,10 @@ impl ContainedResource {
     /// `true` when the item has the given type.
     pub fn has_type(&self, wanted: &str) -> bool {
         has_type(&self.types, wanted)
+    }
+    /// The value of the member named `iri` (an exposed property), as received.
+    pub fn property(&self, iri: &str) -> Option<&Value> {
+        self.raw.get(iri)
     }
 }
 

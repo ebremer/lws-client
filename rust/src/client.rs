@@ -447,18 +447,7 @@ impl ReadRequest<'_> {
     pub async fn send(self) -> Result<Resource> {
         let req = self.opts.into_prepared(Method::GET)?;
         let resp = self.client.execute(req).await?;
-        let metadata = metadata_of(&resp);
-        let not_modified = metadata.status == StatusCode::NOT_MODIFIED;
-        let body = if not_modified {
-            Bytes::new()
-        } else {
-            resp.bytes().await?
-        };
-        Ok(Resource {
-            metadata,
-            body,
-            not_modified,
-        })
+        resource_of(resp).await
     }
     /// Sends the request and returns before reading the body.
     pub async fn send_streaming(self) -> Result<StreamingResource> {
@@ -660,6 +649,48 @@ impl MoveRequest<'_> {
         let body = resp.bytes().await?;
         MoveResult::from_response(&resource, metadata, &body)
     }
+}
+
+/// `GET` of a resource's description resource; see [`Client::read_description`].
+#[must_use = "requests do nothing unless awaited"]
+pub struct ReadDescriptionRequest<'a> {
+    client: &'a Client,
+    opts: Options,
+}
+request_builder!(ReadDescriptionRequest, Resource);
+
+impl ReadDescriptionRequest<'_> {
+    /// Sets `Accept`, instead of `text/turtle` (another RDF media type the storage may offer).
+    pub fn accept(mut self, media_types: &str) -> Self {
+        self.opts.set(ACCEPT, media_types);
+        self
+    }
+    /// Sends the requests: finds the description resource (`HEAD`), then reads it.
+    pub async fn send(self) -> Result<Resource> {
+        let mut req = self.opts.into_prepared(Method::GET)?;
+        req.url = self.client.description_url(req.url.clone()).await?;
+        if !req.headers.contains_key(ACCEPT) {
+            req = req.header(ACCEPT, media_type::TURTLE)?;
+        }
+        let resp = self.client.execute(req).await?;
+        resource_of(resp).await
+    }
+}
+
+/// A read's result: its metadata and buffered body (empty for a `304 Not Modified`).
+async fn resource_of(resp: Response) -> Result<Resource> {
+    let metadata = metadata_of(&resp);
+    let not_modified = metadata.status == StatusCode::NOT_MODIFIED;
+    let body = if not_modified {
+        Bytes::new()
+    } else {
+        resp.bytes().await?
+    };
+    Ok(Resource {
+        metadata,
+        body,
+        not_modified,
+    })
 }
 
 fn metadata_of(resp: &Response) -> ResourceMetadata {
@@ -1031,7 +1062,7 @@ impl Client {
         }
     }
 
-    // ------------------------------------------------------------------ metadata
+    // ------------------------------------------------------------------ metadata (linksets and description resources)
 
     /// The URL of a resource's linkset (from `rel="linkset"` on `HEAD`).
     pub async fn linkset_url(&self, resource_url: impl IntoUrl) -> Result<Url> {
@@ -1082,6 +1113,26 @@ impl Client {
     /// `PATCH` a linkset with JSON Patch.
     pub fn patch_linkset(&self, linkset_url: impl IntoUrl, patch: &JsonPatch) -> PatchRequest<'_> {
         self.patch(linkset_url, patch)
+    }
+
+    /// The URL of a resource's description resource (from its own `rel="describedby"` on
+    /// `HEAD`; lws10-core "Auxiliary description resource"). Replace its content with
+    /// [`Client::update`] (`text/turtle`) where the storage allows it.
+    pub async fn description_url(&self, resource_url: impl IntoUrl) -> Result<Url> {
+        let m = self.head(resource_url).send().await?;
+        m.described_by()
+            .cloned()
+            .ok_or_else(|| Error::Protocol(format!("{} has no describedby link", m.url)))
+    }
+
+    /// Discovers and reads a resource's description resource: arbitrary RDF about the resource,
+    /// asked for as `text/turtle` unless [`ReadDescriptionRequest::accept`] says otherwise. The
+    /// body is returned as it is; the client does not parse RDF.
+    pub fn read_description(&self, resource_url: impl IntoUrl) -> ReadDescriptionRequest<'_> {
+        ReadDescriptionRequest {
+            client: self,
+            opts: Options::new(resource_url),
+        }
     }
 
     // ------------------------------------------------------------------ moving
