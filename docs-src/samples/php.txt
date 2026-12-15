@@ -354,16 +354,16 @@ try {
     http_response_code(401);
 }
 @@@ access-request
-$policy = new AccessPolicy(
+$permission = new Permission(
     actions: [AccessAction::READ, AccessAction::CREATE],
     assignee: 'https://id.example/agent',
-    target: AccessTarget::storageResources($container),
+    targets: [AccessTarget::collection($container)],   // the container and everything in it
     constraints: [
         Constraint::purpose('https://purpose.example/collaboration'),
         Constraint::notAfter(new DateTimeImmutable('2026-12-31T23:59:59Z')),
     ],
 );
-$request = AccessRequest::create($storage->id, [$policy], inbox: 'https://id.example/agent/inbox/');
+$request = AccessRequest::create($storage->id, [new AccessPolicy([$permission])], inbox: 'https://id.example/agent/inbox/');
 $requests = $storage->accessRequestService()->serviceEndpoint ?? throw new RuntimeException('no access request service');
 $requestUrl = $client->requestAccess($requests, $request);
 
@@ -371,13 +371,21 @@ foreach ($client->listAccessRequests($requests) as $r) {
     echo $r->id, "\n";
 }
 $pending = $client->getAccessRequest($requestUrl);
-echo implode(', ', $pending->access[0]->actions), "\n";
+echo implode(', ', $pending->access[0]->permissions[0]->actions), "\n";
 $client->cancelAccessRequest($requestUrl);
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 $pending = $client->getAccessRequest($requestUrl);
+$policies = array_map(
+    static fn (AccessPolicy $policy): AccessPolicy => new AccessPolicy(array_map(
+        static fn (Permission $p): Permission => new Permission($p->actions, $p->assignee, $p->targets, $p->constraints, assigner: 'https://id.example/owner'),
+        $policy->permissions,
+    )),
+    $pending->access,
+);
 $grants = $storage->accessGrantService()->serviceEndpoint ?? throw new RuntimeException('no access grant service');
-$grantUrl = $client->grantAccess($grants, AccessGrant::create($pending->storage, $pending->access, $pending->inbox));
+$grantUrl = $client->grantAccess($grants, AccessGrant::create($pending->storage, $policies, $pending->inbox));
 
 foreach ($client->listAccessGrants($grants) as $g) {
     echo $g->id, "\n";

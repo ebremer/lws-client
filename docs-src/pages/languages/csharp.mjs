@@ -60,7 +60,7 @@ ${table(
     ["<code>Ebremer.Lws</code>", "<code>LwsClient</code>, options, models (<code>Resource</code>, <code>ResourceMetadata</code>, <code>ContainerPage</code>, <code>StorageDescription</code>, <code>Linkset</code>, <code>MoveResult</code>…), <code>JsonPatch</code>, <code>JsonPointer</code>, <code>TypeQuery</code>, exceptions, <code>Lws</code> constants"],
     ["<code>Ebremer.Lws.Auth</code>", "<code>IAuthenticator</code>, <code>TokenExchangeAuthenticator</code>, <code>BearerTokenAuthenticator</code>, credentials, <code>ProtectedResourceMetadata</code>, <code>SigningKey</code>, <code>VerificationKey</code>, <code>Jwk</code>, <code>Jwt</code>, <code>DidKey</code>, <code>ControlledIdentifierDocument</code>"],
     ["<code>Ebremer.Lws.Notifications</code>", "<code>WebhookSubscriptionRequest</code>, <code>Subscription</code>, <code>Notification</code>, <code>Activity</code>, <code>WebhookVerifier</code>"],
-    ["<code>Ebremer.Lws.Access</code>", "<code>AccessRequest</code>, <code>AccessGrant</code>, <code>AccessPolicy</code>, <code>AccessTarget</code>, <code>Constraint</code>"],
+    ["<code>Ebremer.Lws.Access</code>", "<code>AccessRequest</code>, <code>AccessGrant</code>, <code>AccessPolicy</code>, <code>Permission</code>, <code>AccessTarget</code>, <code>Constraint</code>"],
     ["<code>Ebremer.Lws.Http</code>", "<code>Link</code>, <code>LinkHeader</code>, <code>WwwAuthenticate</code>, <code>AuthChallenge</code>, <code>StructuredFields</code>, <code>ProblemDetails</code>, <code>HeaderMap</code>, <code>Slug</code>"],
   ],
 )}

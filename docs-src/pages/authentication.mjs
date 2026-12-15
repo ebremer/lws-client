@@ -19,41 +19,45 @@ ${table(
   [
     ["Authenticator", "Pluggable hook: adds credentials before a request, reacts to a 401", "<code>TokenExchangeAuthenticator</code>, <code>BearerTokenAuthenticator</code>, or your own"],
     ["Credential provider", "Produces an authentication credential (subject token) for an authorization server", "<code>OpenIdCredentials</code>, <code>SamlCredentials</code>, <code>SelfSignedCredentials</code>"],
-    ["Protected resource metadata", "RFC 9728 document naming the authorization servers of a resource", "Named by the <code>resource_metadata</code> of the storage's <code>WWW-Authenticate</code> challenge"],
+    ["Protected resource metadata", "RFC 9728 document naming the authorization servers of a resource", "Named by the <code>resource_metadata</code> of the server's <code>WWW-Authenticate</code> challenge"],
+    ["Realm URI", "The protection space the resource belongs to, an absolute URI: the access token's audience", "The <code>realm</code> of the same challenge (since 15 December 2026)"],
     ["Authorization server (AS)", "Issues access tokens; metadata at <code>/.well-known/lws-configuration</code>", "Named by the protected resource metadata"],
-    ["Access token", "RFC 9068 JWT whose <code>aud</code> includes the storage the <code>401</code> linked to, valid for minutes", "Cached and reused by the authenticator"],
+    ["Access token", "RFC 9068 JWT whose <code>aud</code> includes the realm URI, valid for minutes", "Checked, cached and reused by the authenticator"],
   ],
 )}
 
 <h2 id="flow">What happens on a 401</h2>
-<p>See the <a href="concepts.html#auth">sequence diagram</a>. With a <code>TokenExchangeAuthenticator</code> configured, each client:</p>
+<p>See the <a href="concepts.html#auth">sequence diagram</a>. This is the LWS OAuth Profile since 15 December 2026. With a
+<code>TokenExchangeAuthenticator</code> configured, each client:</p>
 <ol class="steps">
-  <li>Parses <code>WWW-Authenticate: Bearer resource_metadata="…"</code> and the <code>Link</code> with rel
-  <code>https://www.w3.org/ns/lws#storage</code>. Without such a challenge, the <code>401</code> surfaces as an
-  <em>unauthorized</em> error that carries the parsed challenges.</li>
+  <li>Parses <code>WWW-Authenticate: Bearer realm="…", resource_metadata="…"</code>. The realm must be an absolute URI.
+  Without such a challenge, the <code>401</code> surfaces as an <em>unauthorized</em> error that carries the parsed
+  challenges.</li>
   <li><strong>Checks where the metadata is.</strong> The <code>resource_metadata</code> URL must have the scheme, host and
   port of the URL requested. Otherwise it raises an authentication error and fetches nothing.</li>
   <li>Fetches the <strong>protected resource metadata</strong> (RFC 9728) and <strong>checks that its
   <code>resource</code> is the URL requested</strong>, character for character. It names the authorization servers.</li>
-  <li><strong>Checks the storage.</strong> It reads the description of the storage the <code>Link</code> names (and keeps it) and
-  checks that the storage root is on the origin it requested. This stops a server from having you get a token for
-  another storage, which it could then replay there.</li>
   <li><strong>Checks transport security.</strong> The AS and its token endpoint must use HTTPS unless they are on loopback
   (or <code>allowInsecureHttp</code> is set for testing). It also applies your optional <code>authorizationServerFilter</code>.</li>
   <li>Fetches the AS metadata (RFC 8414 path insertion) and checks that <code>issuer</code> is the authorization server
   the metadata named, and that <code>subject_token_types_supported</code> (if present) accepts your credential type.</li>
-  <li>Posts an RFC 8693 token exchange with <code>resource</code> = the storage, <code>subject_token</code> and
-  <code>subject_token_type</code>. OAuth errors become authentication errors carrying <code>error</code> and
+  <li>Posts an RFC 8693 token exchange with <code>resource</code> = the URL requested (RFC 8707), <code>subject_token</code>
+  and <code>subject_token_type</code>. The authorization server maps that URL to its realm, and refuses one outside every
+  realm it serves (<code>invalid_target</code>). OAuth errors become authentication errors carrying <code>error</code> and
   <code>error_description</code>.</li>
-  <li>Caches the access token per (issuer, storage) until 30 s before it expires. Expiry comes from
+  <li><strong>Checks the token's audience.</strong> The access token's <code>aud</code> must include the realm of the
+  challenge. A token that does not, or that is not a JWT, is neither presented nor kept.</li>
+  <li>Caches the access token per (issuer, realm) until 30 s before it expires. Expiry comes from
   <code>expires_in</code>, else the JWT's <code>exp</code>, else 300 s. It then retries the original request once.</li>
 </ol>
 <p>None of these requests follows a redirect. A <code>401</code> that fails a check gets no token, and does not cost
-you the token you have. Later requests inside the storage, or inside its root, send the cached token straight away. A
-<code>401</code> with a cached token discards it and runs the exchange once more. Concurrent requests share a single
-in-flight exchange. Beyond the retry of a request that has just passed the checks, tokens are never sent to URLs
-outside their storage, including across redirects.</p>
-${callout("note", "Servers on earlier drafts", " Before 19 October 2026 the challenge was <code>Bearer as_uri=\"…\", realm=\"…\"</code>. The clients still follow it from a server that sends no <code>resource_metadata</code>: the request URL must lie inside the realm, which is then the token's <code>resource</code> and the only place it is sent.")}
+you the token you have. Later requests to URLs inside the realm (taken as a directory) send the cached token straight
+away. A <code>401</code> elsewhere asks for a token of its own: the authorization server's mapping of that URL to the realm
+is half of the protection against a server that relays another server's challenge, and the audience check is the other
+half. A <code>401</code> with a cached token discards it and runs the exchange once more. Concurrent requests for one URL
+share a single in-flight exchange. Beyond the retry of a request that has just passed the checks, tokens are never sent
+to URLs outside their realm, including across redirects.</p>
+${callout("note", "Servers on earlier drafts", " From 19 October to 14 December 2026 the challenge had no <code>realm</code> and a <code>Link</code> named the storage. The clients still follow it: they check that the storage's root is on the origin requested, ask for a token for the storage (<code>resource</code> = the storage), and send it ahead inside the storage and its root, reusing it for other URLs' <code>401</code>s. Before 19 October the challenge was <code>Bearer as_uri=\"…\", realm=\"…\"</code> without <code>resource_metadata</code>: the request URL must lie inside the realm, which is then the token's <code>resource</code> and the only place it is sent.")}
 
 <h2 id="self-signed">Self-signed identities</h2>
 <p>Bots, server-side jobs and command-line tools usually hold their own key pair. With the self-signed
@@ -121,7 +125,7 @@ ${table(
   ["Option", "Default", "Purpose"],
   [
     ["<code>allowInsecureHttp</code>", "<code>false</code>", "Permit <code>http://</code> authorization servers on non-loopback hosts (testing only)"],
-    ["<code>authorizationServerFilter(issuer, storage)</code>", "allow all", "Refuse to send credentials to authorization servers you don't trust"],
+    ["<code>authorizationServerFilter(issuer, storage)</code>", "allow all", "Refuse to send credentials to authorization servers you don't trust; <code>storage</code> is the token's audience, the realm URI (or, on servers of earlier drafts, the storage)"],
     ["refresh skew / margin", "30 s", "How long before expiry a cached access token is replaced"],
     ["self-signed lifetime", "300 s", "Lifetime of each self-signed JWT credential"],
   ],
@@ -138,10 +142,11 @@ ${tabs(S["custom-authenticator"])}
   <li><strong>A storage chooses the authorization server.</strong> Self-signed credentials are audience-bound
   to that server, so a malicious storage gains nothing from them. Static OpenID or SAML tokens may not be
   audience-restricted, so restrict them with <code>authorizationServerFilter</code> or obtain audience-restricted tokens.</li>
-  <li><strong>The discovery checks are not optional.</strong> The LWS OAuth Profile requires them before any token request: they
-  stop a server from collecting a token for a storage that is not its own.</li>
-  <li><strong>Server-side applications.</strong> The metadata URL, the storage and the authorization servers are chosen
-  by the storage server, and the client fetches them. A server that runs a client on others' behalf should limit what
+  <li><strong>The discovery checks and the audience check are not optional.</strong> The LWS OAuth Profile requires them:
+  together with the authorization server's mapping of the URL requested to its realm, they stop a server from collecting
+  a token for another server.</li>
+  <li><strong>Server-side applications.</strong> The metadata URL and the authorization servers are chosen
+  by the resource server, and the client fetches them. A server that runs a client on others' behalf should limit what
   it may reach (RFC 9728 §7.7).</li>
   <li><strong>Short lifetimes.</strong> Access tokens should live five minutes or less. Self-signed credentials
   default to five minutes and are cached per audience until shortly before expiry.</li>

@@ -363,11 +363,13 @@ AccessRequest request = AccessRequest.builder()
         .storage(storage.id())
         .inbox(URI.create("https://id.example/agent/inbox/"))
         .access(AccessPolicy.builder()
-                .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
-                .assignee(URI.create("https://id.example/agent"))
-                .target(AccessTarget.storageResources(container))
-                .constraint(Constraint.purpose(URI.create("https://purpose.example/collaboration")))
-                .constraint(Constraint.notAfter(Instant.parse("2026-12-31T23:59:59Z")))
+                .permission(Permission.builder()
+                        .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
+                        .assignee(URI.create("https://id.example/agent"))
+                        .target(AccessTarget.collection(container))   // the container and everything in it
+                        .constraint(Constraint.purpose(URI.create("https://purpose.example/collaboration")))
+                        .constraint(Constraint.notAfter(Instant.parse("2026-12-31T23:59:59Z")))
+                        .build())
                 .build())
         .build();
 URI requests = storage.accessRequestService().orElseThrow().serviceEndpoint();
@@ -375,13 +377,14 @@ URI requestUrl = client.requestAccess(requests, request);
 
 client.listAccessRequests(requests).forEach(r -> System.out.println(r.id()));
 AccessRequest pending = client.getAccessRequest(requestUrl);
-System.out.println(pending.access().get(0).actions());
+System.out.println(pending.access().get(0).permissions().get(0).actions());
 client.cancelAccessRequest(requestUrl);
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 AccessRequest pending = client.getAccessRequest(requestUrl);
 URI grants = storage.accessGrantService().orElseThrow().serviceEndpoint();
-URI grantUrl = client.grantAccess(grants, AccessGrant.approving(pending));
+URI grantUrl = client.grantAccess(grants, AccessGrant.approving(pending, URI.create("https://id.example/owner")));
 
 client.listAccessGrants(grants).forEach(g -> System.out.println(g.id()));
 client.revokeAccessGrant(grantUrl);   // the server withdraws the underlying permissions

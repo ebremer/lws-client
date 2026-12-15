@@ -55,7 +55,7 @@ ${table(
     ["<code>com.ebremer.lws</code>", "<code>LwsClient</code>, options, <code>Body</code>, models (<code>Resource</code>, <code>ContainerPage</code>, <code>StorageDescription</code>, <code>Linkset</code>, <code>MoveResult</code>…), exceptions, <code>Lws</code> constants"],
     ["<code>com.ebremer.lws.auth</code>", "<code>Authenticator</code>, <code>TokenExchangeAuthenticator</code>, credentials, <code>ProtectedResourceMetadata</code>, <code>KeyPairs</code>, <code>Jwk</code>, <code>Jwt</code>, <code>DidKey</code>, <code>ControlledIdentifiers</code>"],
     ["<code>com.ebremer.lws.notify</code>", "<code>WebhookSubscriptionRequest</code>, <code>Subscription</code>, <code>Notification</code>, <code>WebhookVerifier</code>, <code>HttpExchangeWebhooks</code>"],
-    ["<code>com.ebremer.lws.access</code>", "<code>AccessRequest</code>, <code>AccessGrant</code>, <code>AccessPolicy</code>, <code>AccessTarget</code>, <code>Constraint</code>"],
+    ["<code>com.ebremer.lws.access</code>", "<code>AccessRequest</code>, <code>AccessGrant</code>, <code>AccessPolicy</code>, <code>Permission</code>, <code>AccessTarget</code>, <code>Constraint</code>"],
     ["<code>com.ebremer.lws.index</code>", "<code>TypeQuery</code>, <code>TypeIndexPage</code>"],
     ["<code>com.ebremer.lws.patch</code> / <code>.http</code>", "<code>JsonPatch</code>, <code>JsonPointer</code> / <code>Link</code>, <code>LinkHeader</code>, <code>WwwAuthenticate</code>, <code>StructuredFields</code>, <code>ProblemDetails</code>"],
   ],

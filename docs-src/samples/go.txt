@@ -551,13 +551,13 @@ func main() {
 	// In your own handler: verified, err := verifier.VerifyRequest(r, inbox)
 }
 @@@ access-request
-policy := lws.NewAccessPolicy("https://id.example/agent", lws.ActionRead, lws.ActionCreate).
-	WithTarget("StorageResource", container).
+permission := lws.NewPermission("https://id.example/agent", lws.ActionRead, lws.ActionCreate).
+	WithTargets(lws.CollectionTarget(container)). // the container and everything in it
 	WithConstraints(
 		lws.PurposeConstraint("https://purpose.example/collaboration"),
 		lws.NotAfter(time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)),
 	)
-request := lws.NewAccessRequest(storage.ID, policy)
+request := lws.NewAccessRequest(storage.ID, lws.NewAccessPolicy(permission))
 request.Inbox = "https://id.example/agent/inbox/"
 
 svc, _ := storage.AccessRequestService()
@@ -575,16 +575,25 @@ pending, err := client.GetAccessRequest(ctx, requestURL)
 if err != nil {
 	return err
 }
-fmt.Println(pending.Access[0].Actions)
+fmt.Println(pending.Access[0].Permissions[0].Actions)
 return client.CancelAccessRequest(ctx, requestURL)
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 pending, err := client.GetAccessRequest(ctx, requestURL)
 if err != nil {
 	return err
 }
+var policies []lws.AccessPolicy
+for _, policy := range pending.Access {
+	var permissions []lws.Permission
+	for _, p := range policy.Permissions {
+		permissions = append(permissions, p.WithAssigner("https://id.example/owner"))
+	}
+	policies = append(policies, lws.NewAccessPolicy(permissions...))
+}
 svc, _ := storage.AccessGrantService()
-grantURL, err := client.GrantAccess(ctx, svc.ServiceEndpoint, lws.NewAccessGrant(pending.Storage, pending.Access...))
+grantURL, err := client.GrantAccess(ctx, svc.ServiceEndpoint, lws.NewAccessGrant(pending.Storage, policies...))
 if err != nil {
 	return err
 }

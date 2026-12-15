@@ -328,27 +328,28 @@ func handle(method: String, headers: [(String, String)], body: Data) async -> In
     }
 }
 @@@ access-request
-let policy = try AccessPolicy(
+let permission = try Permission(
     actions: [AccessAction.read, AccessAction.create],
     assignee: "https://id.example/agent",
-    target: .storageResources(container),
+    targets: [.collection(container)],   // the container and everything in it
     constraints: [
         .purpose(URL(string: "https://purpose.example/collaboration")!),
         .notAfter(ISO8601DateFormatter().date(from: "2026-12-31T23:59:59Z")!),
     ])
-let request = try AccessRequest(storage: storage.id, access: [policy], inbox: URL(string: "https://id.example/agent/inbox/"))
+let request = try AccessRequest(storage: storage.id, access: [try AccessPolicy(permissions: [permission])], inbox: URL(string: "https://id.example/agent/inbox/"))
 guard let requests = storage.accessRequestService?.serviceEndpoint else { fatalError("no access request service") }
 let requestURL = try await client.requestAccess(requests, request: request)
 
 for try await r in client.listAccessRequests(requests) { print(r.id) }
 let pending = try await client.getAccessRequest(requestURL)
-print(pending.access[0].actions)
+print(pending.access[0].permissions[0].actions)
 try await client.cancelAccessRequest(requestURL)
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 let pending = try await client.getAccessRequest(requestURL)
 guard let grants = storage.accessGrantService?.serviceEndpoint else { fatalError("no access grant service") }
-let grantURL = try await client.grantAccess(grants, grant: .approving(pending))
+let grantURL = try await client.grantAccess(grants, grant: try .approving(pending, assigner: "https://id.example/owner"))
 
 for try await g in client.listAccessGrants(grants) { print(g.id) }
 try await client.revokeAccessGrant(grantURL)   // the server withdraws the underlying permissions

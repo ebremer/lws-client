@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Access requests &amp; grants · LWS Client</title>
-  <meta name="description" content="Request access to resources in a Linked Web Storage and record access grants using the ODRL-based LWS access profile.">
+  <meta name="description" content="Request access to resources in a Linked Web Storage and record access grants as ODRL policies of the LWS ODRL Access Profile.">
   <meta property="og:title" content="Access requests &amp; grants · LWS Client">
-  <meta property="og:description" content="Request access to resources in a Linked Web Storage and record access grants using the ODRL-based LWS access profile.">
+  <meta property="og:description" content="Request access to resources in a Linked Web Storage and record access grants as ODRL policies of the LWS ODRL Access Profile.">
   <meta property="og:type" content="website">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -47,35 +47,50 @@ policies in them; both were part of the core protocol until the drafts of 3 Dece
 <div id="toc" class="toc"></div>
 
 <h2 id="model">The access profile</h2>
+<p>Since 15 December 2026 the access profile is an ODRL profile, identified by
+<code>https://www.w3.org/TR/lws10-odrl-profile/</code>. Each policy in a request's <code>access</code> is an ODRL
+<code>Request</code>, and each policy in a grant an <code>Agreement</code>. A policy is made of permissions, and the documents
+add the profile's JSON-LD context.</p>
 <pre data-lang="json"><code class="language-json">{
-  &quot;@context&quot;: [&quot;https://www.w3.org/ns/lws/v1&quot;],
+  &quot;@context&quot;: [&quot;https://www.w3.org/ns/lws/v1&quot;, &quot;https://www.w3.org/ns/lws/odrl/v1&quot;],
   &quot;type&quot;: [&quot;AccessRequest&quot;],
   &quot;storage&quot;: &quot;https://storage.example/&quot;,
   &quot;inbox&quot;: &quot;https://id.example/agent/inbox/&quot;,
   &quot;access&quot;: [{
-    &quot;type&quot;: [&quot;AccessPolicy&quot;],
-    &quot;action&quot;: [&quot;read&quot;, &quot;create&quot;],
-    &quot;assignee&quot;: &quot;https://id.example/agent&quot;,
-    &quot;target&quot;: { &quot;type&quot;: &quot;StorageResource&quot;, &quot;value&quot;: [&quot;https://storage.example/root/projects/&quot;] },
-    &quot;constraint&quot;: [
-      { &quot;leftOperand&quot;: &quot;purpose&quot;, &quot;operator&quot;: &quot;eq&quot;, &quot;rightOperand&quot;: &quot;https://purpose.example/collaboration&quot; },
-      { &quot;leftOperand&quot;: &quot;dateTime&quot;, &quot;operator&quot;: &quot;lteq&quot;, &quot;rightOperand&quot;: &quot;2026-12-31T23:59:59Z&quot; }
-    ]
+    &quot;type&quot;: [&quot;Request&quot;],
+    &quot;uid&quot;: &quot;https://id.example/agent/requests/1#policy&quot;,
+    &quot;profile&quot;: &quot;https://www.w3.org/TR/lws10-odrl-profile/&quot;,
+    &quot;permission&quot;: [{
+      &quot;action&quot;: [&quot;read&quot;, &quot;create&quot;],
+      &quot;assignee&quot;: &quot;https://id.example/agent&quot;,
+      &quot;target&quot;: { &quot;type&quot;: &quot;AssetCollection&quot;, &quot;source&quot;: &quot;https://storage.example/root/projects/&quot; },
+      &quot;constraint&quot;: [
+        { &quot;leftOperand&quot;: &quot;purpose&quot;, &quot;operator&quot;: &quot;eq&quot;, &quot;rightOperand&quot;: { &quot;id&quot;: &quot;https://purpose.example/collaboration&quot; } },
+        { &quot;leftOperand&quot;: &quot;dateTime&quot;, &quot;operator&quot;: &quot;lteq&quot;, &quot;rightOperand&quot;: { &quot;@value&quot;: &quot;2026-12-31T23:59:59Z&quot;, &quot;type&quot;: &quot;xsd:dateTime&quot; } }
+      ]
+    }]
   }]
 }</code></pre>
 <div class="table-wrap"><table><thead><tr><th>Member</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>type</code>, <code>uid</code>, <code>profile</code></td><td><code>Request</code> (in a request) or <code>Agreement</code> (in a grant); the policy's identifier; the profile's URL, which the clients add</td></tr>
 <tr><td><code>action</code></td><td><code>read</code> (GET/HEAD), <code>modify</code> (PUT/PATCH), <code>create</code> (POST), <code>delete</code> (DELETE)</td></tr>
 <tr><td><code>assignee</code></td><td>The agent requesting or receiving access; <code>http://xmlns.com/foaf/0.1/Agent</code> means everyone</td></tr>
-<tr><td><code>target</code></td><td><code>StorageResource</code>, <code>Container</code> or <code>DataResource</code> matcher plus resource URLs</td></tr>
-<tr><td><code>constraint</code></td><td>All must hold. Operands are <code>purpose</code>, <code>client</code>, <code>format</code>, <code>type</code> and <code>dateTime</code>; operators are <code>eq</code>, <code>isAnyOf</code>, <code>gteq</code> and <code>lteq</code></td></tr>
+<tr><td><code>assigner</code></td><td>The party granting access: required on every permission of a grant, optional in a request</td></tr>
+<tr><td><code>target</code></td><td>One or more: a resource's URI (a container as a single resource, not its members), or an <code>AssetCollection</code> whose <code>source</code> is a container, covering it and everything in it, narrowed by <code>refinement</code>s</td></tr>
+<tr><td><code>constraint</code></td><td>All must hold. Operands are <code>purpose</code>, <code>client</code> and <code>dateTime</code>; operators include <code>eq</code>, <code>isAnyOf</code>, <code>gteq</code> and <code>lteq</code></td></tr>
+<tr><td><code>refinement</code></td><td>On an asset collection: <code>format</code> (media type) and <code>type</code> (a <code>rel="type"</code> link) narrow its members</td></tr>
 </tbody></table></div>
-<h3 id="constraints">Constraint helpers</h3>
+<p>A right operand that is a URI is written <code>{"id": …}</code>, a time <code>{"@value": …, "type": "xsd:dateTime"}</code>. Policies
+of the drafts before 15 December 2026 (<code>AccessPolicy</code>, with their own action, assignee and target) still parse,
+as one permission each, and are written back in the new shape.</p>
+<h3 id="constraints">Constraint and refinement helpers</h3>
 <div class="table-wrap"><table><thead><tr><th>Helper (concept)</th><th>Produces</th></tr></thead><tbody>
-<tr><td><code>purpose(uri)</code> / <code>purposeAnyOf(uris)</code></td><td><code>purpose eq</code> / <code>purpose isAnyOf</code></td></tr>
+<tr><td><code>purpose(uri)</code> / <code>purposeAnyOf(uris)</code></td><td><code>purpose eq {id}</code> / <code>purpose isAnyOf [{id}…]</code></td></tr>
 <tr><td><code>client(clientId)</code></td><td><code>client eq</code>: limit access to one application</td></tr>
-<tr><td><code>format(mediaType)</code> / <code>formatAnyOf(types)</code></td><td><code>format eq</code> / <code>isAnyOf</code></td></tr>
-<tr><td><code>type(iri)</code> / <code>typeAnyOf(iris)</code></td><td><code>type eq</code> / <code>isAnyOf</code> (Rust and Python: <code>resource_type…</code>)</td></tr>
-<tr><td><code>notBefore(time)</code> / <code>notAfter(time)</code></td><td><code>dateTime gteq</code> / <code>dateTime lteq</code> (an access window)</td></tr>
+<tr><td><code>notBefore(time)</code> / <code>notAfter(time)</code></td><td><code>dateTime gteq</code> / <code>dateTime lteq</code> (an access window, as <code>xsd:dateTime</code> values)</td></tr>
+<tr><td><code>format(mediaType)</code> / <code>formatAnyOf(types)</code></td><td>Refinements: <code>format eq</code> / <code>isAnyOf</code></td></tr>
+<tr><td><code>type(iri)</code> / <code>typeAnyOf(iris)</code></td><td>Refinements: <code>type eq {id}</code> / <code>isAnyOf [{id}…]</code> (Rust and Python: <code>resource_type…</code>)</td></tr>
+<tr><td><code>AccessTarget.resource(uri)</code> / <code>AccessTarget.collection(container, refinements…)</code></td><td>A single resource, or a container with its members (single resource: Python <code>AccessTarget.single</code>, C++ <code>AccessTarget::for_resource</code>, C# <code>AccessTarget.SingleResource</code>; Go <code>ResourceTarget</code> / <code>CollectionTarget</code>)</td></tr>
 </tbody></table></div>
 
 <h2 id="request">Requesting access</h2>
@@ -84,11 +99,13 @@ policies in them; both were part of the core protocol until the drafts of 3 Dece
         .storage(storage.id())
         .inbox(URI.create(&quot;https://id.example/agent/inbox/&quot;))
         .access(AccessPolicy.builder()
-                .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
-                .assignee(URI.create(&quot;https://id.example/agent&quot;))
-                .target(AccessTarget.storageResources(container))
-                .constraint(Constraint.purpose(URI.create(&quot;https://purpose.example/collaboration&quot;)))
-                .constraint(Constraint.notAfter(Instant.parse(&quot;2026-12-31T23:59:59Z&quot;)))
+                .permission(Permission.builder()
+                        .actions(Lws.Access.ACTION_READ, Lws.Access.ACTION_CREATE)
+                        .assignee(URI.create(&quot;https://id.example/agent&quot;))
+                        .target(AccessTarget.collection(container))   // the container and everything in it
+                        .constraint(Constraint.purpose(URI.create(&quot;https://purpose.example/collaboration&quot;)))
+                        .constraint(Constraint.notAfter(Instant.parse(&quot;2026-12-31T23:59:59Z&quot;)))
+                        .build())
                 .build())
         .build();
 URI requests = storage.accessRequestService().orElseThrow().serviceEndpoint();
@@ -96,19 +113,21 @@ URI requestUrl = client.requestAccess(requests, request);
 
 client.listAccessRequests(requests).forEach(r -&gt; System.out.println(r.id()));
 AccessRequest pending = client.getAccessRequest(requestUrl);
-System.out.println(pending.access().get(0).actions());
+System.out.println(pending.access().get(0).permissions().get(0).actions());
 client.cancelAccessRequest(requestUrl);</code></pre>
 <pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">const request = new AccessRequest({
   storage: storage.id,
   inbox: &quot;https://id.example/agent/inbox/&quot;,
   access: [{
-    actions: [Action.READ, Action.CREATE],
-    assignee: &quot;https://id.example/agent&quot;,
-    target: { type: &quot;StorageResource&quot;, values: [container] },
-    constraints: [
-      Constraints.purpose(&quot;https://purpose.example/collaboration&quot;),
-      Constraints.notAfter(new Date(&quot;2026-12-31T23:59:59Z&quot;)),
-    ],
+    permissions: [{
+      actions: [Action.READ, Action.CREATE],
+      assignee: &quot;https://id.example/agent&quot;,
+      targets: [AccessTarget.collection(container)],   // the container and everything in it
+      constraints: [
+        Constraints.purpose(&quot;https://purpose.example/collaboration&quot;),
+        Constraints.notAfter(new Date(&quot;2026-12-31T23:59:59Z&quot;)),
+      ],
+    }],
   }],
 });
 const requests = storage.accessRequestService()!;
@@ -116,12 +135,12 @@ const requestUrl = await client.requestAccess(requests, request);
 
 for await (const r of client.listAccessRequests(requests)) console.log(r.id);
 const pending = await client.getAccessRequest(requestUrl);
-console.log(pending.access[0]?.actions);
+console.log(pending.access[0]?.permissions[0]?.actions);
 await client.cancelAccessRequest(requestUrl);</code></pre>
-<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">lws::AccessPolicy policy{
+<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">lws::Permission permission{
     .actions = {&quot;read&quot;, &quot;create&quot;},
     .assignee = &quot;https://id.example/agent&quot;,
-    .target = lws::AccessTarget{.type = &quot;StorageResource&quot;, .values = {container}},
+    .targets = {lws::AccessTarget::collection(container)},   // the container and everything in it
     .constraints = {
         lws::Constraint::purpose(&quot;https://purpose.example/collaboration&quot;),
         lws::Constraint::not_after(&quot;2026-12-31T23:59:59Z&quot;),
@@ -130,24 +149,24 @@ await client.cancelAccessRequest(requestUrl);</code></pre>
 lws::AccessRequest request{
     .storage = storage.id,
     .inbox = &quot;https://id.example/agent/inbox/&quot;,
-    .access = {policy},
+    .access = {lws::AccessPolicy{.permissions = {permission}}},
 };
 const std::string requests = storage.access_request_service()-&gt;service_endpoint;
 std::string request_url = client.request_access(requests, request);
 
 for (const auto&amp; r : client.list_access_requests(requests)) std::cout &lt;&lt; r.id &lt;&lt; '\n';
 lws::AccessRequest pending = client.get_access_request(request_url);
-std::cout &lt;&lt; pending.access.at(0).actions.size() &lt;&lt; '\n';
+std::cout &lt;&lt; pending.access.at(0).permissions.at(0).actions.size() &lt;&lt; '\n';
 client.cancel_access_request(request_url);</code></pre>
-<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">let policy = AccessPolicy::builder(&quot;https://id.example/agent&quot;)
+<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">let permission = Permission::builder(&quot;https://id.example/agent&quot;)
     .actions([&quot;read&quot;, &quot;create&quot;])
-    .target_resources([container.as_str()])
+    .collection(container.as_str(), [])   // the container and everything in it
     .constraint(Constraint::purpose(&quot;https://purpose.example/collaboration&quot;))
     .constraint(Constraint::not_after(&quot;2026-12-31T23:59:59Z&quot;))
     .build()?;
 let request = AccessRequest::builder(storage.id.as_str())
     .inbox(&quot;https://id.example/agent/inbox/&quot;)
-    .policy(policy)
+    .policy(AccessPolicy::builder().permission(permission).build()?)
     .build()?;
 
 let requests = &amp;storage.access_request_service().expect(&quot;AccessRequestService&quot;).service_endpoint;
@@ -158,15 +177,15 @@ while let Some(r) = listed.try_next().await? {
     println!(&quot;{}&quot;, r.id);
 }
 let pending = client.get_access_request(&amp;request_url).await?;
-println!(&quot;{:?}&quot;, pending.access[0].actions);
+println!(&quot;{:?}&quot;, pending.access[0].permissions[0].actions);
 client.cancel_access_request(&amp;request_url).await?;</code></pre>
-<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">policy := lws.NewAccessPolicy(&quot;https://id.example/agent&quot;, lws.ActionRead, lws.ActionCreate).
-	WithTarget(&quot;StorageResource&quot;, container).
+<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">permission := lws.NewPermission(&quot;https://id.example/agent&quot;, lws.ActionRead, lws.ActionCreate).
+	WithTargets(lws.CollectionTarget(container)). // the container and everything in it
 	WithConstraints(
 		lws.PurposeConstraint(&quot;https://purpose.example/collaboration&quot;),
 		lws.NotAfter(time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)),
 	)
-request := lws.NewAccessRequest(storage.ID, policy)
+request := lws.NewAccessRequest(storage.ID, lws.NewAccessPolicy(permission))
 request.Inbox = &quot;https://id.example/agent/inbox/&quot;
 
 svc, _ := storage.AccessRequestService()
@@ -184,20 +203,24 @@ pending, err := client.GetAccessRequest(ctx, requestURL)
 if err != nil {
 	return err
 }
-fmt.Println(pending.Access[0].Actions)
+fmt.Println(pending.Access[0].Permissions[0].Actions)
 return client.CancelAccessRequest(ctx, requestURL)</code></pre>
 <pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python">from datetime import datetime, timezone
 
-policy = AccessPolicy(
+permission = Permission(
     actions=[&quot;read&quot;, &quot;create&quot;],
     assignee=&quot;https://id.example/agent&quot;,
-    target=AccessTarget(&quot;StorageResource&quot;, [container]),
+    targets=[AccessTarget.collection(container)],   # the container and everything in it
     constraints=[
         Constraint.purpose(&quot;https://purpose.example/collaboration&quot;),
         Constraint.not_after(datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)),
     ],
 )
-request = AccessRequest(storage=storage.id, inbox=&quot;https://id.example/agent/inbox/&quot;, access=[policy])
+request = AccessRequest(
+    storage=storage.id,
+    inbox=&quot;https://id.example/agent/inbox/&quot;,
+    access=[AccessPolicy(permissions=[permission])],
+)
 
 requests = storage.access_request_service()
 assert requests is not None
@@ -206,51 +229,51 @@ request_url = client.request_access(requests, request)
 for r in client.list_access_requests(requests):
     print(r.id)
 pending = client.get_access_request(request_url)
-print(pending.access[0].actions)
+print(pending.access[0].permissions[0].actions)
 client.cancel_access_request(request_url)</code></pre>
-<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">var policy = new AccessPolicy(
+<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">var permission = new Permission(
     actions: [Lws.Actions.Read, Lws.Actions.Create],
     assignee: &quot;https://id.example/agent&quot;,
-    target: AccessTarget.StorageResources(container),
+    targets: [AccessTarget.Collection(container)],   // the container and everything in it
     constraints:
     [
         Constraint.Purpose(new Uri(&quot;https://purpose.example/collaboration&quot;)),
         Constraint.NotAfter(new DateTimeOffset(2026, 12, 31, 23, 59, 59, TimeSpan.Zero)),
     ]);
-var request = new AccessRequest(storage.Id, [policy], inbox: new Uri(&quot;https://id.example/agent/inbox/&quot;));
+var request = new AccessRequest(storage.Id, [new AccessPolicy([permission])], inbox: new Uri(&quot;https://id.example/agent/inbox/&quot;));
 Uri requests = storage.AccessRequestService?.ServiceEndpoint ?? throw new InvalidOperationException(&quot;no access request service&quot;);
 Uri requestUrl = await client.RequestAccessAsync(requests, request);
 
 await foreach (ContainedResource r in client.ListAccessRequestsAsync(requests)) Console.WriteLine(r.Id);
 AccessRequest pending = await client.GetAccessRequestAsync(requestUrl);
-Console.WriteLine(string.Join(&quot;, &quot;, pending.Access[0].Actions));
+Console.WriteLine(string.Join(&quot;, &quot;, pending.Access[0].Permissions[0].Actions));
 await client.CancelAccessRequestAsync(requestUrl);</code></pre>
-<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">let policy = try AccessPolicy(
+<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">let permission = try Permission(
     actions: [AccessAction.read, AccessAction.create],
     assignee: &quot;https://id.example/agent&quot;,
-    target: .storageResources(container),
+    targets: [.collection(container)],   // the container and everything in it
     constraints: [
         .purpose(URL(string: &quot;https://purpose.example/collaboration&quot;)!),
         .notAfter(ISO8601DateFormatter().date(from: &quot;2026-12-31T23:59:59Z&quot;)!),
     ])
-let request = try AccessRequest(storage: storage.id, access: [policy], inbox: URL(string: &quot;https://id.example/agent/inbox/&quot;))
+let request = try AccessRequest(storage: storage.id, access: [try AccessPolicy(permissions: [permission])], inbox: URL(string: &quot;https://id.example/agent/inbox/&quot;))
 guard let requests = storage.accessRequestService?.serviceEndpoint else { fatalError(&quot;no access request service&quot;) }
 let requestURL = try await client.requestAccess(requests, request: request)
 
 for try await r in client.listAccessRequests(requests) { print(r.id) }
 let pending = try await client.getAccessRequest(requestURL)
-print(pending.access[0].actions)
+print(pending.access[0].permissions[0].actions)
 try await client.cancelAccessRequest(requestURL)</code></pre>
-<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">$policy = new AccessPolicy(
+<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">$permission = new Permission(
     actions: [AccessAction::READ, AccessAction::CREATE],
     assignee: 'https://id.example/agent',
-    target: AccessTarget::storageResources($container),
+    targets: [AccessTarget::collection($container)],   // the container and everything in it
     constraints: [
         Constraint::purpose('https://purpose.example/collaboration'),
         Constraint::notAfter(new DateTimeImmutable('2026-12-31T23:59:59Z')),
     ],
 );
-$request = AccessRequest::create($storage-&gt;id, [$policy], inbox: 'https://id.example/agent/inbox/');
+$request = AccessRequest::create($storage-&gt;id, [new AccessPolicy([$permission])], inbox: 'https://id.example/agent/inbox/');
 $requests = $storage-&gt;accessRequestService()-&gt;serviceEndpoint ?? throw new RuntimeException('no access request service');
 $requestUrl = $client-&gt;requestAccess($requests, $request);
 
@@ -258,24 +281,24 @@ foreach ($client-&gt;listAccessRequests($requests) as $r) {
     echo $r-&gt;id, &quot;\n&quot;;
 }
 $pending = $client-&gt;getAccessRequest($requestUrl);
-echo implode(', ', $pending-&gt;access[0]-&gt;actions), &quot;\n&quot;;
+echo implode(', ', $pending-&gt;access[0]-&gt;permissions[0]-&gt;actions), &quot;\n&quot;;
 $client-&gt;cancelAccessRequest($requestUrl);</code></pre>
-<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">val policy = AccessPolicy(
+<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">val permission = Permission(
     actions = listOf(AccessAction.READ, AccessAction.CREATE),
     assignee = &quot;https://id.example/agent&quot;,
-    target = AccessTarget.storageResources(container.toString()),
+    targets = listOf(AccessTarget.collection(container.toString())),   // the container and everything in it
     constraints = listOf(
         Constraint.purpose(&quot;https://purpose.example/collaboration&quot;),
         Constraint.notAfter(Instant.parse(&quot;2026-12-31T23:59:59Z&quot;)),
     ),
 )
-val request = AccessRequest(storage.id, listOf(policy), inbox = URI(&quot;https://id.example/agent/inbox/&quot;))
+val request = AccessRequest(storage.id, listOf(AccessPolicy(listOf(permission))), inbox = URI(&quot;https://id.example/agent/inbox/&quot;))
 val requests = storage.accessRequestService()?.serviceEndpoint ?: error(&quot;no access request service&quot;)
 val requestUrl = client.requestAccess(requests, request)
 
 client.listAccessRequests(requests).collect { println(it.id) }
 val pending = client.getAccessRequest(requestUrl)
-println(pending.access[0].actions)
+println(pending.access[0].permissions[0].actions)
 client.cancelAccessRequest(requestUrl)</code></pre>
 </div>
 
@@ -283,35 +306,52 @@ client.cancelAccessRequest(requestUrl)</code></pre>
 <p>Creating grants is normally reserved to the storage controller. Revoking a grant (<code>DELETE</code>) tells the
 server to withdraw the permissions it recorded.</p>
 <div class="code-tabs">
-<pre data-lang="java" data-tab="java" data-label="Java"><code class="language-java">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="java" data-tab="java" data-label="Java"><code class="language-java">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 AccessRequest pending = client.getAccessRequest(requestUrl);
 URI grants = storage.accessGrantService().orElseThrow().serviceEndpoint();
-URI grantUrl = client.grantAccess(grants, AccessGrant.approving(pending));
+URI grantUrl = client.grantAccess(grants, AccessGrant.approving(pending, URI.create(&quot;https://id.example/owner&quot;)));
 
 client.listAccessGrants(grants).forEach(g -&gt; System.out.println(g.id()));
 client.revokeAccessGrant(grantUrl);   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 const pending = await client.getAccessRequest(requestUrl);
 const grants = storage.accessGrantService()!;
 const grantUrl = await client.grantAccess(grants, new AccessGrant({
   storage: pending.storage,
-  access: [...pending.access],
+  access: pending.access.map((policy) =&gt; ({
+    permissions: policy.permissions.map((permission) =&gt; ({ ...permission, assigner: &quot;https://id.example/owner&quot; })),
+  })),
 }));
 
 for await (const g of client.listAccessGrants(grants)) console.log(g.id);
 await client.revokeAccessGrant(grantUrl);   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 lws::AccessRequest pending = client.get_access_request(request_url);
+std::vector&lt;lws::AccessPolicy&gt; policies;
+for (const lws::AccessPolicy&amp; policy : pending.access) {
+    lws::AccessPolicy agreement{.permissions = policy.permissions};
+    for (lws::Permission&amp; permission : agreement.permissions) permission.assigner = &quot;https://id.example/owner&quot;;
+    policies.push_back(agreement);
+}
 const std::string grants = storage.access_grant_service()-&gt;service_endpoint;
-std::string grant_url = client.grant_access(grants, {.storage = pending.storage, .access = pending.access});
+std::string grant_url = client.grant_access(grants, {.storage = pending.storage, .access = policies});
 
 for (const auto&amp; g : client.list_access_grants(grants)) std::cout &lt;&lt; g.id &lt;&lt; '\n';
 client.revoke_access_grant(grant_url);   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 let pending = client.get_access_request(request_url).await?;
 let mut grant = AccessGrant::builder(pending.storage.as_str());
 for policy in pending.access {
-    grant = grant.policy(policy);
+    let mut agreement = AccessPolicy::builder();
+    for mut permission in policy.permissions {
+        permission.assigner = Some(&quot;https://id.example/owner&quot;.to_string());
+        agreement = agreement.permission(permission);
+    }
+    grant = grant.policy(agreement.build()?);
 }
 let grants = &amp;storage.access_grant_service().expect(&quot;AccessGrantService&quot;).service_endpoint;
 let grant_url = client.grant_access(grants, &amp;grant.build()?).await?;
@@ -321,13 +361,22 @@ while let Some(g) = listed.try_next().await? {
     println!(&quot;{}&quot;, g.id);
 }
 client.revoke_access_grant(&amp;grant_url).await?;   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 pending, err := client.GetAccessRequest(ctx, requestURL)
 if err != nil {
 	return err
 }
+var policies []lws.AccessPolicy
+for _, policy := range pending.Access {
+	var permissions []lws.Permission
+	for _, p := range policy.Permissions {
+		permissions = append(permissions, p.WithAssigner(&quot;https://id.example/owner&quot;))
+	}
+	policies = append(policies, lws.NewAccessPolicy(permissions...))
+}
 svc, _ := storage.AccessGrantService()
-grantURL, err := client.GrantAccess(ctx, svc.ServiceEndpoint, lws.NewAccessGrant(pending.Storage, pending.Access...))
+grantURL, err := client.GrantAccess(ctx, svc.ServiceEndpoint, lws.NewAccessGrant(pending.Storage, policies...))
 if err != nil {
 	return err
 }
@@ -338,42 +387,63 @@ for item, err := range client.ListAccessGrants(ctx, svc.ServiceEndpoint) {
 	fmt.Println(item.ID)
 }
 return client.RevokeAccessGrant(ctx, grantURL) // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python"># A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python">from dataclasses import replace
+
+# A storage controller approves a request by recording a grant: its policies become Agreements,
+# and every permission names the party granting it.
 pending = client.get_access_request(request_url)
+policies = [
+    AccessPolicy(permissions=[replace(p, assigner=&quot;https://id.example/owner&quot;) for p in policy.permissions])
+    for policy in pending.access
+]
 grants = storage.access_grant_service()
 assert grants is not None
-grant_url = client.grant_access(grants, AccessGrant(storage=pending.storage, access=list(pending.access)))
+grant_url = client.grant_access(grants, AccessGrant(storage=pending.storage, access=policies))
 
 for g in client.list_access_grants(grants):
     print(g.id)
 client.revoke_access_grant(grant_url)   # the server withdraws the underlying permissions</code></pre>
-<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 AccessRequest pending = await client.GetAccessRequestAsync(requestUrl);
 Uri grants = storage.AccessGrantService?.ServiceEndpoint ?? throw new InvalidOperationException(&quot;no access grant service&quot;);
-Uri grantUrl = await client.GrantAccessAsync(grants, AccessGrant.Approving(pending));
+Uri grantUrl = await client.GrantAccessAsync(grants, AccessGrant.Approving(pending, &quot;https://id.example/owner&quot;));
 
 await foreach (ContainedResource g in client.ListAccessGrantsAsync(grants)) Console.WriteLine(g.Id);
 await client.RevokeAccessGrantAsync(grantUrl);   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 let pending = try await client.getAccessRequest(requestURL)
 guard let grants = storage.accessGrantService?.serviceEndpoint else { fatalError(&quot;no access grant service&quot;) }
-let grantURL = try await client.grantAccess(grants, grant: .approving(pending))
+let grantURL = try await client.grantAccess(grants, grant: try .approving(pending, assigner: &quot;https://id.example/owner&quot;))
 
 for try await g in client.listAccessGrants(grants) { print(g.id) }
 try await client.revokeAccessGrant(grantURL)   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 $pending = $client-&gt;getAccessRequest($requestUrl);
+$policies = array_map(
+    static fn (AccessPolicy $policy): AccessPolicy =&gt; new AccessPolicy(array_map(
+        static fn (Permission $p): Permission =&gt; new Permission($p-&gt;actions, $p-&gt;assignee, $p-&gt;targets, $p-&gt;constraints, assigner: 'https://id.example/owner'),
+        $policy-&gt;permissions,
+    )),
+    $pending-&gt;access,
+);
 $grants = $storage-&gt;accessGrantService()-&gt;serviceEndpoint ?? throw new RuntimeException('no access grant service');
-$grantUrl = $client-&gt;grantAccess($grants, AccessGrant::create($pending-&gt;storage, $pending-&gt;access, $pending-&gt;inbox));
+$grantUrl = $client-&gt;grantAccess($grants, AccessGrant::create($pending-&gt;storage, $policies, $pending-&gt;inbox));
 
 foreach ($client-&gt;listAccessGrants($grants) as $g) {
     echo $g-&gt;id, &quot;\n&quot;;
 }
 $client-&gt;revokeAccessGrant($grantUrl);   // the server withdraws the underlying permissions</code></pre>
-<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">// A storage controller approves a request by recording a grant with the same policy model.
+<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 val pending = client.getAccessRequest(requestUrl)
+val policies = pending.access.map { policy -&gt;
+    AccessPolicy(policy.permissions.map { Permission(it.actions, it.assignee, it.targets, it.constraints, assigner = &quot;https://id.example/owner&quot;) })
+}
 val grants = storage.accessGrantService()?.serviceEndpoint ?: error(&quot;no access grant service&quot;)
-val grantUrl = client.grantAccess(grants, AccessGrant(pending.storage, pending.access, pending.inbox))
+val grantUrl = client.grantAccess(grants, AccessGrant(pending.storage, policies, pending.inbox))
 
 client.listAccessGrants(grants).collect { println(it.id) }
 client.revokeAccessGrant(grantUrl)   // the server withdraws the underlying permissions</code></pre>
@@ -392,7 +462,7 @@ client.revokeAccessGrant(grantUrl)   // the server withdraws the underlying perm
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-14; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-15; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

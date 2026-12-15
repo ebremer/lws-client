@@ -392,15 +392,15 @@ async fn handle(verifier: &WebhookVerifier, request: http::Request<Vec<u8>>) -> 
     }
 }
 @@@ access-request
-let policy = AccessPolicy::builder("https://id.example/agent")
+let permission = Permission::builder("https://id.example/agent")
     .actions(["read", "create"])
-    .target_resources([container.as_str()])
+    .collection(container.as_str(), [])   // the container and everything in it
     .constraint(Constraint::purpose("https://purpose.example/collaboration"))
     .constraint(Constraint::not_after("2026-12-31T23:59:59Z"))
     .build()?;
 let request = AccessRequest::builder(storage.id.as_str())
     .inbox("https://id.example/agent/inbox/")
-    .policy(policy)
+    .policy(AccessPolicy::builder().permission(permission).build()?)
     .build()?;
 
 let requests = &storage.access_request_service().expect("AccessRequestService").service_endpoint;
@@ -411,14 +411,20 @@ while let Some(r) = listed.try_next().await? {
     println!("{}", r.id);
 }
 let pending = client.get_access_request(&request_url).await?;
-println!("{:?}", pending.access[0].actions);
+println!("{:?}", pending.access[0].permissions[0].actions);
 client.cancel_access_request(&request_url).await?;
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 let pending = client.get_access_request(request_url).await?;
 let mut grant = AccessGrant::builder(pending.storage.as_str());
 for policy in pending.access {
-    grant = grant.policy(policy);
+    let mut agreement = AccessPolicy::builder();
+    for mut permission in policy.permissions {
+        permission.assigner = Some("https://id.example/owner".to_string());
+        agreement = agreement.permission(permission);
+    }
+    grant = grant.policy(agreement.build()?);
 }
 let grants = &storage.access_grant_service().expect("AccessGrantService").service_endpoint;
 let grant_url = client.grant_access(grants, &grant.build()?).await?;

@@ -349,28 +349,32 @@ fun main() {
     // Ktor, Spring, …: verifier.verify(method, inbox, headers, body) with the request's parts
 }
 @@@ access-request
-val policy = AccessPolicy(
+val permission = Permission(
     actions = listOf(AccessAction.READ, AccessAction.CREATE),
     assignee = "https://id.example/agent",
-    target = AccessTarget.storageResources(container.toString()),
+    targets = listOf(AccessTarget.collection(container.toString())),   // the container and everything in it
     constraints = listOf(
         Constraint.purpose("https://purpose.example/collaboration"),
         Constraint.notAfter(Instant.parse("2026-12-31T23:59:59Z")),
     ),
 )
-val request = AccessRequest(storage.id, listOf(policy), inbox = URI("https://id.example/agent/inbox/"))
+val request = AccessRequest(storage.id, listOf(AccessPolicy(listOf(permission))), inbox = URI("https://id.example/agent/inbox/"))
 val requests = storage.accessRequestService()?.serviceEndpoint ?: error("no access request service")
 val requestUrl = client.requestAccess(requests, request)
 
 client.listAccessRequests(requests).collect { println(it.id) }
 val pending = client.getAccessRequest(requestUrl)
-println(pending.access[0].actions)
+println(pending.access[0].permissions[0].actions)
 client.cancelAccessRequest(requestUrl)
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 val pending = client.getAccessRequest(requestUrl)
+val policies = pending.access.map { policy ->
+    AccessPolicy(policy.permissions.map { Permission(it.actions, it.assignee, it.targets, it.constraints, assigner = "https://id.example/owner") })
+}
 val grants = storage.accessGrantService()?.serviceEndpoint ?: error("no access grant service")
-val grantUrl = client.grantAccess(grants, AccessGrant(pending.storage, pending.access, pending.inbox))
+val grantUrl = client.grantAccess(grants, AccessGrant(pending.storage, policies, pending.inbox))
 
 client.listAccessGrants(grants).collect { println(it.id) }
 client.revokeAccessGrant(grantUrl)   // the server withdraws the underlying permissions

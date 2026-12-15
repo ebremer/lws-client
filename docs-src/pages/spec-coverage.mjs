@@ -10,11 +10,16 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>14 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/dee55cc">w3c/lws-protocol@dee55cc</a>,
-the core's editor's draft of 14 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
+<strong>15 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/c7e94f0">w3c/lws-protocol@c7e94f0</a>,
+the core's editor's draft of 15 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
 and controlled identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile,
 the LWS Access Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the
-3 December baseline, the core gives metadata a section of its own (#323). Every container and data resource has a
+14 December baseline the LWS OAuth Profile no longer depends on core (#325). A <code>401</code> names a <em>realm</em>, the
+access token's audience. A client asks for a token for the URL requested, and presents it only if its <code>aud</code>
+includes that realm. It no longer reads the storage the <code>401</code> links to. In the same change, the access profile
+became an ODRL profile (#324): each policy is a <code>Request</code> or an <code>Agreement</code> made of permissions, whose
+targets are single resources or containers with their members, narrowed by refinements. Since the 3 December baseline, the
+core gives metadata a section of its own (#323). Every container and data resource has a
 linkset resource and a <em>description resource</em> (<code>rel="describedby"</code>, RDF as <code>text/turtle</code>).
 The linkset's <code>linkset</code>, <code>describedby</code> and storage links are read-only. A read answers with the
 whole linkset as <code>Link</code> headers, including links anchored at other resources. A storage with an
@@ -39,10 +44,10 @@ through protected resource metadata (RFC 9728), and resources move between conta
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Editor's Draft 2026-12-14 (the Working Draft of 3 December with its Metadata section, #323)", "Full client side"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (core's authentication and authorization, moved)", "<code>TokenExchangeAuthenticator</code>: the discovery checks and the token exchange"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a>', "Editor's Draft (core's access requests and grants, moved)", "Request, list, read, cancel; grant, list, read, revoke"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a>', "Editor's Draft (core's access profile, moved)", "<code>AccessPolicy</code> and <code>Constraint</code>, with factories for every constraint"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Editor's Draft 2026-12-15 (the Working Draft of 3 December with its Metadata section, #323)", "Full client side"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (independent of core since 15 December: the realm is the token's audience)", "<code>TokenExchangeAuthenticator</code>: the discovery checks, the token exchange and the audience check"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a>', "Editor's Draft (the ODRL profile's context and URL)", "Request, list, read, cancel; grant, list, read, revoke"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a>', "Editor's Draft (an ODRL profile since 15 December: <code>Request</code> and <code>Agreement</code> policies of permissions)", "Policies, permissions, targets, constraints and refinements, with factories for each"],
     ['<a href="https://www.w3.org/TR/2026/DNOTE-lws10-vocab-20260714/">LWS Vocabulary</a>', "Group Note Draft (adds <code>Representation</code>, <code>representations</code>, <code>ExposedMetadata</code>, <code>properties</code>)", "Constants for all terms"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-openid/">Authentication Suite: OpenID Connect</a>', "Working Draft 2026-12-03", "<code>OpenIdCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-16", "<code>SamlCredentials</code>"],
@@ -71,11 +76,11 @@ ${table(
     ["Exposed metadata in listings (<code>ExposedMetadata</code> capability)", "core §Metadata, §Discovery", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["A resource's own links among the <code>Link</code> headers (<code>anchor</code>)", "core §Read resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Moving resources (<code>MoveResource</code> capability, <code>up</code> link patch)", "core §Moving Resources", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
-    ["401 challenge → protected resource metadata → discovery checks → AS metadata → token exchange → retry", "OAuth Profile §Authorization", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["401 challenge → protected resource metadata → discovery checks → AS metadata → token exchange → audience check → retry", "OAuth Profile §Authorization", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["OpenID Connect, SAML 2.0, self-signed (CID, did:key) credentials", "authn suites", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Webhook subscriptions", "core §Notifications, webhook suite", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["RFC 9421 webhook signature verification", "webhook suite §Authentication", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
-    ["Access requests and grants (ODRL access profile)", "access, ODRL access profile", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["Access requests and grants (ODRL <code>Request</code> and <code>Agreement</code> policies)", "access, ODRL access profile", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Type index, type search with <code>QUERY</code>", "index", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["RFC 9457 problem details in errors", "core §REST binding", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
   ],
@@ -105,6 +110,12 @@ behave identically in every language.</p>
   equal to it or below it at a <code>/</code> boundary. Anywhere else they wait for a <code>401</code>: the retry of
 a request that has just passed the checks carries the token, and later ones reuse it after their own checks, with no
 new token request.</dd>
+  <dt>Realms</dt>
+  <dd>A token obtained through a realm is sent ahead only to URLs inside the realm URI taken as a directory. A
+  <code>401</code> elsewhere gets a token request of its own, even for the same realm, as the authorization server's
+  mapping of the URL to its realm is half of the realm binding. The audience check compares the realm with each
+  <code>aud</code> value, the scheme and host case-insensitively and a default port dropped. A challenge with
+  <code>resource_metadata</code> and no realm is followed as the drafts from 19 October to 14 December had it.</dd>
   <dt>A 401 that fails a check</dt>
   <dd>Gets no token request, and the token the request carried is kept: a storage may hold a resource whose
   <code>401</code> links to another storage.</dd>

@@ -344,13 +344,15 @@ const request = new AccessRequest({
   storage: storage.id,
   inbox: "https://id.example/agent/inbox/",
   access: [{
-    actions: [Action.READ, Action.CREATE],
-    assignee: "https://id.example/agent",
-    target: { type: "StorageResource", values: [container] },
-    constraints: [
-      Constraints.purpose("https://purpose.example/collaboration"),
-      Constraints.notAfter(new Date("2026-12-31T23:59:59Z")),
-    ],
+    permissions: [{
+      actions: [Action.READ, Action.CREATE],
+      assignee: "https://id.example/agent",
+      targets: [AccessTarget.collection(container)],   // the container and everything in it
+      constraints: [
+        Constraints.purpose("https://purpose.example/collaboration"),
+        Constraints.notAfter(new Date("2026-12-31T23:59:59Z")),
+      ],
+    }],
   }],
 });
 const requests = storage.accessRequestService()!;
@@ -358,15 +360,18 @@ const requestUrl = await client.requestAccess(requests, request);
 
 for await (const r of client.listAccessRequests(requests)) console.log(r.id);
 const pending = await client.getAccessRequest(requestUrl);
-console.log(pending.access[0]?.actions);
+console.log(pending.access[0]?.permissions[0]?.actions);
 await client.cancelAccessRequest(requestUrl);
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 const pending = await client.getAccessRequest(requestUrl);
 const grants = storage.accessGrantService()!;
 const grantUrl = await client.grantAccess(grants, new AccessGrant({
   storage: pending.storage,
-  access: [...pending.access],
+  access: pending.access.map((policy) => ({
+    permissions: policy.permissions.map((permission) => ({ ...permission, assigner: "https://id.example/owner" })),
+  })),
 }));
 
 for await (const g of client.listAccessGrants(grants)) console.log(g.id);

@@ -352,16 +352,20 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Inbox).serve_forever()
 @@@ access-request
 from datetime import datetime, timezone
 
-policy = AccessPolicy(
+permission = Permission(
     actions=["read", "create"],
     assignee="https://id.example/agent",
-    target=AccessTarget("StorageResource", [container]),
+    targets=[AccessTarget.collection(container)],   # the container and everything in it
     constraints=[
         Constraint.purpose("https://purpose.example/collaboration"),
         Constraint.not_after(datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)),
     ],
 )
-request = AccessRequest(storage=storage.id, inbox="https://id.example/agent/inbox/", access=[policy])
+request = AccessRequest(
+    storage=storage.id,
+    inbox="https://id.example/agent/inbox/",
+    access=[AccessPolicy(permissions=[permission])],
+)
 
 requests = storage.access_request_service()
 assert requests is not None
@@ -370,14 +374,21 @@ request_url = client.request_access(requests, request)
 for r in client.list_access_requests(requests):
     print(r.id)
 pending = client.get_access_request(request_url)
-print(pending.access[0].actions)
+print(pending.access[0].permissions[0].actions)
 client.cancel_access_request(request_url)
 @@@ access-grant
-# A storage controller approves a request by recording a grant with the same policy model.
+from dataclasses import replace
+
+# A storage controller approves a request by recording a grant: its policies become Agreements,
+# and every permission names the party granting it.
 pending = client.get_access_request(request_url)
+policies = [
+    AccessPolicy(permissions=[replace(p, assigner="https://id.example/owner") for p in policy.permissions])
+    for policy in pending.access
+]
 grants = storage.access_grant_service()
 assert grants is not None
-grant_url = client.grant_access(grants, AccessGrant(storage=pending.storage, access=list(pending.access)))
+grant_url = client.grant_access(grants, AccessGrant(storage=pending.storage, access=policies))
 
 for g in client.list_access_grants(grants):
     print(g.id)

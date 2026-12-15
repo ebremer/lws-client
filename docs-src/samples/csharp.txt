@@ -372,28 +372,29 @@ while (true)
 }
 // Other frameworks (ASP.NET Core, …): verifier.VerifyAsync(method, inbox, HeaderMap.From(headers), body)
 @@@ access-request
-var policy = new AccessPolicy(
+var permission = new Permission(
     actions: [Lws.Actions.Read, Lws.Actions.Create],
     assignee: "https://id.example/agent",
-    target: AccessTarget.StorageResources(container),
+    targets: [AccessTarget.Collection(container)],   // the container and everything in it
     constraints:
     [
         Constraint.Purpose(new Uri("https://purpose.example/collaboration")),
         Constraint.NotAfter(new DateTimeOffset(2026, 12, 31, 23, 59, 59, TimeSpan.Zero)),
     ]);
-var request = new AccessRequest(storage.Id, [policy], inbox: new Uri("https://id.example/agent/inbox/"));
+var request = new AccessRequest(storage.Id, [new AccessPolicy([permission])], inbox: new Uri("https://id.example/agent/inbox/"));
 Uri requests = storage.AccessRequestService?.ServiceEndpoint ?? throw new InvalidOperationException("no access request service");
 Uri requestUrl = await client.RequestAccessAsync(requests, request);
 
 await foreach (ContainedResource r in client.ListAccessRequestsAsync(requests)) Console.WriteLine(r.Id);
 AccessRequest pending = await client.GetAccessRequestAsync(requestUrl);
-Console.WriteLine(string.Join(", ", pending.Access[0].Actions));
+Console.WriteLine(string.Join(", ", pending.Access[0].Permissions[0].Actions));
 await client.CancelAccessRequestAsync(requestUrl);
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it (the assigner).
 AccessRequest pending = await client.GetAccessRequestAsync(requestUrl);
 Uri grants = storage.AccessGrantService?.ServiceEndpoint ?? throw new InvalidOperationException("no access grant service");
-Uri grantUrl = await client.GrantAccessAsync(grants, AccessGrant.Approving(pending));
+Uri grantUrl = await client.GrantAccessAsync(grants, AccessGrant.Approving(pending, "https://id.example/owner"));
 
 await foreach (ContainedResource g in client.ListAccessGrantsAsync(grants)) Console.WriteLine(g.Id);
 await client.RevokeAccessGrantAsync(grantUrl);   // the server withdraws the underlying permissions

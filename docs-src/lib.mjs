@@ -6,7 +6,7 @@ export const SITE = {
   version: "0.1.0",
   repo: "https://github.com/ebremer/lws-client",
   url: "https://ebremer.github.io/lws-client/",
-  specBaseline: "2026-12-14",
+  specBaseline: "2026-12-15",
 };
 
 /** Escape text for HTML element content and attribute values. */

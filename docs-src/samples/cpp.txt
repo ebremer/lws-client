@@ -365,10 +365,10 @@ int main() {
     // … route POST requests for the inbox path to handle_delivery(verifier, …) …
 }
 @@@ access-request
-lws::AccessPolicy policy{
+lws::Permission permission{
     .actions = {"read", "create"},
     .assignee = "https://id.example/agent",
-    .target = lws::AccessTarget{.type = "StorageResource", .values = {container}},
+    .targets = {lws::AccessTarget::collection(container)},   // the container and everything in it
     .constraints = {
         lws::Constraint::purpose("https://purpose.example/collaboration"),
         lws::Constraint::not_after("2026-12-31T23:59:59Z"),
@@ -377,20 +377,27 @@ lws::AccessPolicy policy{
 lws::AccessRequest request{
     .storage = storage.id,
     .inbox = "https://id.example/agent/inbox/",
-    .access = {policy},
+    .access = {lws::AccessPolicy{.permissions = {permission}}},
 };
 const std::string requests = storage.access_request_service()->service_endpoint;
 std::string request_url = client.request_access(requests, request);
 
 for (const auto& r : client.list_access_requests(requests)) std::cout << r.id << '\n';
 lws::AccessRequest pending = client.get_access_request(request_url);
-std::cout << pending.access.at(0).actions.size() << '\n';
+std::cout << pending.access.at(0).permissions.at(0).actions.size() << '\n';
 client.cancel_access_request(request_url);
 @@@ access-grant
-// A storage controller approves a request by recording a grant with the same policy model.
+// A storage controller approves a request by recording a grant: its policies become Agreements,
+// and every permission names the party granting it.
 lws::AccessRequest pending = client.get_access_request(request_url);
+std::vector<lws::AccessPolicy> policies;
+for (const lws::AccessPolicy& policy : pending.access) {
+    lws::AccessPolicy agreement{.permissions = policy.permissions};
+    for (lws::Permission& permission : agreement.permissions) permission.assigner = "https://id.example/owner";
+    policies.push_back(agreement);
+}
 const std::string grants = storage.access_grant_service()->service_endpoint;
-std::string grant_url = client.grant_access(grants, {.storage = pending.storage, .access = pending.access});
+std::string grant_url = client.grant_access(grants, {.storage = pending.storage, .access = policies});
 
 for (const auto& g : client.list_access_grants(grants)) std::cout << g.id << '\n';
 client.revoke_access_grant(grant_url);   // the server withdraws the underlying permissions
