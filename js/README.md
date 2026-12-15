@@ -4,14 +4,14 @@ A client for the **W3C Linked Web Storage (LWS)** protocol for browsers, Node.js
 Written in strict TypeScript, shipped as ESM with type declarations, and with **zero runtime
 dependencies** — it uses the platform's `fetch`, WebCrypto, `URL` and streams.
 
-It implements the LWS 1.0 specification family as of the drafts of 14 December 2026
-(`w3c/lws-protocol` dee55cc, the core editor's draft of 14 December 2026): the core protocol (storage
+It implements the LWS 1.0 specification family as of the drafts of 15 December 2026
+(`w3c/lws-protocol` c7e94f0, the core editor's draft of 15 December 2026): the core protocol (storage
 discovery, containers, CRUD, metadata in linkset and description resources, exposed metadata, JSON
 Patch, moving resources between containers),
 OAuth 2.0 token-exchange authorization discovered through protected resource metadata (RFC 9728)
-as the LWS OAuth Profile describes it, with the OpenID Connect, SAML 2.0 and self-signed
+as the LWS OAuth Profile describes it (the token's audience the `401`'s realm), with the OpenID Connect, SAML 2.0 and self-signed
 (controlled identifier / did:key) authentication suites, webhook notifications with RFC 9421
-signature verification, access requests/grants, and the Type Index / Type Search services (HTTP
+signature verification, access requests/grants with the ODRL access profile, and the Type Index / Type Search services (HTTP
 `QUERY`).
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS
@@ -82,7 +82,7 @@ More in [`examples/`](examples): `quickstart.mjs`, `self-signed-auth.mjs`,
 | Move | `move(resource, destination)` → `MoveResult` (`location`, `linkset`, `identifierPreserved`), `MoveCapability` |
 | Auth | `Authenticator` interface, `TokenExchangeAuthenticator`, `BearerTokenAuthenticator`, `OpenIdCredentials`, `SamlCredentials`, `SelfSignedCredentials` (ES256, EdDSA, did:key) |
 | Notifications | `subscribe`, `listSubscriptions`, `getSubscription`, `unsubscribe`, `parseNotification`, `WebhookVerifier`, `lws-client/node` handler |
-| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`, `Constraints` |
+| Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; ODRL policies of permissions with `AccessTarget` and `Constraints` |
 | Type services | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`, `TypeQuery` |
 | Primitives | `parseLinkHeader`, `formatLink`, `isOwnLink`, `parseWwwAuthenticate`, `ProtectedResourceMetadata`, structured fields (`parseDictionary`, …), `parseProblemDetails`, `JsonPatch`, `JsonPointer` |
 | Errors | `LwsError` → `HttpError` (`NotFoundError`, `ConflictError`, `PreconditionFailedError`, `UnauthorizedError`, …), `AuthenticationError`, `ProtocolError`, `SignatureVerificationError` |
@@ -128,19 +128,19 @@ if (storage.exposedMetadataCapability()?.exposes(title)) {
 
 ## Authentication
 
-On a `401` with `WWW-Authenticate: Bearer resource_metadata="…"`, the
-`TokenExchangeAuthenticator` follows the discovery of the LWS OAuth Profile: it
+On a `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"`, the
+`TokenExchangeAuthenticator` follows the LWS OAuth Profile (since 15 December 2026): it
 checks that the protected resource metadata (RFC 9728) is on the origin of the URL requested (the
-last hop's, after redirects),
-reads it and checks that it describes that very URL, reads the description of the storage the
-`401` links to (`rel="https://www.w3.org/ns/lws#storage"`) and checks that its root is on the same
-origin, then takes the first authorization server of the metadata that uses https and passes your
-filter. Only then does it fetch that server's metadata (`/.well-known/lws-configuration`),
-exchange a subject token from your credential provider for an access token for the storage
-(RFC 8693), cache it per (authorization server, storage) and retry with it. Later requests inside
-the storage or its root send the token immediately; elsewhere their `401` reuses it. A `401` that fails a check gets no token, and
-costs the client none. The `as_uri`/`realm` challenge of earlier drafts is still followed, with
-its realm check. Metadata, storage description and token requests never follow a redirect.
+last hop's, after redirects), reads it and checks that it describes that very URL, then takes the
+first authorization server of the metadata that uses https and passes your filter. Only then does it
+fetch that server's metadata (`/.well-known/lws-configuration`), exchange a subject token from your
+credential provider for an access token for the URL requested (RFC 8693, `resource` per RFC 8707),
+check that the token's `aud` includes the realm (it presents no other), cache it per (authorization
+server, realm) and retry with it. Later requests inside the realm send the token immediately;
+elsewhere their `401` asks for a token of their own. A `401` that fails a check gets no token, and
+costs the client none. The challenges of earlier drafts are still followed: `resource_metadata`
+without a realm (the token for the storage the `401` links to, whose root must be on the same origin)
+and `as_uri`/`realm`. Metadata, storage description and token requests never follow a redirect.
 
 ```ts
 // OpenID Connect: pass the ID token you obtained with your OIDC library (or a callback).
@@ -154,12 +154,35 @@ const pair = await importKeyPair(privateJwk);
 console.log(controlledIdentifierDocument("https://bot.example/agent", pair.publicJwk, "key-1"));
 new TokenExchangeAuthenticator(SelfSignedCredentials.forAgent("https://bot.example/agent", pair, "key-1"));
 
-// Restrict which authorization servers may receive your credentials (and for which storages):
-new TokenExchangeAuthenticator(creds, { authorizationServerFilter: (issuer, storage) => issuer === "https://as.example" });
+// Restrict which authorization servers may receive your credentials (and for which realms or storages):
+new TokenExchangeAuthenticator(creds, { authorizationServerFilter: (issuer, realm) => issuer === "https://as.example" });
 ```
 
 Plain `http` authorization servers are refused except on loopback hosts (or with
 `allowInsecureHttp`). Implement `Authenticator` yourself for other schemes (cookies, DPoP…).
+
+## Access requests and grants
+
+Each policy of an access request is an ODRL `Request`, and each policy of a grant an `Agreement`, made of
+permissions (the LWS ODRL Access Profile). A target is a single resource or a container with everything
+in it, optionally narrowed by refinements:
+
+```ts
+await client.requestAccess(storage.accessRequestService()!, {
+  storage: storage.id,
+  access: [{
+    permissions: [{
+      actions: [Action.READ],
+      assignee: "https://id.example/agent",
+      targets: [AccessTarget.collection(photos, Constraints.formatAnyOf(["image/jpeg", "image/png"]))],
+      constraints: [Constraints.purpose("https://purpose.example/research"), Constraints.notAfter(new Date("2027-06-01"))],
+    }],
+  }],
+});
+```
+
+A grant's permissions also name their `assigner`. Policies of the drafts before 15 December 2026 still parse,
+as one permission each.
 
 ## Webhooks
 

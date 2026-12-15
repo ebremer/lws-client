@@ -16,6 +16,8 @@ import {
   LwsType,
   MoveCapability,
   ExposedMetadataCapability,
+  AccessTarget,
+  ODRL_PROFILE,
 } from "../src/index.js";
 import { movePatch, readMoveResult } from "../src/models/move.js";
 import { fixture } from "./support/fixtures.js";
@@ -51,7 +53,7 @@ describe("StorageDescription — responses/storage-description.json", () => {
     assert.equal(custom.id, e.customService.id);
     assert.equal(custom.serviceEndpoint, e.customService.serviceEndpoint);
     assert.ok(sd.service("https://www.w3.org/ns/lws#StorageRoot"), "full IRI matches short term");
-    assert.deepEqual(sd.accessGrantService()?.conformsTo, ["https://www.w3.org/ns/lws#AccessProfile"]);
+    assert.deepEqual(sd.accessGrantService()?.conformsTo, ["https://www.w3.org/TR/lws10-odrl-profile/"]);
   });
 
   const moveOf = (m: MoveCapability | undefined): unknown =>
@@ -278,15 +280,54 @@ describe("Moves — move.json", () => {
 describe("Access requests and grants — responses/access.json", () => {
   const fx = fixture("responses/access.json");
 
+  /** The first policy and its first permission, in the shape of the fixture's expectations. */
+  const describeDocument = (doc: AccessRequest | AccessGrant): unknown => {
+    const policy = doc.access[0]!;
+    const permission = policy.permissions[0]!;
+    return {
+      id: doc.id ?? null,
+      types: doc.types,
+      storage: doc.storage,
+      inbox: doc.inbox ?? null,
+      policyTypes: policy.types,
+      uid: policy.uid ?? null,
+      profile: policy.profile ?? null,
+      actions: permission.actions,
+      assignee: permission.assignee,
+      assigner: permission.assigner ?? null,
+      targets: permission.targets.map((t) => ({
+        collection: AccessTarget.isCollection(t),
+        resource: t.resource ?? null,
+        source: t.source ?? null,
+        refinements: (t.refinements ?? []).map((r) => [r.leftOperand, r.operator]),
+      })),
+      constraints: (permission.constraints ?? []).map((c) => [c.leftOperand, c.operator]),
+    };
+  };
+
   test("parse request and grant", () => {
-    const req = AccessRequest.parse(fx.request);
-    assert.equal(req.storage, "https://storage.example/");
-    assert.equal(req.inbox, "https://id.example/agent/inbox/");
-    assert.deepEqual(req.access[0]!.actions, ["read", "create"]);
-    assert.equal(req.access[0]!.constraints?.length, 2);
-    const grant = AccessGrant.parse(fx.grant);
-    assert.deepEqual(grant.access[0]!.constraints![0]!.rightOperand, ["image/jpeg", "image/png"]);
+    assert.deepEqual(describeDocument(AccessRequest.parse(fx.request)), fx.expected.request);
+    assert.deepEqual(describeDocument(AccessGrant.parse(fx.grant)), fx.expected.grant);
     assert.throws(() => AccessGrant.parse(fx.request), ProtocolError);
+  });
+
+  test("round trip", () => {
+    assert.deepEqual(AccessRequest.parse(fx.request).toJSON(), fx.request);
+    assert.deepEqual(AccessGrant.parse(fx.grant).toJSON(), fx.grant);
+  });
+
+  test("a request of the drafts before 15 December 2026", () => {
+    const earlier = AccessRequest.parse(fx.earlierDrafts.request);
+    assert.deepEqual(describeDocument(earlier), fx.earlierDrafts.expected);
+    const written = earlier.toJSON() as { access: { type: string[]; profile: string; permission: unknown[] }[] };
+    assert.deepEqual(written.access[0]!.type, ["Request"], "written again in the new shape");
+    assert.equal(written.access[0]!.profile, ODRL_PROFILE);
+    assert.equal(written.access[0]!.permission.length, 1);
+  });
+
+  test("factories", () => {
+    const factories = Constraints as unknown as Record<string, (arg: unknown) => unknown>;
+    for (const f of fx.factories) assert.deepEqual(factories[f.factory]!(f.args[0]), f.json, f.factory);
   });
 
   test("builder output equals the fixture", () => {
@@ -295,23 +336,29 @@ describe("Access requests and grants — responses/access.json", () => {
       inbox: "https://id.example/agent/inbox/",
       access: [
         {
-          actions: [Action.READ, Action.CREATE],
-          assignee: "https://id.example/agent",
-          target: { type: "StorageResource", values: ["https://storage.example/root/projects/"] },
-          constraints: [Constraints.purpose("https://purpose.example/collaboration"), Constraints.notAfter(new Date("2026-06-09T10:00:00Z"))],
+          uid: "https://id.example/agent/requests/1#policy",
+          permissions: [
+            {
+              actions: [Action.READ, Action.CREATE],
+              assignee: "https://id.example/agent",
+              targets: [AccessTarget.collection("https://storage.example/root/projects/")],
+              constraints: [Constraints.purpose("https://purpose.example/collaboration"), Constraints.notAfter(new Date("2026-06-09T10:00:00Z"))],
+            },
+          ],
         },
       ],
     });
     assert.deepEqual(req.toJSON(), fx.request);
-    assert.deepEqual(AccessGrant.parse(fx.grant).toJSON(), fx.grant);
   });
 
   test("validation", () => {
     assert.throws(() => new AccessRequest({ storage: "", access: [] }), TypeError);
-    assert.throws(
-      () => new AccessGrant({ storage: "https://s.example/", access: [{ actions: [], assignee: "x" }] }).toJSON(),
-      TypeError,
-    );
+    const target = [AccessTarget.resource("https://s.example/a")];
+    assert.throws(() => new AccessGrant({ storage: "https://s.example/", access: [{ permissions: [] }] }).toJSON(), TypeError);
+    assert.throws(() => new AccessGrant({ storage: "https://s.example/", access: [{ permissions: [{ actions: [], assignee: "x", assigner: "y", targets: target }] }] }).toJSON(), TypeError);
+    assert.throws(() => new AccessGrant({ storage: "https://s.example/", access: [{ permissions: [{ actions: ["read"], assignee: "x", targets: target }] }] }).toJSON(), TypeError, "a grant needs an assigner");
+    assert.throws(() => new AccessRequest({ storage: "https://s.example/", access: [{ permissions: [{ actions: ["read"], assignee: "x", targets: [] }] }] }).toJSON(), TypeError);
+    assert.ok(new AccessRequest({ storage: "https://s.example/", access: [{ permissions: [{ actions: ["read"], assignee: "x", targets: target }] }] }).toJSON());
   });
 });
 

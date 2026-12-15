@@ -40,6 +40,8 @@ import {
   StorageDescription,
   AccessRequest,
   Constraints,
+  AccessTarget,
+  ODRL_PROFILE,
 } from "../src/index.js";
 import { FakeServer, json } from "./support/fake-fetch.js";
 import { fixture } from "./support/fixtures.js";
@@ -780,6 +782,7 @@ describe("authorization discovery — conformance/fixtures/discovery.json", () =
     test(c.name, async () => {
       const seen: { url: string; method: string; authorization: string | undefined; body: string }[] = [];
       let k: any;
+      let accessToken = "";
       let later = false;
       const server = createServer(async (req, res) => {
         const url = `http://${req.headers.host}${req.url}`;
@@ -788,9 +791,9 @@ describe("authorization discovery — conformance/fixtures/discovery.json", () =
         if (later) {
           res.writeHead(200, { "content-type": "text/plain" }).end("ok");
         } else if (req.method === "POST" && url === k.tokenEndpoint) {
-          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(fx.tokenResponse));
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ...fx.tokenResponse, access_token: accessToken }));
         } else if (url === k.request) {
-          if (req.headers.authorization === "Bearer token-1") res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+          if (req.headers.authorization === `Bearer ${accessToken}`) res.writeHead(200, { "content-type": "text/plain" }).end("ok");
           else res.writeHead(401, k.challenge).end();
         } else if (req.method === "GET" && k.documents[url]) {
           const doc = k.documents[url];
@@ -805,6 +808,11 @@ describe("authorization discovery — conformance/fixtures/discovery.json", () =
       const B = `http://localhost:${port}`;
       k = JSON.parse(JSON.stringify(c).replaceAll("{A}", A).replaceAll("{B}", B));
       k.tokenEndpoint = `${A}/as/token`;
+      // The case's access token: its own, a JWT of its claims (signature "c2ln", not checked by clients), or token-1.
+      const b64 = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url");
+      accessToken =
+        k.accessToken ??
+        (k.accessTokenClaims ? `${b64({ alg: "ES256", typ: "at+jwt" })}.${b64(k.accessTokenClaims)}.c2ln` : fx.tokenResponse.access_token);
       const fetched: string[] = [];
       const recording: typeof fetch = (input, init) => {
         fetched.push(input instanceof Request ? input.url : String(input));
@@ -829,7 +837,7 @@ describe("authorization discovery — conformance/fixtures/discovery.json", () =
           await (await client.read(t.request)).text();
           const last = seen.at(-1)!;
           assert.equal(last.url, t.request);
-          assert.equal(last.authorization === "Bearer token-1", t.sendsToken, `${t.request} ${t.sendsToken ? "gets" : "does not get"} the token`);
+          assert.equal(last.authorization === `Bearer ${accessToken}`, t.sendsToken, `${t.request} ${t.sendsToken ? "gets" : "does not get"} the token`);
         }
       } finally {
         server.closeAllConnections();
@@ -879,12 +887,21 @@ describe("notifications, access and type services", () => {
     const client = new LwsClient({ fetch: server.fetch });
     const url = await client.requestAccess(`${S}/access/requests/`, {
       storage: "https://storage.example/",
-      access: [{ actions: ["read"], assignee: "https://id.example/agent", constraints: [Constraints.purpose("https://purpose.example/x")] }],
+      access: [
+        {
+          permissions: [
+            { actions: ["read"], assignee: "https://id.example/agent", targets: [AccessTarget.resource(`${S}/a`)], constraints: [Constraints.purpose("https://purpose.example/x")] },
+          ],
+        },
+      ],
     });
     assert.equal(url, `${S}/access/requests/1`);
     const sent = JSON.parse(server.requests[0]!.body);
     assert.deepEqual(sent.type, ["AccessRequest"]);
-    assert.deepEqual(sent["@context"], ["https://www.w3.org/ns/lws/v1"]);
+    assert.deepEqual(sent["@context"], ["https://www.w3.org/ns/lws/v1", "https://www.w3.org/ns/lws/odrl/v1"]);
+    assert.deepEqual(sent.access[0].type, ["Request"]);
+    assert.equal(sent.access[0].profile, ODRL_PROFILE);
+    assert.equal(sent.access[0].permission[0].target, `${S}/a`);
     assert.equal(server.requests[0]!.headers.get("content-type"), 'application/ld+json; profile="https://www.w3.org/ns/lws/v1"');
     const req = await client.getAccessRequest(url);
     assert.equal(server.requests.at(-1)!.headers.get("accept"), LWS_JSONLD_ACCEPT);

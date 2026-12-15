@@ -19,6 +19,8 @@ import {
   NotFoundError,
   PreconditionFailedError,
   Constraints,
+  AccessTarget,
+  ODRL_PROFILE,
   MediaType,
   type Notification,
   type ContainedResource,
@@ -143,20 +145,27 @@ test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_T
   }
 
   // 12. Access requests / grants
-  const policy = {
+  const permission = {
     actions: ["read"],
     assignee: credentials.agent,
-    target: { type: "StorageResource", values: [C] },
+    targets: [AccessTarget.collection(C)],
     constraints: [Constraints.purpose("https://purpose.example/collaboration")],
   };
-  const reqUrl = await client.requestAccess(storage.accessRequestService()!, { storage: `${base}/`, access: [policy] });
+  const reqUrl = await client.requestAccess(storage.accessRequestService()!, { storage: `${base}/`, access: [{ permissions: [permission] }] });
   const ar = await client.getAccessRequest(reqUrl);
-  assert.equal(ar.access[0]!.assignee, credentials.agent);
+  assert.equal(ar.access[0]!.profile, ODRL_PROFILE);
+  assert.equal(ar.access[0]!.permissions[0]!.assignee, credentials.agent);
+  assert.equal(ar.access[0]!.permissions[0]!.targets[0]!.source, C);
   const reqs: string[] = [];
   for await (const r of client.listAccessRequests(storage.accessRequestService()!)) reqs.push(r.id);
   assert.ok(reqs.includes(reqUrl));
-  const grantUrl = await client.grantAccess(storage.accessGrantService()!, { storage: `${base}/`, access: [policy] });
-  assert.deepEqual((await client.getAccessGrant(grantUrl)).access[0]!.actions, ["read"]);
+  const grantUrl = await client.grantAccess(storage.accessGrantService()!, {
+    storage: `${base}/`,
+    access: [{ permissions: [{ ...permission, assigner: credentials.agent }] }],
+  });
+  const ag = await client.getAccessGrant(grantUrl);
+  assert.deepEqual(ag.access[0]!.types, ["Agreement"]);
+  assert.deepEqual(ag.access[0]!.permissions[0]!.actions, ["read"]);
   await client.revokeAccessGrant(grantUrl);
   await client.cancelAccessRequest(reqUrl);
 

@@ -79,9 +79,10 @@ export {
 export {
   AccessRequest,
   AccessGrant,
+  AccessTarget,
   Constraints,
   type AccessPolicy,
-  type AccessTarget,
+  type Permission,
   type Constraint,
   type AccessDocumentInit,
 } from "./models/access.js";

@@ -119,15 +119,35 @@ export const WELL_KNOWN_OAUTH_PROTECTED_RESOURCE = "/.well-known/oauth-protected
 /** CID service type pointing at an agent's OpenID provider. */
 export const OPENID_PROVIDER_SERVICE = "https://www.w3.org/ns/lws#OpenIdProvider";
 
-/** The ODRL-based LWS access profile. */
+/** The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`. */
+export const ODRL_PROFILE = "https://www.w3.org/TR/lws10-odrl-profile/";
+/** The JSON-LD context of the LWS ODRL Access Profile. */
+export const ODRL_CONTEXT = "https://www.w3.org/ns/lws/odrl/v1";
+/**
+ * The access profile of the drafts before 15 December 2026.
+ * @deprecated Use {@link ODRL_PROFILE}.
+ */
 export const ACCESS_PROFILE = "https://www.w3.org/ns/lws#AccessProfile";
 
-/** Document types of access requests, grants and policies. */
+/** Document types of access requests and grants, and of their policies and targets. */
 export const AccessType = {
   REQUEST: "AccessRequest",
   GRANT: "AccessGrant",
+  /** An ODRL policy in an access request. */
+  ODRL_REQUEST: "Request",
+  /** An ODRL policy in an access grant. */
+  AGREEMENT: "Agreement",
+  /** A container target with its members. */
+  ASSET_COLLECTION: "AssetCollection",
+  /**
+   * The policy type of the drafts before 15 December 2026, still read.
+   * @deprecated Policies are now ODRL `Request` and `Agreement` policies.
+   */
   POLICY: "AccessPolicy",
 } as const;
+
+/** The datatype of a `dateTime` constraint's right operand. */
+export const XSD_DATE_TIME = "xsd:dateTime";
 
 /** Access actions. */
 export const Action = {
