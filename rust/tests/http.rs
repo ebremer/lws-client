@@ -1514,6 +1514,8 @@ struct CaseOrigin {
     documents: std::collections::HashMap<String, ResponseTemplate>,
     then: Vec<String>,
     token: Option<ResponseTemplate>,
+    /// The case's access token, which the request carries on its retry.
+    access_token: String,
 }
 
 impl wiremock::Respond for CaseOrigin {
@@ -1526,7 +1528,9 @@ impl wiremock::Respond for CaseOrigin {
             };
         }
         if self.request.as_deref() == Some(p) {
-            if header_str(req, "authorization") == Some("Bearer token-1") {
+            if header_str(req, "authorization")
+                == Some(format!("Bearer {}", self.access_token).as_str())
+            {
                 return ResponseTemplate::new(200).set_body_string("ok");
             }
             let mut r = ResponseTemplate::new(401);
@@ -1566,6 +1570,30 @@ async fn discovery_fixture() {
                 .map(|(s, _)| (s, u.path().to_owned()))
         };
         let request = fill_url(&case["request"]);
+        // The case's access token: its own, a JWT of its claims (signature "c2ln", not checked
+        // by clients), or the fixture's token-1.
+        let access_token = if let Some(t) = case["accessToken"].as_str() {
+            t.to_owned()
+        } else if case["accessTokenClaims"].is_object() {
+            use base64::Engine as _;
+            let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+            let claims = case["accessTokenClaims"]
+                .to_string()
+                .replace("{A}", &ua)
+                .replace("{B}", &ub);
+            format!(
+                "{}.{}.c2ln",
+                b64(r#"{"alg":"ES256","typ":"at+jwt"}"#),
+                b64(&claims)
+            )
+        } else {
+            f["tokenResponse"]["access_token"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let mut token_response = f["tokenResponse"].clone();
+        token_response["access_token"] = json!(access_token);
         for (server, origin) in [(&a, &ua), (&b, &ub)] {
             let on_this = |u: &Url| u.origin().ascii_serialization() == *origin;
             let mut documents = std::collections::HashMap::new();
@@ -1598,7 +1626,7 @@ async fn discovery_fixture() {
                 .map(|u| u.path().to_owned())
                 .collect();
             let token = (server.uri() == ua)
-                .then(|| ResponseTemplate::new(200).set_body_json(f["tokenResponse"].clone()));
+                .then(|| ResponseTemplate::new(200).set_body_json(token_response.clone()));
             Mock::given(wiremock::matchers::any())
                 .respond_with(CaseOrigin {
                     request: on_this(&request).then(|| request.path().to_owned()),
@@ -1611,6 +1639,7 @@ async fn discovery_fixture() {
                     documents,
                     then,
                     token,
+                    access_token: access_token.clone(),
                 })
                 .mount(server)
                 .await;
@@ -1675,7 +1704,7 @@ async fn discovery_fixture() {
             let token = t["sendsToken"]
                 .as_bool()
                 .unwrap()
-                .then(|| "Bearer token-1".to_owned());
+                .then(|| format!("Bearer {access_token}"));
             assert_eq!(sent, [token], "{name}: {u}");
         }
     }
@@ -1805,20 +1834,38 @@ async fn subscriptions() {
 #[tokio::test]
 async fn access_requests_and_grants() {
     let server = MockServer::start().await;
+    let permission = Permission::builder("did:key:z6Mk")
+        .action("read")
+        .collection(format!("{}/root/", server.uri()), [])
+        .build()
+        .unwrap();
     let request = AccessRequest::builder(format!("{}/", server.uri()))
         .policy(
-            AccessPolicy::builder("did:key:z6Mk")
-                .action("read")
-                .target_resources([format!("{}/root/", server.uri())])
+            AccessPolicy::builder()
+                .permission(permission.clone())
                 .build()
                 .unwrap(),
         )
         .build()
         .unwrap();
+    assert!(
+        AccessGrant::builder(format!("{}/", server.uri()))
+            .policy(request.access[0].clone())
+            .build()
+            .is_err(),
+        "a grant's permissions name their assigner"
+    );
+    let mut granted = request.access[0].clone();
+    granted.permissions[0].assigner = Some("did:key:z6MkOwner".into());
     let grant = AccessGrant::builder(format!("{}/", server.uri()))
-        .policy(request.access[0].clone())
+        .policy(granted)
         .build()
         .unwrap();
+    assert_eq!(
+        grant.access[0].types,
+        ["Agreement"],
+        "the request's ODRL type gives way"
+    );
     Mock::given(method("POST"))
         .and(path("/requests/"))
         .respond_with(ResponseTemplate::new(201).insert_header("location", "/requests/1"))

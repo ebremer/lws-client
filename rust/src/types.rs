@@ -52,21 +52,3 @@ pub(crate) fn string_list(value: Option<&Value>) -> Vec<String> {
         _ => Vec::new(),
     }
 }
-
-/// Serde helper: deserialize a string or an array of strings into a `Vec<String>`.
-pub(crate) fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    use serde::Deserialize;
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<String>),
-    }
-    Ok(match OneOrMany::deserialize(deserializer)? {
-        OneOrMany::One(s) => vec![s],
-        OneOrMany::Many(v) => v,
-    })
-}

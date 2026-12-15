@@ -170,14 +170,47 @@ impl TokenResponse {
     }
 }
 
-fn jwt_exp(token: &str) -> Option<i64> {
+/// The payload of a compact JWT, decoded without verifying it.
+fn jwt_payload(token: &str) -> Option<Value> {
     use base64::Engine as _;
-    let payload = token.split('.').nth(1)?;
+    let mut parts = token.split('.');
+    let (_, payload, _, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT
         .decode(payload)
         .ok()?;
-    let v: Value = serde_json::from_slice(&bytes).ok()?;
-    v.get("exp")?.as_i64()
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn jwt_exp(token: &str) -> Option<i64> {
+    jwt_payload(token)?.get("exp")?.as_i64()
+}
+
+/// `true` when the `aud` of the access token (a JWT, decoded without verifying it) includes
+/// `realm`, compared as protected resource metadata's `resource` is with the URL requested (see
+/// [`same_resource`]). A token that is not a JWT, or has no `aud`, does not.
+///
+/// ```
+/// use lws_client::auth::audience_includes;
+/// use url::Url;
+/// let jwt = "e30.eyJhdWQiOlsiaHR0cHM6Ly9zLmV4YW1wbGUvcjEiXX0.c2ln"; // {"aud":["https://s.example/r1"]}
+/// assert!(audience_includes(jwt, &Url::parse("https://s.example/r1").unwrap()));
+/// assert!(!audience_includes(jwt, &Url::parse("https://s.example/r2").unwrap()));
+/// assert!(!audience_includes("opaque", &Url::parse("https://s.example/r1").unwrap()));
+/// ```
+pub fn audience_includes(access_token: &str, realm: &Url) -> bool {
+    let Some(payload) = jwt_payload(access_token) else {
+        return false;
+    };
+    match payload.get("aud") {
+        Some(Value::String(aud)) => same_resource(realm, aud),
+        Some(Value::Array(auds)) => auds
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|aud| same_resource(realm, aud)),
+        _ => false,
+    }
 }
 
 /// An access token obtained by token exchange.
@@ -189,12 +222,13 @@ pub struct AccessToken {
     pub expires_at: SystemTime,
     /// Issuing authorization server.
     pub issuer: String,
-    /// The storage the token is for (its audience): the token request's `resource`.
+    /// The token's audience: the realm URI of the `401` (the LWS OAuth Profile since 15 December
+    /// 2026), or the storage of the drafts before (the token request's `resource` then).
     pub storage: String,
     /// Where the token is sent ahead: URLs inside any of these, each treated as a directory (see
-    /// [`realm_contains`]). The storage and its root, or the realm of a challenge of the drafts
-    /// before 19 October 2026. Elsewhere it goes only in the retry of a request whose `401`
-    /// named its issuer and storage and passed the checks.
+    /// [`realm_contains`]). The realm, or the storage and its root. Elsewhere it goes only in the
+    /// retry of a request whose `401` named its issuer and realm (or storage) and passed the
+    /// checks.
     pub scopes: Vec<Url>,
 }
 
@@ -329,12 +363,24 @@ fn same_issuer(a: &str, b: &str) -> bool {
 
 type AsFilter = Arc<dyn Fn(&Url, &Url) -> bool + Send + Sync>;
 
-/// What a `401` names, once checked: the authorization server to ask, the storage the token is
-/// for, and where the token is sent ahead.
+/// What a `401` names, once checked: the authorization server to ask, the token's audience (the
+/// realm URI or the storage), the token request's `resource`, the realm to check the token's
+/// `aud` against (the realm flow only), and where the token is sent ahead.
 struct Discovery {
     issuer: String,
     storage: String,
+    resource: String,
+    realm: Option<Url>,
     scopes: Vec<Url>,
+}
+
+impl Discovery {
+    /// Whether a cached token for this issuer and audience may serve the `401` of `url` without
+    /// a token request: always in the storage flow, only inside the realm in the realm flow, since
+    /// the authorization server's mapping of the URL to the realm is half of the realm binding.
+    fn reusable_for(&self, url: &Url) -> bool {
+        self.realm.is_none() || self.scopes.iter().any(|s| realm_contains(s, url))
+    }
 }
 
 struct Inner {
@@ -352,13 +398,16 @@ struct Inner {
     exchange_lock: tokio::sync::Mutex<()>,
 }
 
-/// The LWS authorization flow: on a `401` with `WWW-Authenticate: Bearer resource_metadata=…`,
-/// fetch the protected resource metadata (RFC 9728) it names and the description of the storage
-/// the `401` links to, check both against the URL requested (the LWS OAuth Profile, `lws10-oauth`,
-/// "Discovery Validation by a Client"), fetch the authorization server metadata, exchange a subject token from the
-/// [`CredentialProvider`] for an access token to the storage (RFC 8693), cache it per
-/// (issuer, storage) and retry. The `Bearer as_uri=…, realm=…` challenge of the drafts before
-/// 19 October 2026 is still followed, after its realm check.
+/// The LWS authorization flow (the LWS OAuth Profile, `lws10-oauth`, since 15 December 2026): on a
+/// `401` with `WWW-Authenticate: Bearer realm=…, resource_metadata=…`, fetch the protected
+/// resource metadata (RFC 9728) it names and check it against the URL requested ("Discovery
+/// Validation by a Client"), fetch the authorization server metadata, exchange a subject token from
+/// the [`CredentialProvider`] for an access token for the URL requested (RFC 8693, `resource` per
+/// RFC 8707), check that the token's `aud` includes the realm, cache it per (issuer, realm) and
+/// retry. A challenge with `resource_metadata` and no `realm` is followed as the drafts from
+/// 19 October to 14 December 2026 had it (the storage the `401` links to, its root on the origin
+/// requested, a token for the storage), and the `Bearer as_uri=…, realm=…` challenge of the drafts
+/// before 19 October 2026 after its realm check.
 ///
 /// Cheap to clone (shared cache).
 ///
@@ -656,9 +705,76 @@ impl TokenExchangeAuthenticator {
         Ok(description)
     }
 
-    /// Steps 2–9 of the flow for a challenge with `resource_metadata`: the three discovery checks
-    /// against the URL requested, then the first authorization server that passes the transport
-    /// check and the filter.
+    /// The metadata origin check and the protected resource metadata of a challenge with
+    /// `resource_metadata`, checked against the URL requested.
+    async fn checked_metadata(
+        &self,
+        request: &Url,
+        resource_metadata: &str,
+    ) -> Result<(Url, ProtectedResourceMetadata)> {
+        let metadata_url = request.join(resource_metadata).map_err(|e| {
+            Error::authentication(format!(
+                "invalid resource_metadata {resource_metadata:?}: {e}"
+            ))
+        })?;
+        if !same_origin(&metadata_url, request) {
+            return Err(Error::authentication(format!(
+                "protected resource metadata {metadata_url} is not on the origin of {request}"
+            )));
+        }
+        let metadata = self
+            .fetch_protected_resource_metadata(&metadata_url)
+            .await?;
+        if !same_resource(request, &metadata.resource) {
+            return Err(Error::authentication(format!(
+                "protected resource metadata {metadata_url} describes {}, not {request}",
+                metadata.resource
+            )));
+        }
+        Ok((metadata_url, metadata))
+    }
+
+    /// The realm flow (steps R1–R3): the realm, an absolute URI; the metadata's origin and the
+    /// resource it describes; then the first authorization server that passes the transport check
+    /// and the filter. No storage description is read, the token request names the URL
+    /// requested, and the token's audience is checked against the realm once it is issued.
+    async fn discover_realm(
+        &self,
+        request: &Url,
+        resource_metadata: &str,
+        realm: &str,
+    ) -> Result<Discovery> {
+        let realm_url = Url::parse(realm).map_err(|e| {
+            Error::authentication(format!(
+                "the realm {realm:?} of the 401 of {request} is not an absolute URI: {e}"
+            ))
+        })?;
+        let (metadata_url, metadata) = self.checked_metadata(request, resource_metadata).await?;
+        let mut refusals = Vec::new();
+        for issuer in &metadata.authorization_servers {
+            match self.check_issuer(issuer, &realm_url) {
+                Ok(()) => {
+                    return Ok(Discovery {
+                        issuer: issuer.clone(),
+                        storage: realm.to_owned(),
+                        resource: request.as_str().to_owned(),
+                        realm: Some(realm_url.clone()),
+                        scopes: vec![realm_url],
+                    });
+                }
+                Err(e) => refusals.push(e.to_string()),
+            }
+        }
+        Err(Error::authentication(format!(
+            "no usable authorization server in {metadata_url}: {}",
+            refusals.join("; ")
+        )))
+    }
+
+    /// Steps 2–9 of the storage flow (a challenge with `resource_metadata` and no `realm`, the
+    /// drafts from 19 October to 14 December 2026): the three discovery checks against the URL
+    /// requested, then the first authorization server that passes the transport check and the
+    /// filter.
     async fn discover(
         &self,
         request: &Url,
@@ -712,6 +828,8 @@ impl TokenExchangeAuthenticator {
                     return Ok(Discovery {
                         issuer: issuer.clone(),
                         storage: storage.as_str().to_owned(),
+                        resource: storage.as_str().to_owned(),
+                        realm: None,
                         scopes: vec![storage.clone(), root.clone()],
                     });
                 }
@@ -740,6 +858,8 @@ impl TokenExchangeAuthenticator {
         Ok(Discovery {
             issuer: as_uri.to_owned(),
             storage: realm.to_owned(),
+            resource: realm.to_owned(),
+            realm: None,
             scopes: vec![realm_url],
         })
     }
@@ -753,12 +873,15 @@ impl TokenExchangeAuthenticator {
         let discovery = Discovery {
             issuer: issuer.to_owned(),
             storage: storage.to_owned(),
+            resource: storage.to_owned(),
+            realm: None,
             scopes: vec![storage_url],
         };
         self.request_token(&metadata, &discovery).await
     }
 
-    /// Steps 11–13: the subject token, the token request and the cache.
+    /// Steps 11–13 (R4–R7): the subject token, the token request, the audience check of the realm
+    /// flow and the cache.
     async fn request_token(
         &self,
         metadata: &Arc<AuthorizationServerMetadata>,
@@ -781,7 +904,7 @@ impl TokenExchangeAuthenticator {
         let subject_token = provider.subject_token(&ctx).await?;
         let form = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", oauth::GRANT_TYPE_TOKEN_EXCHANGE)
-            .append_pair("resource", &discovery.storage)
+            .append_pair("resource", &discovery.resource)
             .append_pair("subject_token", &subject_token)
             .append_pair("subject_token_type", provider.token_type())
             .finish();
@@ -826,6 +949,16 @@ impl TokenExchangeAuthenticator {
                 "unsupported token_type {:?}",
                 response.token_type
             )));
+        }
+        // The audience check (client MUST): a token whose aud does not include the realm is neither
+        // presented nor cached.
+        if let Some(realm) = &discovery.realm {
+            if !audience_includes(&response.access_token, realm) {
+                return Err(Error::authentication(format!(
+                    "the access token from {} for {} is not for the realm {realm}",
+                    metadata.issuer, discovery.resource
+                )));
+            }
         }
         let token = AccessToken {
             expires_at: response.expires_at(SystemTime::now()),
@@ -900,14 +1033,23 @@ impl Authenticator for TokenExchangeAuthenticator {
                 .iter()
                 .filter_map(|v| v.to_str().ok());
             let challenges = parse_www_authenticate(values);
-            // A challenge with resource_metadata is never read as one of the earlier drafts.
+            // A challenge with resource_metadata is never read as one of the drafts before
+            // 19 October 2026; with a realm it is the realm flow's.
             let discovery = if let Some(c) = challenges
                 .iter()
                 .find(|c| c.is_bearer() && c.resource_metadata().is_some())
             {
                 let resource_metadata = c.resource_metadata().unwrap_or_default();
-                self.discover(&request.url, resource_metadata, response)
-                    .await?
+                match c.realm() {
+                    Some(realm) => {
+                        self.discover_realm(&request.url, resource_metadata, realm)
+                            .await?
+                    }
+                    None => {
+                        self.discover(&request.url, resource_metadata, response)
+                            .await?
+                    }
+                }
             } else if let Some(c) = challenges
                 .iter()
                 .find(|c| c.is_bearer() && c.as_uri().is_some() && c.realm().is_some())
@@ -929,10 +1071,12 @@ impl Authenticator for TokenExchangeAuthenticator {
                 self.invalidate(sent, &discovery);
             }
             // A cached token for the same issuer and storage is reused: another task may have
-            // obtained it while we waited, or the request lies outside its scope.
+            // obtained it while we waited, or (in the storage flow) the request lies outside its
+            // scope. A token for a realm is reused only inside the realm.
             let cached = self
                 .token_for(&discovery.issuer, &discovery.storage)
-                .filter(|t| sent.as_deref() != Some(&format!("Bearer {}", t.token)));
+                .filter(|t| sent.as_deref() != Some(&format!("Bearer {}", t.token)))
+                .filter(|_| discovery.reusable_for(&request.url));
             if cached.is_none() {
                 self.request_token(&metadata, &discovery).await?;
             }

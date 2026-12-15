@@ -132,16 +132,30 @@ pub mod oauth {
     pub const OPENID_PROVIDER_SERVICE: &str = "https://www.w3.org/ns/lws#OpenIdProvider";
 }
 
-/// Access requests and grants (ODRL-based access profile).
+/// Access requests and grants (lws10-access), whose policies follow the LWS ODRL Access Profile
+/// (lws10-odrl-profile, an ODRL profile since 15 December 2026).
 pub mod access {
-    /// The LWS access profile identifier.
+    /// The LWS ODRL Access Profile: a policy's `profile`, and the access services' `conformsTo`.
+    pub const ODRL_PROFILE: &str = "https://www.w3.org/TR/lws10-odrl-profile/";
+    /// The JSON-LD context of the LWS ODRL Access Profile.
+    pub const ODRL_CONTEXT: &str = "https://www.w3.org/ns/lws/odrl/v1";
+    /// The access profile of the drafts before 15 December 2026 (deprecated: use
+    /// [`ODRL_PROFILE`]; still recognised).
     pub const ACCESS_PROFILE: &str = "https://www.w3.org/ns/lws#AccessProfile";
     /// Type of an access request document.
     pub const TYPE_ACCESS_REQUEST: &str = "AccessRequest";
     /// Type of an access grant document.
     pub const TYPE_ACCESS_GRANT: &str = "AccessGrant";
-    /// Type of an access policy.
+    /// Type of an ODRL policy in an access request.
+    pub const TYPE_REQUEST: &str = "Request";
+    /// Type of an ODRL policy in an access grant.
+    pub const TYPE_AGREEMENT: &str = "Agreement";
+    /// Type of a container target with its members.
+    pub const TYPE_ASSET_COLLECTION: &str = "AssetCollection";
+    /// Type of an access policy of the drafts before 15 December 2026 (deprecated; still read).
     pub const TYPE_ACCESS_POLICY: &str = "AccessPolicy";
+    /// The datatype of a `dateTime` constraint's right operand.
+    pub const XSD_DATE_TIME: &str = "xsd:dateTime";
     /// Read action (GET, HEAD).
     pub const ACTION_READ: &str = "read";
     /// Modify action (PUT, PATCH).

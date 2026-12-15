@@ -3,8 +3,10 @@
 //!
 //! An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 //! specifications (authentication suites, webhook notifications, Search and Type Index
-//! services), as of the Working Group drafts of 2026-12-14 (the core editor's draft of 14 December
-//! 2026: the Metadata section, description resources and exposed metadata).
+//! services), as of the Working Group drafts of 2026-12-15 (the core editor's draft of 15 December
+//! 2026: the Metadata section, description resources and exposed metadata; the LWS OAuth Profile,
+//! whose `401` names the realm that is the token's audience; and the LWS ODRL Access Profile, whose
+//! policies are ODRL `Request`s and `Agreement`s of permissions).
 //!
 //! | Area | Entry points |
 //! |---|---|
@@ -102,7 +104,7 @@ pub mod types;
 #[cfg(feature = "crypto")]
 pub mod webhook;
 
-pub use access::{AccessGrant, AccessPolicy, AccessRequest, AccessTarget, Constraint};
+pub use access::{AccessGrant, AccessPolicy, AccessRequest, AccessTarget, Constraint, Permission};
 #[cfg(feature = "crypto")]
 pub use auth::SelfSignedCredentials;
 pub use auth::{

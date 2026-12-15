@@ -116,11 +116,11 @@ async fn interop_scenario() -> Result<()> {
             .expect("ExposedMetadata capability")
             .exposes(DCT_TITLE)
     );
-    // The token came through the protected resource metadata: it is for the storage the 401
-    // linked to, and sent ahead to the storage and its root.
+    // The token came through the realm flow (the LWS OAuth Profile since 15 December 2026): its
+    // audience is the 401's realm, the storage's URI here, and it is sent ahead inside the realm.
     let token = auth.cached_token(&root).expect("a token for the root");
     assert_eq!(token.storage, storage_id);
-    assert_eq!(token.scopes, [storage.id.clone(), root.clone()]);
+    assert_eq!(token.scopes, std::slice::from_ref(&storage.id));
     let notifications = storage
         .notification_service()
         .expect("NotificationService")
@@ -339,32 +339,45 @@ async fn interop_scenario() -> Result<()> {
     );
     client.unsubscribe(&sub.subscription).await?;
 
-    // 12. Access requests and grants.
-    let policy = AccessPolicy::builder(agent.clone())
+    // 12. Access requests and grants: ODRL policies (lws10-odrl-profile).
+    let permission = Permission::builder(agent.clone())
         .action("read")
-        .target_resources([c.as_str()])
+        .collection(c.as_str(), [])
         .constraint(Constraint::purpose("https://purpose.example/interop"))
         .build()?;
     let request = AccessRequest::builder(storage.id.as_str())
-        .policy(policy.clone())
+        .policy(
+            AccessPolicy::builder()
+                .permission(permission.clone())
+                .build()?,
+        )
         .build()?;
     let req_url = client.request_access(&requests_svc, &request).await?;
     let fetched = client.get_access_request(&req_url).await?;
     assert_eq!(fetched.storage, request.storage);
     assert_eq!(fetched.access, request.access);
+    assert_eq!(
+        fetched.access[0].profile.as_deref(),
+        Some("https://www.w3.org/TR/lws10-odrl-profile/")
+    );
+    assert_eq!(
+        fetched.access[0].permissions[0].targets[0].source(),
+        Some(c.as_str())
+    );
     let listed: Vec<ContainedResource> = client
         .list_access_requests(&requests_svc)
         .try_collect()
         .await?;
     assert!(listed.iter().any(|m| m.id == req_url));
+    let mut granted = permission;
+    granted.assigner = Some(agent.clone());
     let grant = AccessGrant::builder(storage.id.as_str())
-        .policy(policy)
+        .policy(AccessPolicy::builder().permission(granted).build()?)
         .build()?;
     let grant_url = client.grant_access(&grants_svc, &grant).await?;
-    assert_eq!(
-        client.get_access_grant(&grant_url).await?.access,
-        grant.access
-    );
+    let fetched_grant = client.get_access_grant(&grant_url).await?;
+    assert_eq!(fetched_grant.access, grant.access);
+    assert_eq!(fetched_grant.access[0].types, ["Agreement"]);
     let grants: Vec<ContainedResource> =
         client.list_access_grants(&grants_svc).try_collect().await?;
     assert!(grants.iter().any(|m| m.id == grant_url));

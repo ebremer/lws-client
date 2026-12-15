@@ -3,9 +3,11 @@
 An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 specifications — authentication suites (OpenID Connect, SAML 2.0, self-signed controlled
 identifiers / `did:key`), webhook notifications, access requests/grants, and the Search and Type
-Index services — tracking the Working Group drafts as of **2026-12-14** (`w3c/lws-protocol` commit
-`dee55cc`: the core editor's draft of 14 December 2026, which gives metadata a section of its own,
-with each resource's linkset and description resources and the `ExposedMetadata` capability).
+Index services — tracking the Working Group drafts as of **2026-12-15** (`w3c/lws-protocol` commit
+`c7e94f0`: the core editor's draft of 15 December 2026, which gives metadata a section of its own,
+with each resource's linkset and description resources and the `ExposedMetadata` capability; the LWS
+OAuth Profile, whose `401` names the realm that is the access token's audience; and the LWS ODRL
+Access Profile, whose access policies are ODRL `Request` and `Agreement` policies of permissions).
 
 Part of the [lws-client](https://github.com/ebremer/lws-client) family (Java, JavaScript, C++, Rust,
 Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).
@@ -14,7 +16,8 @@ Go, Python). MIT licensed — see the repository [LICENSE](../LICENSE).
 * Request builders you can `.await` directly: `client.read(url).if_none_match(etag).await?`.
 * Lazy pagination as `futures` streams; every returned URL is absolute.
 * Automatic LWS OAuth 2.0 token exchange on `401`: authorization server discovery through protected
-  resource metadata (RFC 9728), checked against the URL requested; tokens cached per issuer and storage.
+  resource metadata (RFC 9728), checked against the URL requested; a token for that URL whose `aud`
+  must include the challenge's realm; tokens cached per issuer and realm.
 * Moving resources between containers (`move_resource`), with the storage's `MoveResource` capability.
 * Description resources (`description_url`, `read_description`) and exposed metadata in listings
   (`ContainedResource::properties`, the storage's `ExposedMetadata` capability).
@@ -216,21 +219,26 @@ storage that does not allow moves refuses the patch with a `4xx` too.
 | A token you already have | `BearerTokenAuthenticator::new(token).with_realm(storage_url)` |
 | Something else (DPoP, cookies, mTLS) | implement `auth::Authenticator` |
 
-`TokenExchangeAuthenticator` implements the LWS flow. On `401` with
-`WWW-Authenticate: Bearer resource_metadata="…"` and a `Link` to the storage, it makes the three
-checks of the LWS OAuth Profile (`lws10-oauth`) "Discovery Validation by a Client" before it asks for a token: the protected
-resource metadata (RFC 9728) is on the origin of the URL requested, its `resource` is that URL, and the
-`StorageRoot` of the storage's description is on that origin too. Then it takes the first authorization
-server of the metadata that passes the transport check and your filter, fetches its
-`/.well-known/lws-configuration` (RFC 8414, issuer checked), exchanges the subject token (RFC 8693,
-`resource` = the storage), caches the access token per issuer and storage and retries once. The
-metadata, storage description and token requests follow no redirect; storage descriptions are cached
-until `clear_cache()`. Later requests inside the token's scope (the storage and its root) send it up
-front; a rejected token is dropped and re-exchanged once. A `401` that fails a check is not acted on,
-and a cached token it answered is kept. The `as_uri`/`realm` challenge of the drafts before 19 October
-2026 is still followed, after its realm check. `http` authorization servers are refused except on
-loopback (or with `allow_insecure_http`), and `authorization_server_filter(issuer, storage)` lets you pin
-trusted authorization servers. Credential providers see the storage as `CredentialContext::storage`.
+`TokenExchangeAuthenticator` implements the LWS flow of the LWS OAuth Profile (`lws10-oauth`) since
+15 December 2026. On `401` with `WWW-Authenticate: Bearer realm="…", resource_metadata="…"` it makes
+the checks of "Discovery Validation by a Client" before it asks for a token: the protected resource
+metadata (RFC 9728) is on the origin of the URL requested, and its `resource` is that URL. Then it takes
+the first authorization server of the metadata that passes the transport check and your filter, fetches
+its `/.well-known/lws-configuration` (RFC 8414, issuer checked), exchanges the subject token (RFC 8693)
+for a token for the URL requested (`resource`, RFC 8707), checks that the token's `aud` includes the
+realm (`auth::audience_includes`; a token that does not is neither presented nor cached), caches it per
+issuer and realm and retries once. Later requests inside the realm send it up front; a `401` elsewhere
+asks for a token of its own, since the authorization server's mapping of that URL to the realm is half
+of the realm binding; a rejected token is dropped and re-exchanged once. A `401` that fails a check is
+not acted on, and a cached token it answered is kept. The challenges of earlier drafts are still
+followed: `resource_metadata` without a `realm` (the drafts from 19 October to 14 December 2026: the
+storage the `401` links to, whose `StorageRoot` must be on the origin requested too, and a token for
+the storage, reused for any `401` that names it) and the `as_uri`/`realm` challenge of the drafts before
+19 October, after its realm check. The metadata, storage description and token requests follow no
+redirect; storage descriptions are cached until `clear_cache()`. `http` authorization servers are
+refused except on loopback (or with `allow_insecure_http`), and `authorization_server_filter(issuer,
+audience)` lets you pin trusted authorization servers. Credential providers see the token's audience
+(the realm, or the storage) as `CredentialContext::storage`.
 
 Redirects are followed by the client itself (at most 5 hops): `GET`/`HEAD`/`OPTIONS`/`QUERY` follow
 301/302/303/307/308, other methods only 307/308 (with a replayable body), and 303 becomes `GET`.
@@ -268,19 +276,28 @@ notification's `storage` to match the signing storage.
 
 ### Access requests and grants
 
+The policies of the LWS ODRL Access Profile: an access request's are ODRL `Request`s, a grant's
+`Agreement`s, each with the profile's URL and one or more permissions. A target is a single resource
+(`AccessTarget::Resource`) or the asset collection of a container (`AccessTarget::Collection`, the
+container and everything in it, narrowed by refinements such as `Constraint::format_any_of`):
+
 ```rust
-let policy = AccessPolicy::builder(agent_id)
+let permission = Permission::builder(agent_id)
     .actions(["read"])
-    .target_resources([project_url.as_str()])
+    .collection(project_url.as_str(), [Constraint::format_any_of(["image/jpeg", "image/png"])])
     .constraint(Constraint::purpose("https://purpose.example/collaboration"))
     .constraint(Constraint::not_after("2026-12-31T23:59:59Z"))
     .build()?;
+let policy = AccessPolicy::builder().permission(permission).build()?;
 let request = AccessRequest::builder(storage.id.as_str()).inbox(my_inbox).policy(policy).build()?;
 let url = client.request_access(&storage.access_request_service().unwrap().service_endpoint, &request).await?;
 ```
 
-Also `list_access_requests`, `get_access_request`, `cancel_access_request`, `grant_access`,
-`list_access_grants`, `get_access_grant`, `revoke_access_grant`.
+A grant's permissions also name their `assigner`; `AccessGrant::builder(…).build()` refuses one that
+does not. A policy of the drafts before 15 December 2026 still parses, as one permission whose targets
+are single resources, and is written again in the new shape. Also `list_access_requests`,
+`get_access_request`, `cancel_access_request`, `grant_access`, `list_access_grants`,
+`get_access_grant`, `revoke_access_grant`.
 
 ### Type index and search
 

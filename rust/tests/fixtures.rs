@@ -723,40 +723,169 @@ fn notifications() {
     );
 }
 
+/// The first policy and its first permission of an access document, in the shape of the
+/// fixture's expectations.
+fn describe_access(
+    id: &Option<String>,
+    types: &[String],
+    storage: &str,
+    inbox: &Option<String>,
+    access: &[AccessPolicy],
+) -> Value {
+    let policy = &access[0];
+    let permission = &policy.permissions[0];
+    let pairs = |list: &[Constraint]| -> Value {
+        list.iter()
+            .map(|c| json!([c.left_operand, c.operator]))
+            .collect()
+    };
+    json!({
+        "id": id,
+        "types": types,
+        "storage": storage,
+        "inbox": inbox,
+        "policyTypes": policy.types,
+        "uid": policy.uid,
+        "profile": policy.profile,
+        "actions": permission.actions,
+        "assignee": permission.assignee,
+        "assigner": permission.assigner,
+        "targets": permission.targets.iter().map(|t| json!({
+            "collection": t.is_collection(),
+            "resource": t.resource_uri(),
+            "source": t.source(),
+            "refinements": pairs(t.refinements()),
+        })).collect::<Vec<_>>(),
+        "constraints": pairs(&permission.constraints),
+    })
+}
+
 #[test]
 fn access_documents() {
     let f = fixture("responses/access.json");
     let req = AccessRequest::from_json(f["request"].clone()).unwrap();
-    assert_eq!(req.to_json(), f["request"]);
-    let grant = AccessGrant::from_json(f["grant"].clone()).unwrap();
-    assert_eq!(grant.to_json(), f["grant"]);
     assert_eq!(
-        grant.access[0].constraints[0].right_operand,
-        json!(["image/jpeg", "image/png"])
+        describe_access(&req.id, &req.types, &req.storage, &req.inbox, &req.access),
+        f["expected"]["request"]
     );
+    assert_eq!(req.to_json(), f["request"], "the request round-trips");
+    let grant = AccessGrant::from_json(f["grant"].clone()).unwrap();
+    assert_eq!(
+        describe_access(
+            &grant.id,
+            &grant.types,
+            &grant.storage,
+            &grant.inbox,
+            &grant.access
+        ),
+        f["expected"]["grant"]
+    );
+    assert_eq!(grant.to_json(), f["grant"], "the grant round-trips");
     assert!(AccessGrant::from_json(f["request"].clone()).is_err());
 
+    // A request of the drafts before 15 December 2026: one permission, single-resource targets;
+    // written again in the new shape.
+    let earlier = AccessRequest::from_json(f["earlierDrafts"]["request"].clone()).unwrap();
+    assert_eq!(
+        describe_access(
+            &earlier.id,
+            &earlier.types,
+            &earlier.storage,
+            &earlier.inbox,
+            &earlier.access
+        ),
+        f["earlierDrafts"]["expected"]
+    );
+    let written = earlier.to_json();
+    assert_eq!(written["access"][0]["type"], json!(["Request"]));
+    assert_eq!(
+        written["access"][0]["profile"],
+        "https://www.w3.org/TR/lws10-odrl-profile/"
+    );
+    assert_eq!(
+        written["@context"],
+        json!([
+            "https://www.w3.org/ns/lws/v1",
+            "https://www.w3.org/ns/lws/odrl/v1"
+        ])
+    );
+
+    // The constraint and refinement factories.
+    for factory in f["factories"].as_array().unwrap() {
+        let arg = &factory["args"][0];
+        let text = || arg.as_str().unwrap().to_owned();
+        let list = || {
+            arg.as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let name = factory["factory"].as_str().unwrap();
+        let c = match name {
+            "purpose" => Constraint::purpose(text()),
+            "purposeAnyOf" => Constraint::purpose_any_of(list()),
+            "client" => Constraint::client(text()),
+            "notBefore" => Constraint::not_before(text()),
+            "notAfter" => Constraint::not_after(text()),
+            "format" => Constraint::format(text()),
+            "formatAnyOf" => Constraint::format_any_of(list()),
+            "type" => Constraint::resource_type(text()),
+            "typeAnyOf" => Constraint::resource_type_any_of(list()),
+            other => panic!("unknown factory {other}"),
+        };
+        assert_eq!(serde_json::to_value(&c).unwrap(), factory["json"], "{name}");
+    }
+
+    // The builder.
     let built = AccessRequest::builder("https://storage.example/")
         .inbox("https://id.example/agent/inbox/")
         .policy(
-            AccessPolicy::builder("https://id.example/agent")
-                .actions(["read", "create"])
-                .target_resources(["https://storage.example/root/projects/"])
-                .constraint(Constraint::purpose("https://purpose.example/collaboration"))
-                .constraint(Constraint::not_after("2026-06-09T10:00:00Z"))
+            AccessPolicy::builder()
+                .uid("https://id.example/agent/requests/1#policy")
+                .permission(
+                    Permission::builder("https://id.example/agent")
+                        .actions(["read", "create"])
+                        .collection("https://storage.example/root/projects/", [])
+                        .constraint(Constraint::purpose("https://purpose.example/collaboration"))
+                        .constraint(Constraint::not_after("2026-06-09T10:00:00Z"))
+                        .build()
+                        .unwrap(),
+                )
                 .build()
                 .unwrap(),
         )
         .build()
         .unwrap();
     assert_eq!(built.to_json(), f["request"]);
+    assert_eq!(built, req, "the built request equals the parsed one");
     assert!(
         AccessRequest::builder("https://storage.example/")
             .build()
             .is_err()
     );
+    assert!(AccessPolicy::builder().build().is_err());
     assert!(
-        AccessPolicy::builder("https://id.example/agent")
+        Permission::builder("https://id.example/agent")
+            .action("read")
+            .build()
+            .is_err(),
+        "a permission needs a target"
+    );
+    // A grant whose permission has no assigner cannot be built.
+    let unassigned = AccessPolicy::builder()
+        .permission(
+            Permission::builder("https://id.example/agent")
+                .action("read")
+                .resource("https://storage.example/root/notes/note1")
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
+    assert!(
+        AccessGrant::builder("https://storage.example/")
+            .policy(unassigned)
             .build()
             .is_err()
     );

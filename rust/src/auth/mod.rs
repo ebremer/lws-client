@@ -32,8 +32,8 @@ pub use credentials::{
 };
 pub use exchange::{
     AccessToken, AuthorizationServerMetadata, ProtectedResourceMetadata,
-    TokenExchangeAuthenticator, TokenExchangeAuthenticatorBuilder, TokenResponse, metadata_url,
-    realm_contains, same_origin, same_resource,
+    TokenExchangeAuthenticator, TokenExchangeAuthenticatorBuilder, TokenResponse,
+    audience_includes, metadata_url, realm_contains, same_origin, same_resource,
 };
 
 /// A boxed, sendable future (used by the object-safe async traits in this module).
