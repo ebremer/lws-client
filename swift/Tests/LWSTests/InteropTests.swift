@@ -17,6 +17,8 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
 /// Skipped unless `LWS_TEST_SERVER` is set to its base URL.
 @Suite struct InteropTests {
     private static let person = "https://schema.org/Person"
+    private static let dcTitle = "http://purl.org/dc/terms/title"
+    private static let ccBy = "https://creativecommons.org/licenses/by/4.0/"
 
     @Test(.enabled(if: mockServer != nil, "LWS_TEST_SERVER is not set"))
     func scenario() async throws {
@@ -38,6 +40,7 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
         #expect(move.movesDataResources)
         #expect(move.movesContainers)
         #expect(move.preservesIdentifier == false)
+        #expect(storage.exposedMetadataCapability?.exposes(Self.dcTitle) == true)
 
         // 2. Create a container.
         let slug = "interop-swift-\(Int64(Date().timeIntervalSince1970 * 1000))"
@@ -54,6 +57,7 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
         #expect(hello.metadata.isDataResource)
         #expect(hello.metadata.parent == c)
         #expect(hello.metadata.linkset != nil)
+        #expect(hello.metadata.describedBy != nil)
         #expect(hello.metadata.storage == storageID)
 
         // 5. Conditional read.
@@ -73,23 +77,33 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
         #expect(profile["age"] == 31)
         #expect(profile["city"] == "Boston")
 
-        // 8. Linkset.
+        // 8. Linkset and description.
         let linkset = try await client.readLinkset(p)
-        _ = try await client.patchLinkset(linkset.url, patch: JSONPatch().add(JSONPointer.from("linkset", "0", "describedby"),
-                                                                              [["href": "https://example.org/shapes/person"]]),
+        _ = try await client.patchLinkset(linkset.url, patch: JSONPatch().add(JSONPointer.from("linkset", "0", "license"),
+                                                                              [["href": .string(Self.ccBy)]]),
                                           options: UpdateOptions(ifMatch: linkset.etag))
         let after = try await client.readLinkset(p)
-        #expect(after.linkset.targets("describedby").contains { $0.href == "https://example.org/shapes/person" })
+        #expect(after.linkset.targets("license").contains { $0.href == Self.ccBy })
+        #expect(try await client.head(p).link("license")?.href.absoluteString == Self.ccBy)
+        let description = try await client.descriptionURL(h)
+        #expect(description == hello.metadata.describedBy)
+        let turtle = "<\(h.absoluteString)> <\(Self.dcTitle)> \"Greeting\" .\n"
+        _ = try await client.update(description, body: Data(turtle.utf8), contentType: MediaType.turtle)
+        let described = try await client.readDescription(h)
+        #expect(HeaderLists.essence(described.contentType) == MediaType.turtle)
+        #expect(described.text.contains("Greeting"))
 
         // 9. Pagination: 8 members.
         for i in 0..<6 { _ = try await client.createText(in: c, text: "item \(i)", options: CreateOptions(slug: "item-\(i).txt")) }
         let first = try await client.readContainer(c)
         #expect(first.totalItems == 8)
         #expect(first.next != nil)
-        let members = try await client.listContainer(c).collect().map(\.id)
+        let listed = try await client.listContainer(c).collect()
+        let members = listed.map(\.id)
         #expect(members.count == 8)
         #expect(members.contains(h))
         #expect(members.contains(p))
+        #expect(listed.first(where: { $0.id == h })?.property(Self.dcTitle) == "Greeting", "exposed metadata")
 
         // 10. Type index and search.
         #expect(try await client.listTypes(typeIndex.serviceEndpoint).collect().contains(Self.person))

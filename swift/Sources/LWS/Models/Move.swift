@@ -64,9 +64,8 @@ public struct MoveResult: Sendable, CustomStringConvertible {
     /// first target with a string `href`.
     /// - Throws: ``LWSError/protocolError(_:)`` when the linkset shows no `up` link of the resource.
     static func patch(_ linkset: Linkset, linksetURL: URL, resource: URL, destination: URL) throws -> JSONPatch {
-        let id = URLs.canonical(resource)
         var index = linkset.contexts.firstIndex { c in
-            c.anchor.flatMap { URLs.resolve($0, against: linksetURL) }.map { URLs.canonical($0) == id } ?? false
+            c.anchor.map { URLs.isContext($0, of: resource, base: linksetURL) } ?? false
         }
         if index == nil, linkset.contexts.count == 1, linkset.contexts[0].anchor == nil { index = 0 }
         guard let i = index else {

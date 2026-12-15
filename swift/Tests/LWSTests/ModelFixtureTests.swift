@@ -53,6 +53,33 @@ import Testing
             }
             if let raw = x["modifiedRaw"]?.stringValue { #expect(item.modifiedRaw == raw) }
             if let t = x["hasType"]?.stringValue { #expect(item.hasType(t)) }
+            // Exposed metadata: the members named by absolute IRIs, in order, as received.
+            let properties = x["properties"]!.object
+            #expect(item.properties == properties, "\(item.id)")
+            #expect(item.properties.keys == properties.keys, "\(item.id)")
+            for p in properties { #expect(item.property(p.key) == p.value, "\(item.id) \(p.key)") }
+            #expect(item.property("http://purl.org/dc/terms/description") == nil)
+        }
+    }
+
+    @Test(arguments: Fixtures.names("responses/resource-metadata.json"))
+    func resourceMetadataFixture(name: String) throws {
+        let c = Fixtures.case("responses/resource-metadata.json", name)
+        let m = ResourceMetadata(url: url(c["url"]!.str), status: Int(c["status"]!.intValue!), headers: headers(c["headers"]!))
+        let e = c["expected"]!
+        #expect(m.linkset?.absoluteString == e["linkset"]!.str)
+        #expect(m.describedBy?.absoluteString == e["describedBy"]!.stringValue)
+        #expect(m.parent?.absoluteString == e["parent"]!.str)
+        #expect(m.storage?.absoluteString == e["storage"]!.str)
+        #expect(m.types == e["types"]!.strings)
+        #expect(m.isContainer == e["isContainer"]!.boolValue)
+        #expect(m.isDataResource == e["isDataResource"]!.boolValue)
+        #expect(m.links.count == Int(e["linkCount"]!.intValue!), "every link, as received")
+        for l in e["link"]!.object {
+            #expect(m.link(l.key)?.href.absoluteString == l.value.stringValue, "link(\(l.key))")
+        }
+        for l in e["links"]!.object {
+            #expect(m.links(l.key).map(\.href.absoluteString) == l.value.strings, "links(\(l.key))")
         }
     }
 
@@ -107,6 +134,7 @@ import Testing
 
         expectMoveCapability(e["moveCapability"]!, s.moveCapability)
         #expect(s.capability(CapabilityType.moveResource)?.property("preservesIdentifier") == true)
+        expectExposedMetadata(e["exposedMetadataCapability"]!, s.exposedMetadataCapability)
 
         let invalid = f["invalid"]!
         #expect(kind(syncError { try StorageDescription.parse(invalid["notStorage"]!, base: url(f["url"]!.str)) }) == "protocolError")
@@ -122,6 +150,31 @@ import Testing
         body["capability"] = c["capability"]!.isNull ? nil : c["capability"]!
         let s = try StorageDescription.parse(.object(body), base: url(f["url"]!.str))
         expectMoveCapability(c["expected"]!, s.moveCapability)
+    }
+
+    @Test(arguments: Fixtures.names("responses/storage-description.json", "exposedMetadataCapabilities"))
+    func exposedMetadataCapabilities(name: String) throws {
+        let f = Fixtures.load("responses/storage-description.json")
+        let c = Fixtures.case("responses/storage-description.json", name, "exposedMetadataCapabilities")
+        var body = f["body"]!.object
+        body["capability"] = c["capability"]!.isNull ? nil : c["capability"]!
+        let s = try StorageDescription.parse(.object(body), base: url(f["url"]!.str))
+        expectExposedMetadata(c["expected"]!, s.exposedMetadataCapability)
+    }
+
+    private func expectExposedMetadata(_ expected: JSONValue, _ exposed: ExposedMetadataCapability?) {
+        guard !expected.isNull else {
+            #expect(exposed == nil)
+            return
+        }
+        guard let exposed else {
+            Issue.record("no ExposedMetadata capability")
+            return
+        }
+        #expect(exposed.properties == expected["properties"]!.strings)
+        if let iri = expected["exposes"]?.stringValue { #expect(exposed.exposes(iri)) }
+        #expect(!exposed.exposes(expected["notExposed"]!.str))
+        #expect(Vocabulary.hasType(exposed.raw.strings("type"), CapabilityType.exposedMetadata))
     }
 
     private func expectMoveCapability(_ expected: JSONValue, _ move: MoveCapability?) {
@@ -172,10 +225,14 @@ import Testing
         #expect(ls.contexts.count == Int(e["contexts"]!.intValue!))
         #expect(ls.contexts[0].anchor == anchor)
         #expect(ls.links.count == Int(e["linkCount"]!.intValue!))
+        let own = f["body"]!["linkset"]![0]!.object
         for t in e["targets"]!.object {
             #expect(ls.targets(t.key).map(\.href) == t.value.strings)
-            #expect(ls.targets(anchor: anchor, rel: t.key).map(\.href) == t.value.strings)
+            // The resource's own context: its targets as the body lists them (the other context is anchored at #address).
+            let ownTargets = own[t.key]?.array.map { $0["href"]!.str } ?? []
+            #expect(ls.targets(anchor: anchor, rel: t.key).map(\.href) == ownTargets, "\(t.key)")
         }
+        #expect(ls.targets(anchor: anchor + "#address", rel: "type").map(\.href) == ["https://schema.org/PostalAddress"])
         let add = e["afterAdd"]!
         let op = add["operation"]!
         let added = ls.adding(anchor: op["anchor"]!.str, rel: op["rel"]!.str, href: op["href"]!.str)
@@ -184,20 +241,36 @@ import Testing
         #expect(JSONValue.object(ls.json) == f["body"]!, "round trip")
         #expect(JSONValue.object(try Linkset.parse(ls.description).json) == f["body"]!)
 
-        let describedBy = try #require(ls.links.first { $0.rel == "describedby" })
-        #expect(describedBy.href.absoluteString == "https://storage.example/schemas/personal-info.json")
-        #expect(describedBy.type == "application/schema+json")
+        // The read-only link to the description resource (lws10-core since 14 December 2026).
+        let describedBy = try #require(ls.links.first { $0.rel == LinkRelation.describedBy })
+        #expect(describedBy.href.absoluteString == "https://storage.example/alice/personalinfo.json.desc")
+        #expect(describedBy.type == MediaType.turtle)
         #expect(describedBy.anchor == anchor)
         #expect(ls.targets("https://example.org/rel/reviewer")[0].attribute("title") == "Bob")
 
         let removed = ls.removing(anchor: anchor, rel: "https://example.org/rel/reviewer", href: "https://id.example/bob")
         #expect(removed.targets("https://example.org/rel/reviewer").map(\.href) == ["https://id.example/carol"])
         #expect(ls.removing(anchor: anchor, rel: "license").targets("license").isEmpty)
-        let fresh = Linkset.empty.adding(anchor: "https://a.example/x", rel: "describedby", href: "https://a.example/shape",
-                                         attributes: ["type": "text/turtle"])
-        #expect(fresh.description == #"{"linkset":[{"anchor":"https://a.example/x","describedby":[{"href":"https://a.example/shape","type":"text/turtle"}]}]}"#)
+        let fresh = Linkset.empty.adding(anchor: "https://a.example/x", rel: "license", href: "https://a.example/license",
+                                         attributes: ["type": "text/html"])
+        #expect(fresh.description == #"{"linkset":[{"anchor":"https://a.example/x","license":[{"href":"https://a.example/license","type":"text/html"}]}]}"#)
         #expect(kind(syncError { try Linkset.parse(#"{"linkset":"not a list"}"#) }) == "protocolError")
         #expect(kind(syncError { try Linkset.parse(#"{"linkset":[1]}"#) }) == "protocolError")
+    }
+
+    @Test func linksetTargetsResolveAgainstTheDocumentNeverTheAnchor() throws {
+        // RFC 9264 / RFC 8288 section 3.1: a relative href is resolved against the linkset document's URL, whatever the
+        // anchor of its context (here in other directories).
+        let base = url("https://storage.example/alice/notes/list.txt.meta")
+        let ls = try Linkset.parse(#"{"linkset":[{"anchor":"https://storage.example/bob/album/","license":[{"href":"photo.jpg"}]},{"anchor":"/carol/","related":[{"href":"../x"},{"href":"https://other.example/y"}]}]}"#)
+        let resolved = ls.links(base: base)
+        #expect(resolved.map(\.href.absoluteString) == ["https://storage.example/alice/notes/photo.jpg", "https://storage.example/alice/x", "https://other.example/y"])
+        #expect(resolved.map(\.anchor) == ["https://storage.example/bob/album/", "/carol/", "/carol/"], "anchors as written")
+        #expect(resolved.map(\.rel) == ["license", "related", "related"])
+        // Without the document's URL, an href is kept as written.
+        #expect(ls.links.map(\.href.absoluteString) == ["photo.jpg", "../x", "https://other.example/y"])
+        let doc = LinksetDocument(url: base, linkset: ls, metadata: ResourceMetadata(url: base, status: 200, headers: HTTPHeaders()))
+        #expect(doc.links == resolved)
     }
 
     @Test func notificationFixture() throws {
@@ -424,7 +497,8 @@ import Testing
             "did-key.json", "discovery.json", "json-patch.json", "move.json", "jwt.json", "link-headers.json", "structured-fields.json", "type-queries.json",
             "www-authenticate.json", "keys/ed25519.json", "keys/p256.json", "keys/p256-unlisted.json",
             "responses/access.json", "responses/container-page.json", "responses/linkset.json", "responses/notification.json",
-            "responses/oauth.json", "responses/problem-details.json", "responses/storage-description.json", "responses/subscription.json",
+            "responses/oauth.json", "responses/problem-details.json", "responses/resource-metadata.json", "responses/storage-description.json",
+            "responses/subscription.json",
             "responses/type-index.json", "webhook/index.json", "webhook/storage-description.json",
         ] + vectors.map { "webhook/" + $0 }
         // Optional for clients: applying JSON Patch is the server's side.

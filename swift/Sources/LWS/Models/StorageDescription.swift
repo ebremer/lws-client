@@ -32,6 +32,11 @@ public struct StorageDescription: Sendable, CustomStringConvertible {
     /// The `MoveResource` capability: how the storage lets clients move resources between containers by changing
     /// their `up` link. Nil when it describes none: then the `up` link is not modifiable.
     public var moveCapability: MoveCapability? { capability(CapabilityType.moveResource).map { MoveCapability(raw: $0.raw) } }
+    /// The `ExposedMetadata` capability: the properties of members' description resources that the storage's container
+    /// listings carry (lws10-core, #323). Nil when it describes none: then listings carry none.
+    public var exposedMetadataCapability: ExposedMetadataCapability? {
+        capability(CapabilityType.exposedMetadata).map { ExposedMetadataCapability(raw: $0.raw) }
+    }
 
     /// The storage root container URL.
     /// - Throws: ``LWSError/protocolError(_:)`` when the description has no `StorageRoot` service.
@@ -193,6 +198,31 @@ public struct MoveCapability: Sendable {
     public var movesDataResources: Bool { Vocabulary.hasType(appliesTo, ResourceType.dataResource) }
     /// Whether it moves containers (with everything in them).
     public var movesContainers: Bool { Vocabulary.hasType(appliesTo, ResourceType.container) }
+}
+
+/// The `ExposedMetadata` capability of a storage description (lws10-core "Storage Capabilities"): container listings
+/// carry, for each member, the values of these properties in the member's description resource
+/// (``ContainedResource/properties``).
+public struct ExposedMetadataCapability: Sendable {
+    /// The exposed properties' IRIs, as received: a single string counts as a list of one, a node object as its string
+    /// `@id` (or `id`), and any other entry is skipped; empty when the capability lists none.
+    public let properties: [String]
+    /// The capability object.
+    public let raw: JSONObject
+
+    init(raw: JSONObject) {
+        let entries: [JSONValue]
+        switch raw["properties"] {
+        case .array(let a)?: entries = a
+        case nil, .null?: entries = []
+        case let v?: entries = [v]
+        }
+        properties = entries.compactMap { $0.stringValue ?? $0.objectValue.flatMap { $0.string("@id") ?? $0.string("id") } }
+        self.raw = raw
+    }
+
+    /// Whether listings may carry the property `iri` (compared exactly).
+    public func exposes(_ iri: String) -> Bool { properties.contains(iri) }
 }
 
 /// A verification method of a controlled identifier document.

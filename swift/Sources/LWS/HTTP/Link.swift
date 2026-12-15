@@ -37,6 +37,15 @@ public struct Link: Sendable, Hashable, CustomStringConvertible {
     /// The `anchor` attribute (link context override, unresolved).
     public var anchor: String? { parameters["anchor"] }
 
+    /// Whether this link is about `resource`: it has no `anchor`, or its `anchor` resolves (against `base`, the URL the
+    /// response came from; `resource` when nil) to `resource` (scheme and host compared case-insensitively, default
+    /// ports dropped; a fragment names another resource). lws10-core sends a resource's whole linkset as `Link` headers,
+    /// links anchored elsewhere included.
+    public func isOwn(of resource: URL, base: URL? = nil) -> Bool {
+        guard let anchor else { return true }
+        return URLs.isContext(anchor, of: resource, base: base ?? resource)
+    }
+
     /// A target attribute by (case-insensitive) name.
     public func parameter(_ name: String) -> String? {
         parameters[name.lowercased()]

@@ -149,7 +149,7 @@ extension LWSClient {
         try r.check()
     }
 
-    // MARK: - Metadata (linksets)
+    // MARK: - Metadata (linksets and description resources)
 
     /// The linkset resource URL of a resource (`HEAD`, `rel="linkset"`).
     /// - Throws: ``LWSError/protocolError(_:)`` when the resource has no linkset link.
@@ -179,6 +179,26 @@ extension LWSClient {
     /// Patches a linkset with JSON Patch; ``JSONPointer`` escapes relation keys that are URIs.
     public func patchLinkset(_ linksetURL: URL, patch: JSONPatch, options: UpdateOptions = UpdateOptions()) async throws -> UpdateResult {
         try await self.patch(linksetURL, patch: patch, options: options)
+    }
+
+    /// The description resource URL of a resource (`HEAD`, `rel="describedby"`, lws10-core "Auxiliary description
+    /// resource"). Replace its content with ``update(_:body:contentType:options:)`` (`text/turtle`) where the storage
+    /// allows it.
+    /// - Throws: ``LWSError/protocolError(_:)`` when the resource has no describedby link.
+    public func descriptionURL(_ resourceURL: URL, options: RequestOptions = RequestOptions()) async throws -> URL {
+        let m = try await head(resourceURL, options: options)
+        guard let description = m.describedBy else { throw LWSError.protocolError("\(m.url.absoluteString) has no describedby link") }
+        return description
+    }
+
+    /// Discovers and reads a resource's description resource: arbitrary RDF about the resource, asked for as
+    /// `text/turtle` unless `options.accept` says otherwise. The content is returned as it is; the client does not
+    /// parse RDF.
+    public func readDescription(_ resourceURL: URL, options: ReadOptions = ReadOptions()) async throws -> Resource {
+        let url = try await descriptionURL(resourceURL, options: RequestOptions(headers: options.headers, timeout: options.timeout))
+        var o = options
+        if o.accept == nil { o.accept = MediaType.turtle }
+        return try await read(url, options: o)
     }
 
     // MARK: - Moving

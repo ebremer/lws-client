@@ -81,6 +81,14 @@ public struct ContainedResource: Sendable, CustomStringConvertible {
     /// The JSON object.
     public let raw: JSONObject
 
+    /// Exposed metadata (lws10-core, #323): the members whose names are absolute IRIs, in order, each with its JSON-LD
+    /// value as received (a string, a value or node object, or an array of them). See
+    /// ``StorageDescription/exposedMetadataCapability``.
+    public var properties: JSONObject { JSONObject(raw.filter { URLs.hasScheme($0.key) }.map { ($0.key, $0.value) }) }
+
+    /// The value of the member named `iri` (an exposed property), as received.
+    public func property(_ iri: String) -> JSONValue? { raw[iri] }
+
     /// The last modification time, when parseable (an unparseable date never fails the listing).
     public var modified: Date? { Dates.parseRFC3339(modifiedRaw) }
 

@@ -38,14 +38,19 @@ public struct Linkset: Sendable, Hashable, CustomStringConvertible {
         ["linkset": .array(contexts.map { .object($0.json) })]
     }
 
-    /// Every link, flattened; targets are resolved against their anchor.
-    public var links: [Link] {
+    /// Every link, flattened, with each `href` as written (a relative reference stays relative); the `anchor` parameter
+    /// is the context's `anchor` as written. ``LinksetDocument/links`` and ``links(base:)`` give absolute targets.
+    public var links: [Link] { links(base: nil) }
+
+    /// Every link, flattened. A relative `href` is resolved against `base`, the linkset document's URL (RFC 9264, RFC
+    /// 8288 section 3.1), never against the context's `anchor`; without a base it is kept as written. The `anchor`
+    /// parameter is the context's `anchor` as written.
+    public func links(base: URL?) -> [Link] {
         var out: [Link] = []
         for c in contexts {
-            let anchor = c.anchor.flatMap { URLs.resolve($0, against: nil) }
             for rel in c.relationNames {
                 for t in c.targets(rel) {
-                    guard let href = URLs.resolve(t.href, against: anchor) else { continue }
+                    guard let href = URLs.resolve(t.href, against: base) ?? URL(string: t.href) else { continue }
                     var params: [(String, String)] = []
                     if let a = c.anchor { params.append(("anchor", a)) }
                     for attr in t.attributes {
@@ -221,4 +226,6 @@ public struct LinksetDocument: Sendable {
     public var acceptPatch: [String] { metadata.acceptPatch }
     /// Whether the server advertises `PUT` for full replacement.
     public var supportsPut: Bool { allow.contains { $0.uppercased() == "PUT" } }
+    /// Every link, flattened, with relative targets resolved against ``url``, the linkset document's URL.
+    public var links: [Link] { linkset.links(base: url) }
 }

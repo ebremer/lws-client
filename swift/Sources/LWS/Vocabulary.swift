@@ -55,6 +55,8 @@ public enum LinkRelation {
     public static let storage = Vocabulary.namespace + "storage"
     /// The linkset (metadata) resource.
     public static let linkset = "linkset"
+    /// The description resource: arbitrary RDF about the resource, as `text/turtle` at least (lws10-core "Metadata").
+    public static let describedBy = "describedby"
     /// The parent container.
     public static let up = "up"
     /// A resource type.
@@ -110,6 +112,8 @@ public enum MediaType {
     public static let lwsCID = "application/lws+cid"
     /// `application/linkset+json` (RFC 9264).
     public static let linksetJSON = "application/linkset+json"
+    /// `text/turtle`, the media type every description resource is available in.
+    public static let turtle = "text/turtle"
     /// `application/json-patch+json` (RFC 6902), the baseline PATCH format.
     public static let jsonPatch = "application/json-patch+json"
     /// `application/lws-query+json` (type search filters).
@@ -144,6 +148,8 @@ public enum ServiceType {
 public enum CapabilityType {
     /// Resources move between containers by a change of their `up` link (see ``MoveCapability``).
     public static let moveResource = "MoveResource"
+    /// Container listings carry properties from members' description resources (see ``ExposedMetadataCapability``).
+    public static let exposedMetadata = "ExposedMetadata"
 }
 
 /// Notification subscription types.

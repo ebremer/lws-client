@@ -111,17 +111,28 @@ enum URLs {
         return String(s[..<i])
     }
 
-    /// A URL as compared for storage identity: scheme and host lower-cased, the default port dropped, no fragment.
-    static func canonical(_ url: URL) -> String {
+    /// A URL as compared for storage identity: scheme and host lower-cased, the default port dropped, no fragment
+    /// (unless `keepingFragment`, for comparing link contexts, where a fragment names another resource).
+    static func canonical(_ url: URL, keepingFragment: Bool = false) -> String {
         guard var c = URLComponents(url: url.absoluteURL, resolvingAgainstBaseURL: true) else {
-            return withoutFragment(url.absoluteString)
+            return keepingFragment ? url.absoluteString : withoutFragment(url.absoluteString)
         }
         c.scheme = c.scheme?.lowercased()
         if let h = c.percentEncodedHost { c.percentEncodedHost = h.lowercased() }
         if let p = c.port, p == (c.scheme == "https" ? 443 : c.scheme == "http" ? 80 : -1) { c.port = nil }
-        c.fragment = nil
+        if !keepingFragment { c.fragment = nil }
         if c.percentEncodedPath.isEmpty, c.host != nil { c.percentEncodedPath = "/" }
-        return c.string ?? withoutFragment(url.absoluteString)
+        return c.string ?? (keepingFragment ? url.absoluteString : withoutFragment(url.absoluteString))
+    }
+
+    /// Whether a link context (`anchor`, resolved against `base`) names the resource at `url`: the same URL once scheme
+    /// and host are lower-cased and a default port is dropped; a fragment makes it another resource. The empty
+    /// reference names `base` itself.
+    static func isContext(_ anchor: String, of url: URL, base: URL) -> Bool {
+        let a = anchor.trimmingCharacters(in: .whitespaces)
+        let resolved = a.isEmpty ? URL(string: withoutFragment(base.absoluteString)) : resolve(a, against: base)
+        guard let resolved else { return false }
+        return canonical(resolved, keepingFragment: true) == canonical(url, keepingFragment: true)
     }
 
     /// Whether a protected resource metadata `resource` names the requested URL itself (LWS OAuth Profile, "Discovery

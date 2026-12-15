@@ -9,7 +9,8 @@ public struct ResourceMetadata: Sendable, CustomStringConvertible {
     public let status: Int
     /// The raw response headers.
     public let headers: HTTPHeaders
-    /// Every `Link` header link (one per relation type), resolved against ``url``.
+    /// Every `Link` header link (one per relation type), resolved against ``url``, as received: links anchored at other
+    /// resources included. ``link(_:)``, ``links(_:)`` and the accessors by relation take only the resource's own.
     public let links: [Link]
 
     public init(url: URL, status: Int, headers: HTTPHeaders) {
@@ -39,6 +40,9 @@ public struct ResourceMetadata: Sendable, CustomStringConvertible {
     /// The linkset resource (`rel="linkset"`).
     public var linkset: URL? { link(LinkRelation.linkset)?.href }
 
+    /// The description resource (`rel="describedby"`): arbitrary RDF about the resource, as `text/turtle` at least.
+    public var describedBy: URL? { link(LinkRelation.describedBy)?.href }
+
     /// The parent container (`rel="up"`).
     public var parent: URL? { link(LinkRelation.up)?.href }
 
@@ -63,11 +67,26 @@ public struct ResourceMetadata: Sendable, CustomStringConvertible {
     /// Whether a `rel="type"` link declares `type` (short term, compact or full IRI).
     public func hasType(_ type: String) -> Bool { Vocabulary.hasType(types, type) }
 
-    /// The first link with relation `rel`.
-    public func link(_ rel: String) -> Link? { links.first(rel: rel) }
+    /// The resource the links describe: ``url``, or for a `201 Created` with a `Location`, the created resource (the
+    /// `Location` resolved against ``url``), whose links the response carries.
+    private var context: URL {
+        guard status == 201, let location = headers.first("location"), let created = URLs.resolve(location, against: url) else { return url }
+        return created
+    }
 
-    /// Every link with relation `rel`.
-    public func links(_ rel: String) -> [Link] { links.all(rel: rel) }
+    /// The resource's first own link with relation `rel` (no `anchor`, or anchored at the resource: ``url``, or the
+    /// `Location` of a `201 Created`).
+    public func link(_ rel: String) -> Link? {
+        let resource = context
+        return links.all(rel: rel).first { $0.isOwn(of: resource, base: url) }
+    }
+
+    /// The resource's own links with relation `rel` (no `anchor`, or anchored at the resource: ``url``, or the
+    /// `Location` of a `201 Created`).
+    public func links(_ rel: String) -> [Link] {
+        let resource = context
+        return links.all(rel: rel).filter { $0.isOwn(of: resource, base: url) }
+    }
 
     /// The first value of a header (case-insensitive name).
     public func header(_ name: String) -> String? { headers.first(name) }

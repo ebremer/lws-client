@@ -1,9 +1,9 @@
 # LWS Client for Swift
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as of the drafts of 3 December 2026 (`w3c/lws-protocol` c301ba4: the core Working Draft of
-3 December 2026 and the LWS OAuth Profile): discovery, resources and containers, linkset metadata, moving resources
-between containers, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and
+specifications, as of the drafts of 14 December 2026 (`w3c/lws-protocol` dee55cc: the core editor's draft of
+14 December 2026, which is the Working Draft of 3 December with its new Metadata section, and the LWS OAuth Profile):
+discovery, resources and containers, linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and
 OAuth 2.0 token exchange (the LWS OAuth Profile, `lws10-oauth`) with the OpenID Connect / SAML 2.0 / self-signed
 (controlled identifier, `did:key`) authentication suites, webhook notifications with RFC 9421 signature verification,
 access requests and grants, and the type index / type search services.
@@ -74,10 +74,10 @@ Runnable versions live in [`Examples/`](Examples): `Quickstart`, `SelfSignedAuth
 | Area | API |
 |---|---|
 | Client | `LWSClient(options: LWSClientOptions(transport:, authenticator:, userAgent:, defaultHeaders:, timeout:, maxRedirects:))`, `LWSClient(authenticator:)`, `withAuthenticator(_:)`; every operation takes options with `headers` and `timeout` |
-| Discovery | `discoverStorage(_:)`, `getStorageDescription(_:)` → `StorageDescription` (`storageRoot()`, `notificationService`, `typeSearchService`, `service(_:)`, `verificationMethod(_:)`, `moveCapability` (`MoveCapability`: `appliesTo`, `preservesIdentifier`, `movesDataResources`, `movesContainers`), …) |
+| Discovery | `discoverStorage(_:)`, `getStorageDescription(_:)` → `StorageDescription` (`storageRoot()`, `notificationService`, `typeSearchService`, `service(_:)`, `verificationMethod(_:)`, `moveCapability` (`MoveCapability`: `appliesTo`, `preservesIdentifier`, `movesDataResources`, `movesContainers`), `exposedMetadataCapability` (`ExposedMetadataCapability`: `properties`, `exposes(_:)`), …) |
 | Read | `head`, `read` (`ReadOptions`: `accept`, `range` (`.bytes(0...99)`, `.from(n)`, `.suffix(n)`), `ifNoneMatch`, `ifModifiedSince`, `prefer`; a `304` is `notModified`), `readContainer`, `listContainer` (`PagedSequence`, an `AsyncSequence`) |
 | Write | `create(in:body:contentType:options:)`, `createText(in:text:)`, `createJSON(in:json:)`, `createJSON(in:value:)` (any `Encodable`), `createContainer(in:)` (`CreateOptions`: `slug`, `links`, `types`), `update` (`UpdateOptions`: `ifMatch`, `ifNoneMatch`, `links`, `setLinkset`), `patch` (`JSONPatch` or any advertised format), `delete` (`recursive`) |
-| Metadata | `linksetURL`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; `Linkset` value (`links`, `targets`, `adding`, `removing`); `JSONPointer` |
+| Metadata | `linksetURL`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; `Linkset` value (`links`, `links(base:)`, `targets`, `adding`, `removing`); `JSONPointer`; `descriptionURL`, `readDescription` (the description resource, `text/turtle`) |
 | Move | `move(_:to:options:)` (`MoveOptions`: `ifMatch`) → `MoveResult` (`location`, `linkset`, `identifierPreserved`, `etag`, `document`) |
 | Auth | `Authenticator` (`authorize`, `handleChallenge`, `authorizeRetry`); `TokenExchangeAuthenticator` (`TokenExchangeOptions`: `allowInsecureHttp`, `authorizationServerFilter`, `transport`, `refreshMargin`, `timeout`; `accessToken(issuer:storage:)`, `clear()`); `BearerTokenAuthenticator` (a token or a supplier, optional realm); `ProtectedResourceMetadata`, `AuthorizationServerMetadata` |
 | Auth suites | `OpenIDCredentials`, `SAMLCredentials`, `SelfSignedCredentials.forAgent(_:key:keyID:)` / `.didKey(_:)` (ES256, EdDSA); `SigningKey` / `VerificationKey` (generate, JWK import and export), `DIDKey`, `ControlledIdentifierDocument`, `JWT` |
@@ -98,7 +98,29 @@ is `application/cid` (`MediaType.cid`). The client sends request bodies in the p
 reads `application/lws+json` and `application/lws+cid` (`MediaType.lwsJSON`, `MediaType.lwsCID`, deprecated), the
 media types of the drafts before 23 November 2026. A listed data resource describes its `representations`
 (`Representation`: `format`, `size`); `ContainedResource.format` and `size` are the first one's, and a member of the
-earlier drafts, with a `format` of its own, reads as one representation.
+earlier drafts, with a `format` of its own, reads as one representation. A storage that describes an
+`ExposedMetadata` capability may copy properties of a member's description resource into its listing:
+`ContainedResource.properties` holds the members named by absolute IRIs, in order, with their JSON-LD values as
+received, and `property(_:)` reads one (`item.property("http://purl.org/dc/terms/title")`).
+
+## Metadata
+
+```swift
+let meta = try await client.head(note)
+print(meta.linkset, meta.describedBy, meta.parent, meta.types)   // the resource's own links
+let description = try await client.readDescription(note)          // text/turtle, returned as it is
+_ = try await client.update(try await client.descriptionURL(note), body: Data(turtle.utf8), contentType: MediaType.turtle)
+```
+
+lws10-core gives every container and data resource a linkset resource (`rel="linkset"`) and a description resource
+(`rel="describedby"`, `LinkRelation.describedBy`): arbitrary RDF about it, as `text/turtle` at least. The linkset's
+`linkset`, `describedby` and storage links are read-only; `type` keeps its LWS type and `up` changes only by a move;
+every other relation is the user's, with any anchor. A read returns the whole linkset as `Link` headers, so
+`ResourceMetadata.links` holds every link as received while `link(_:)`, `links(_:)` and the accessors by relation
+(`linkset`, `describedBy`, `parent`, `storage`, `types`, a page's `next`, …) take only the resource's own: those without
+an `anchor`, or anchored at the resource (`Link.isOwn(of:base:)`), which for a `201 Created` is the new resource at
+`Location`. In a linkset document a relative `href` is resolved against the document's URL, never against its context's
+`anchor` (`LinksetDocument.links`, `Linkset.links(base:)`). The client does not parse RDF.
 
 ## Errors
 

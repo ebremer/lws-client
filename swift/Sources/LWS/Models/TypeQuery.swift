@@ -5,11 +5,11 @@ import Foundation
 /// and a group matches when any of its IRIs does (OR). Each method returns a new query:
 ///
 /// ```swift
-/// // (schema:Person OR foaf:Person) AND lws:DataResource, described by a person shape
+/// // (schema:Person OR foaf:Person) AND lws:DataResource, constrained by a person shape
 /// let q = try TypeQuery()
 ///     .anyOf("https://schema.org/Person", "http://xmlns.com/foaf/0.1/Person")
 ///     .allOf("https://www.w3.org/ns/lws#DataResource")
-///     .relation("describedby").allOf("https://example.org/shapes/person")
+///     .relation("http://www.w3.org/ns/ldp#constrainedBy").allOf("https://example.org/shapes/person")
 /// ```
 ///
 /// The empty query (`{}`) matches everything. Validation mirrors the server's `400` rules: every value must be an

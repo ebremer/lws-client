@@ -225,7 +225,8 @@ import Testing
             Respond.status(201, ("Location", "/root/caf%C3%A9.txt"), ("ETag", "\"1\""), ("Link", "</root/caf%C3%A9.txt.meta>; rel=\"linkset\""))
         }
         let r = try await client.createText(in: url(root), text: "Hello, LWS!", options: CreateOptions(
-            slug: "café 100%.txt", links: [Link(href: url("https://example.org/shape"), rel: "describedby")], types: ["https://schema.org/Note"]))
+            slug: "café 100%.txt", links: [Link(href: url("https://example.org/shape"), rel: "http://www.w3.org/ns/ldp#constrainedBy")],
+            types: ["https://schema.org/Note"]))
         #expect(r.location.absoluteString == root + "caf%C3%A9.txt")
         #expect(r.etag == "\"1\"")
         #expect(r.linkset?.absoluteString == root + "caf%C3%A9.txt.meta")
@@ -233,7 +234,7 @@ import Testing
         #expect(req.header("Content-Type") == "text/plain")
         #expect(req.text == "Hello, LWS!")
         #expect(req.header("Slug") == "caf%C3%A9 100%25.txt")
-        #expect(linkValues(req) == ["<https://schema.org/Note>; rel=\"type\"", "<https://example.org/shape>; rel=\"describedby\""])
+        #expect(linkValues(req) == ["<https://schema.org/Note>; rel=\"type\"", "<https://example.org/shape>; rel=\"http://www.w3.org/ns/ldp#constrainedBy\""])
     }
 
     private struct Person: Encodable {
@@ -366,6 +367,33 @@ import Testing
         let patch = try #require(server.requests("PATCH", u + ".meta").first)
         #expect(patch.header("Content-Type") == "application/json-patch+json")
         #expect(patch.text.contains("/linkset/0/https:~1~1example.org~1rel~1reviewer/-"))
+    }
+
+    @Test func descriptionOperations() async throws {
+        let u = root + "notes.txt"
+        let turtle = "<\(u)> <http://purl.org/dc/terms/title> \"Notes\" .\n"
+        // A describedby link anchored at another resource comes first: it is not this resource's.
+        server.on("HEAD", u) { _ in
+            Respond.status(200, ("Link", "</bob/x.desc>; rel=\"describedby\"; anchor=\"/bob/x\""),
+                           ("Link", "<notes.txt.desc>; rel=\"describedby\"; type=\"text/turtle\""))
+        }
+        server.on("HEAD", root + "bare") { _ in Respond.status(200, ("Link", "<bare.meta>; rel=\"linkset\"")) }
+        server.on("GET", u + ".desc") { r in
+            r.header("Accept") == "application/ld+json"
+                ? Respond.json(200, "{}", contentType: "application/ld+json")
+                : Respond.text(200, turtle, contentType: "text/turtle", ("ETag", "\"d-1\""))
+        }
+
+        #expect(try await client.descriptionURL(url(u)).absoluteString == u + ".desc")
+        #expect(kind(await error { try await client.descriptionURL(url(root + "bare")) }) == "protocolError")
+        let d = try await client.readDescription(url(u))
+        #expect(d.url.absoluteString == u + ".desc")
+        #expect(d.etag == "\"d-1\"")
+        #expect(d.text == turtle)
+        #expect(server.requests("GET", u + ".desc").last?.header("Accept") == MediaType.turtle)
+        let ld = try await client.readDescription(url(u), options: ReadOptions(accept: "application/ld+json"))
+        #expect(ld.text == "{}")
+        #expect(server.requests("GET", u + ".desc").last?.header("Accept") == "application/ld+json")
     }
 
     // MARK: - Moving
