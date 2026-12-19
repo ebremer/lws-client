@@ -74,6 +74,15 @@ if (storage.GetCapability("https://feature.example/PatchSupport")?.GetProperty("
 
 // When you already know the storage URL:
 StorageDescription same = await client.GetStorageDescriptionAsync(storage.Id);
+@@@ versions
+// Which version of lws10-core does the storage implement?
+IReadOnlyList<string> versions = storage.GetService(Lws.ServiceType.StorageRoot)?.ConformsTo ?? [];
+if (!versions.Contains(Lws.SpecCore))
+    Console.WriteLine($"another version of LWS, or a server of the earlier drafts: {string.Join(", ", versions)}");
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if (storage.MoveCapability is { } move)
+    Console.WriteLine(string.Join(", ", move.ConformsTo));
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 Uri notes = (await client.CreateContainerAsync(container, new CreateOptions { Slug = "notes" })).Location;

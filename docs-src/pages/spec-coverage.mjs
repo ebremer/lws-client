@@ -10,10 +10,13 @@ export default {
   body: `
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>15 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/c7e94f0">w3c/lws-protocol@c7e94f0</a>,
-the core's editor's draft of 15 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
+<strong>18 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/e72696c">w3c/lws-protocol@e72696c</a>,
+the core's editor's draft of 18 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
 and controlled identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile,
 the LWS Access Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the
+15 December baseline a storage says which specifications, and which versions of them, it implements (#317): its services
+and capabilities name them by URI in <code>conformsTo</code>, and the <code>StorageRoot</code> service must name the core.
+The clients read them, with constants for the URIs, and refuse no storage for what it names or leaves out. Since the
 14 December baseline the LWS OAuth Profile no longer depends on core (#325). A <code>401</code> names a <em>realm</em>, the
 access token's audience. A client asks for a token for the URL requested, and presents it only if its <code>aud</code>
 includes that realm. It no longer reads the storage the <code>401</code> links to. In the same change, the access profile
@@ -44,7 +47,7 @@ through protected resource metadata (RFC 9728), and resources move between conta
 ${table(
   ["Document", "Status at baseline", "Coverage"],
   [
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Editor's Draft 2026-12-15 (the Working Draft of 3 December with its Metadata section, #323)", "Full client side"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)', "Editor's Draft 2026-12-18 (the Working Draft of 3 December with its Metadata section, #323, and Specification Versions, #317)", "Full client side"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a>', "Editor's Draft (independent of core since 15 December: the realm is the token's audience)", "<code>TokenExchangeAuthenticator</code>: the discovery checks, the token exchange and the audience check"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a>', "Editor's Draft (the ODRL profile's context and URL)", "Request, list, read, cancel; grant, list, read, revoke"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a>', "Editor's Draft (an ODRL profile since 15 December: <code>Request</code> and <code>Agreement</code> policies of permissions)", "Policies, permissions, targets, constraints and refinements, with factories for each"],
@@ -53,7 +56,7 @@ ${table(
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a>', "Working Draft 2026-11-16", "<code>SamlCredentials</code>"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a>', "Working Draft 2026-11-16", "<code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-did-key/">Authentication Suite: did:key</a>', "Discontinued, subsumed by the CID suite", "did:key identities via <code>SelfSignedCredentials.didKey</code>"],
-    ['<a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a>', "Editor's Draft", "Subscribe, list, cancel, and verify signed deliveries"],
+    ['<a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a>', "Editor's Draft (defines its <code>conformsTo</code> URI)", "Subscribe, list, cancel, and verify signed deliveries"],
     ['<a href="https://w3c.github.io/lws-protocol/lws10-index/">Search and Type Index Services</a>', "Editor's Draft", "Type index, type search (<code>QUERY</code>), <code>Accept-Query</code> discovery"],
   ],
 )}
@@ -65,6 +68,7 @@ ${table(
   ["Feature", "Spec section", "Java", "JS/TS", "C++", "Rust", "Go", "Python", "C#", "Swift", "PHP", "Kotlin"],
   [
     ["Storage discovery (<code>rel=lws#storage</code>) and storage description", "core §Discovery", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
+    ["Specification versions (<code>conformsTo</code> of services and capabilities)", "core §Discovery, webhook suite", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Read / HEAD / range / conditional requests", "core §Read resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Create data resources and containers (<code>Slug</code>, user links)", "core §Create resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
     ["Replace (<code>PUT</code>) with <code>If-Match</code>; <code>Prefer: set-linkset</code>", "core §Update resource", Y, Y, Y, Y, Y, Y, Y, Y, Y, Y],
@@ -157,6 +161,15 @@ new token request.</dd>
   <dd>A listed item's <code>properties</code> are its members whose names are absolute IRIs, with their JSON-LD values as
   received. The clients do not interpret RDF. <code>ExposedMetadata</code>'s <code>properties</code> is read as the core text
   says, a set of IRIs, although the vocabulary gives its range as <code>xsd:boolean</code>.</dd>
+  <dt>Specification versions</dt>
+  <dd><code>conformsTo</code> holds the strings a storage gives, in order, compared character by character, so
+  <code>https://www.w3.org/TR/lws10-core</code> without its slash is not the core's URI. A <code>StorageRoot</code> that
+  names none (a server of the earlier drafts) or only unknown versions is no error. <code>MoveResource</code> and
+  <code>ExposedMetadata</code> capabilities that name none have the <code>StorageRoot</code> service's; an extension
+  capability has only its own.</dd>
+  <dt>Services without a URL</dt>
+  <dd>A service whose <code>serviceEndpoint</code> is not a string is left out, whatever its type, and does not fail the
+  description: CID 1.0 allows a map or a set there, and a client ignores services of types it does not recognise.</dd>
   <dt>Transport security for tokens</dt>
   <dd>Authorization servers and token endpoints must use HTTPS, except on loopback hosts or when
   explicitly allowed for testing.</dd>

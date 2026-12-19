@@ -122,6 +122,17 @@ if err != nil {
 	return err
 }
 fmt.Println(same.ID)
+@@@ versions
+// Which version of lws10-core does the storage implement?
+service, _ := storage.Service(lws.ServiceStorageRoot)
+if versions := service.ConformsTo(); !slices.Contains(versions, lws.SpecCore) {
+	fmt.Println("another version of LWS, or a server of the earlier drafts:", versions)
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if move, ok := storage.MoveCapability(); ok {
+	fmt.Println(move.ConformsTo)
+}
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 notes, err := client.CreateContainer(ctx, container, lws.Slug("notes"))

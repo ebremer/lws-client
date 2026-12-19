@@ -248,7 +248,120 @@ terms (<code>StorageRoot</code>) or full IRIs; matching treats both forms as equ
 <tr><td><code>TypeSearchService</code></td><td><code>typeSearchService()</code></td><td><a href="type-index.html#search">Type search</a></td></tr>
 <tr><td>any other</td><td><code>service(type)</code> / <code>services(type)</code></td><td>Extension services (raw JSON preserved)</td></tr>
 </tbody></table></div>
+<p>A service of a type you do not recognise is yours to ignore. One whose <code>serviceEndpoint</code> is not a URL, as a
+controlled identifier document may have, is left out of the list and does not fail the description.</p>
 <div class="callout"><p><strong>Endpoints are absolute</strong> The clients resolve <code>serviceEndpoint</code> values and every other URL against the response URL, so you can pass them straight to other calls.</p></div>
+
+<h2 id="versions">Specification versions</h2>
+<p>A storage says which specifications it implements, and which versions of them (since 18 December 2026). Each service
+and capability may have a <code>conformsTo</code>, a set of URIs, each naming one version of one specification. The
+<code>StorageRoot</code> service must name the core; the others should name theirs.</p>
+<div class="table-wrap"><table><thead><tr><th>URI</th><th>Names</th><th>Constant (concept name)</th></tr></thead><tbody>
+<tr><td><code>https://www.w3.org/TR/lws10-core/</code></td><td>The core protocol, on <code>StorageRoot</code></td><td><code>SPEC_CORE</code></td></tr>
+<tr><td><code>https://www.w3.org/TR/lws10-notifications-webhook/</code></td><td>The webhook suite, on a <code>NotificationService</code></td><td><code>SPEC_WEBHOOK</code></td></tr>
+<tr><td><code>https://www.w3.org/TR/lws10-odrl-profile/</code></td><td>The ODRL access profile, on the access services</td><td><code>ODRL_PROFILE</code></td></tr>
+</tbody></table></div>
+<p><code>conformsTo</code> on a service or a capability returns its URIs, as received. Ignore the ones you do not
+recognise: a storage that implements a later version as well lists both. A capability that names none follows the
+specification that defines its type. For the two the core defines, <code>moveCapability()</code> and
+<code>exposedMetadataCapability()</code>, that is the version on the <code>StorageRoot</code> service, and their
+<code>conformsTo</code> gives it.</p>
+<div class="code-tabs">
+<pre data-lang="java" data-tab="java" data-label="Java"><code class="language-java">// Which version of lws10-core does the storage implement?
+List&lt;String&gt; versions = storage.service(Lws.Service.STORAGE_ROOT)
+        .map(StorageDescription.Service::conformsTo).orElse(List.of());
+if (!versions.contains(Lws.SPEC_CORE)) {
+    System.out.println(&quot;another version of LWS, or a server of the earlier drafts: &quot; + versions);
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+storage.moveCapability().ifPresent(move -&gt; System.out.println(move.conformsTo()));</code></pre>
+<pre data-lang="ts" data-tab="ts" data-label="TypeScript"><code class="language-ts">// Which version of lws10-core does the storage implement?
+const versions = storage.service(ServiceType.STORAGE_ROOT)?.conformsTo ?? [];
+if (!versions.includes(SPEC_CORE)) {
+  console.warn(&quot;another version of LWS, or a server of the earlier drafts:&quot;, versions);
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+console.log(storage.moveCapability()?.conformsTo);</code></pre>
+<pre data-lang="cpp" data-tab="cpp" data-label="C++"><code class="language-cpp">// Which version of lws10-core does the storage implement?
+std::vector&lt;std::string&gt; versions;
+if (const lws::Service* root = storage.service(lws::service::storage_root)) versions = root-&gt;conforms_to();
+if (std::find(versions.begin(), versions.end(), lws::spec::core) == versions.end()) {
+    std::cerr &lt;&lt; &quot;another version of LWS, or a server of the earlier drafts\n&quot;;
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if (auto move = storage.move_capability()) {
+    for (const auto&amp; uri : move-&gt;conforms_to) std::cout &lt;&lt; uri &lt;&lt; '\n';
+}</code></pre>
+<pre data-lang="rust" data-tab="rust" data-label="Rust"><code class="language-rust">// Which version of lws10-core does the storage implement?
+let versions = storage
+    .service(&quot;StorageRoot&quot;)
+    .map(|root| root.conforms_to())
+    .unwrap_or_default();
+if !versions.iter().any(|uri| uri == lws_client::constants::spec::CORE) {
+    eprintln!(&quot;another version of LWS, or a server of the earlier drafts: {versions:?}&quot;);
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if let Some(moves) = storage.move_capability() {
+    println!(&quot;{:?}&quot;, moves.conforms_to);
+}</code></pre>
+<pre data-lang="go" data-tab="go" data-label="Go"><code class="language-go">// Which version of lws10-core does the storage implement?
+service, _ := storage.Service(lws.ServiceStorageRoot)
+if versions := service.ConformsTo(); !slices.Contains(versions, lws.SpecCore) {
+	fmt.Println(&quot;another version of LWS, or a server of the earlier drafts:&quot;, versions)
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if move, ok := storage.MoveCapability(); ok {
+	fmt.Println(move.ConformsTo)
+}</code></pre>
+<pre data-lang="python" data-tab="python" data-label="Python"><code class="language-python"># Which version of lws10-core does the storage implement?
+root_service = storage.service(ServiceType.STORAGE_ROOT)
+versions = root_service.conforms_to if root_service is not None else ()
+if SPEC_CORE not in versions:
+    print(&quot;another version of LWS, or a server of the earlier drafts:&quot;, versions)
+
+# A capability core defines follows the StorageRoot service's version, unless it names its own.
+moves = storage.move_capability()
+if moves is not None:
+    print(moves.conforms_to)</code></pre>
+<pre data-lang="csharp" data-tab="csharp" data-label="C#"><code class="language-csharp">// Which version of lws10-core does the storage implement?
+IReadOnlyList&lt;string&gt; versions = storage.GetService(Lws.ServiceType.StorageRoot)?.ConformsTo ?? [];
+if (!versions.Contains(Lws.SpecCore))
+    Console.WriteLine($&quot;another version of LWS, or a server of the earlier drafts: {string.Join(&quot;, &quot;, versions)}&quot;);
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if (storage.MoveCapability is { } move)
+    Console.WriteLine(string.Join(&quot;, &quot;, move.ConformsTo));</code></pre>
+<pre data-lang="swift" data-tab="swift" data-label="Swift"><code class="language-swift">// Which version of lws10-core does the storage implement?
+let versions = storage.service(ServiceType.storageRoot)?.conformsTo ?? []
+if !versions.contains(Vocabulary.specCore) {
+    print(&quot;another version of LWS, or a server of the earlier drafts:&quot;, versions)
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if let move = storage.moveCapability { print(move.conformsTo) }</code></pre>
+<pre data-lang="php" data-tab="php" data-label="PHP"><code class="language-php">// Which version of lws10-core does the storage implement?
+$versions = $storage-&gt;service(ServiceType::STORAGE_ROOT)?-&gt;conformsTo() ?? [];
+if (!in_array(Vocabulary::SPEC_CORE, $versions, true)) {
+    echo 'another version of LWS, or a server of the earlier drafts: ', implode(', ', $versions), &quot;\n&quot;;
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+echo implode(', ', $storage-&gt;moveCapability()-&gt;conformsTo ?? []), &quot;\n&quot;;</code></pre>
+<pre data-lang="kotlin" data-tab="kotlin" data-label="Kotlin"><code class="language-kotlin">// Which version of lws10-core does the storage implement?
+val versions = storage.service(ServiceType.STORAGE_ROOT)?.conformsTo ?: emptyList()
+if (Vocabulary.SPEC_CORE !in versions) {
+    println(&quot;another version of LWS, or a server of the earlier drafts: $versions&quot;)
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+storage.moveCapability()?.let { println(it.conformsTo) }</code></pre>
+</div>
+<div class="callout"><p><strong>Nothing is refused</strong> A storage of the earlier drafts names no version, and the clients work with it as before. They also accept one that names only versions they do not know. Whether to go on is up to your application.</p></div>
 
 <h2 id="capabilities">Capabilities</h2>
 <p><code>capability</code> entries describe optional features, such as additional patch formats or resumable uploads.
@@ -277,7 +390,7 @@ for you; see <a href="notifications.html#verify">verifying deliveries</a>.</p>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-15; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-18; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

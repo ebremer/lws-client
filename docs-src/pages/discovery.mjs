@@ -51,7 +51,29 @@ ${table(
     ["any other", "<code>service(type)</code> / <code>services(type)</code>", "Extension services (raw JSON preserved)"],
   ],
 )}
+<p>A service of a type you do not recognise is yours to ignore. One whose <code>serviceEndpoint</code> is not a URL, as a
+controlled identifier document may have, is left out of the list and does not fail the description.</p>
 ${callout("note", "Endpoints are absolute", " The clients resolve <code>serviceEndpoint</code> values and every other URL against the response URL, so you can pass them straight to other calls.")}
+
+<h2 id="versions">Specification versions</h2>
+<p>A storage says which specifications it implements, and which versions of them (since 18 December 2026). Each service
+and capability may have a <code>conformsTo</code>, a set of URIs, each naming one version of one specification. The
+<code>StorageRoot</code> service must name the core; the others should name theirs.</p>
+${table(
+  ["URI", "Names", "Constant (concept name)"],
+  [
+    ["<code>https://www.w3.org/TR/lws10-core/</code>", "The core protocol, on <code>StorageRoot</code>", "<code>SPEC_CORE</code>"],
+    ["<code>https://www.w3.org/TR/lws10-notifications-webhook/</code>", "The webhook suite, on a <code>NotificationService</code>", "<code>SPEC_WEBHOOK</code>"],
+    ["<code>https://www.w3.org/TR/lws10-odrl-profile/</code>", "The ODRL access profile, on the access services", "<code>ODRL_PROFILE</code>"],
+  ],
+)}
+<p><code>conformsTo</code> on a service or a capability returns its URIs, as received. Ignore the ones you do not
+recognise: a storage that implements a later version as well lists both. A capability that names none follows the
+specification that defines its type. For the two the core defines, <code>moveCapability()</code> and
+<code>exposedMetadataCapability()</code>, that is the version on the <code>StorageRoot</code> service, and their
+<code>conformsTo</code> gives it.</p>
+${tabs(S.versions)}
+${callout("note", "Nothing is refused", " A storage of the earlier drafts names no version, and the clients work with it as before. They also accept one that names only versions they do not know. Whether to go on is up to your application.")}
 
 <h2 id="capabilities">Capabilities</h2>
 <p><code>capability</code> entries describe optional features, such as additional patch formats or resumable uploads.

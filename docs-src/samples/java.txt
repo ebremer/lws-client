@@ -87,6 +87,16 @@ storage.capability("https://feature.example/PatchSupport")
 
 // When you already know the storage URL:
 StorageDescription same = client.getStorageDescription(storage.id());
+@@@ versions
+// Which version of lws10-core does the storage implement?
+List<String> versions = storage.service(Lws.Service.STORAGE_ROOT)
+        .map(StorageDescription.Service::conformsTo).orElse(List.of());
+if (!versions.contains(Lws.SPEC_CORE)) {
+    System.out.println("another version of LWS, or a server of the earlier drafts: " + versions);
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+storage.moveCapability().ifPresent(move -> System.out.println(move.conformsTo()));
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 URI notes = client.createContainer(container, CreateOptions.slug("notes")).location();

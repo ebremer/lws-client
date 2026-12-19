@@ -77,6 +77,15 @@ val format = storage.capability("https://feature.example/PatchSupport")?.propert
 
 // When you already know the storage URL:
 val same = client.getStorageDescription(storage.id)
+@@@ versions
+// Which version of lws10-core does the storage implement?
+val versions = storage.service(ServiceType.STORAGE_ROOT)?.conformsTo ?: emptyList()
+if (Vocabulary.SPEC_CORE !in versions) {
+    println("another version of LWS, or a server of the earlier drafts: $versions")
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+storage.moveCapability()?.let { println(it.conformsTo) }
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 val notes = client.createContainer(container, slug = "notes").location

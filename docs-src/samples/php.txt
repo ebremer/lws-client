@@ -74,6 +74,15 @@ $format = $storage->capability('https://feature.example/PatchSupport')?->propert
 
 // When you already know the storage URL:
 $same = $client->getStorageDescription($storage->id);
+@@@ versions
+// Which version of lws10-core does the storage implement?
+$versions = $storage->service(ServiceType::STORAGE_ROOT)?->conformsTo() ?? [];
+if (!in_array(Vocabulary::SPEC_CORE, $versions, true)) {
+    echo 'another version of LWS, or a server of the earlier drafts: ', implode(', ', $versions), "\n";
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+echo implode(', ', $storage->moveCapability()->conformsTo ?? []), "\n";
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 $notes = $client->createContainer($container, slug: 'notes')->location;

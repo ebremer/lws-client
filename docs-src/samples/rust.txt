@@ -83,6 +83,20 @@ if let Some(capability) = storage.capability("https://feature.example/PatchSuppo
 
 // When you already know the storage URL:
 let same = client.get_storage_description(storage.id.clone()).await?;
+@@@ versions
+// Which version of lws10-core does the storage implement?
+let versions = storage
+    .service("StorageRoot")
+    .map(|root| root.conforms_to())
+    .unwrap_or_default();
+if !versions.iter().any(|uri| uri == lws_client::constants::spec::CORE) {
+    eprintln!("another version of LWS, or a server of the earlier drafts: {versions:?}");
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if let Some(moves) = storage.move_capability() {
+    println!("{:?}", moves.conforms_to);
+}
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 let notes = client.create_container(container).slug("notes").await?.location;

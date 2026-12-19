@@ -39,10 +39,13 @@
 
 <h1>Spec coverage</h1>
 <p class="lead">The clients track the W3C Linked Web Storage Working Group drafts as of
-<strong>15 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/c7e94f0">w3c/lws-protocol@c7e94f0</a>,
-the core's editor's draft of 15 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
+<strong>18 December 2026</strong>: <a href="https://github.com/w3c/lws-protocol/commit/e72696c">w3c/lws-protocol@e72696c</a>,
+the core's editor's draft of 18 December 2026, the OpenID Connect suite's Working Draft of 3 December 2026, the SAML 2.0
 and controlled identifier suites' Working Drafts of 16 November 2026, and the editor's drafts of the LWS OAuth Profile,
 the LWS Access Requests and Grants, the LWS ODRL Access Profile, the webhook suite and the index services. Since the
+15 December baseline a storage says which specifications, and which versions of them, it implements (#317): its services
+and capabilities name them by URI in <code>conformsTo</code>, and the <code>StorageRoot</code> service must name the core.
+The clients read them, with constants for the URIs, and refuse no storage for what it names or leaves out. Since the
 14 December baseline the LWS OAuth Profile no longer depends on core (#325). A <code>401</code> names a <em>realm</em>, the
 access token's audience. A client asks for a token for the URL requested, and presents it only if its <code>aud</code>
 includes that realm. It no longer reads the storage the <code>401</code> links to. In the same change, the access profile
@@ -71,7 +74,7 @@ through protected resource metadata (RFC 9728), and resources move between conta
 
 <h2 id="documents">Documents</h2>
 <div class="table-wrap"><table><thead><tr><th>Document</th><th>Status at baseline</th><th>Coverage</th></tr></thead><tbody>
-<tr><td><a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)</td><td>Editor's Draft 2026-12-15 (the Working Draft of 3 December with its Metadata section, #323)</td><td>Full client side</td></tr>
+<tr><td><a href="https://w3c.github.io/lws-protocol/lws10-core/">Linked Web Storage Protocol 1.0</a> (core)</td><td>Editor's Draft 2026-12-18 (the Working Draft of 3 December with its Metadata section, #323, and Specification Versions, #317)</td><td>Full client side</td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-oauth/">LWS OAuth Profile</a></td><td>Editor's Draft (independent of core since 15 December: the realm is the token's audience)</td><td><code>TokenExchangeAuthenticator</code>: the discovery checks, the token exchange and the audience check</td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-access/">LWS Access Requests and Grants</a></td><td>Editor's Draft (the ODRL profile's context and URL)</td><td>Request, list, read, cancel; grant, list, read, revoke</td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-odrl-profile/">LWS ODRL Access Profile</a></td><td>Editor's Draft (an ODRL profile since 15 December: <code>Request</code> and <code>Agreement</code> policies of permissions)</td><td>Policies, permissions, targets, constraints and refinements, with factories for each</td></tr>
@@ -80,7 +83,7 @@ through protected resource metadata (RFC 9728), and resources move between conta
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-authn-saml/">Authentication Suite: SAML 2.0</a></td><td>Working Draft 2026-11-16</td><td><code>SamlCredentials</code></td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-cid/">Authentication Suite: Self-signed Identity using Controlled Identifiers</a></td><td>Working Draft 2026-11-16</td><td><code>SelfSignedCredentials</code> (ES256, EdDSA) and CID document helpers</td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-authn-ssi-did-key/">Authentication Suite: did:key</a></td><td>Discontinued, subsumed by the CID suite</td><td>did:key identities via <code>SelfSignedCredentials.didKey</code></td></tr>
-<tr><td><a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a></td><td>Editor's Draft</td><td>Subscribe, list, cancel, and verify signed deliveries</td></tr>
+<tr><td><a href="https://w3c.github.io/lws-protocol/lws10-notifications-webhook/">Notification Suite: Webhooks</a></td><td>Editor's Draft (defines its <code>conformsTo</code> URI)</td><td>Subscribe, list, cancel, and verify signed deliveries</td></tr>
 <tr><td><a href="https://w3c.github.io/lws-protocol/lws10-index/">Search and Type Index Services</a></td><td>Editor's Draft</td><td>Type index, type search (<code>QUERY</code>), <code>Accept-Query</code> discovery</td></tr>
 </tbody></table></div>
 
@@ -89,6 +92,7 @@ through protected resource metadata (RFC 9728), and resources move between conta
 language guide.</p>
 <div class="table-wrap"><table><thead><tr><th>Feature</th><th>Spec section</th><th>Java</th><th>JS/TS</th><th>C++</th><th>Rust</th><th>Go</th><th>Python</th><th>C#</th><th>Swift</th><th>PHP</th><th>Kotlin</th></tr></thead><tbody>
 <tr><td>Storage discovery (<code>rel=lws#storage</code>) and storage description</td><td>core §Discovery</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>Specification versions (<code>conformsTo</code> of services and capabilities)</td><td>core §Discovery, webhook suite</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
 <tr><td>Read / HEAD / range / conditional requests</td><td>core §Read resource</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
 <tr><td>Create data resources and containers (<code>Slug</code>, user links)</td><td>core §Create resource</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
 <tr><td>Replace (<code>PUT</code>) with <code>If-Match</code>; <code>Prefer: set-linkset</code></td><td>core §Update resource</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
@@ -180,6 +184,15 @@ new token request.</dd>
   <dd>A listed item's <code>properties</code> are its members whose names are absolute IRIs, with their JSON-LD values as
   received. The clients do not interpret RDF. <code>ExposedMetadata</code>'s <code>properties</code> is read as the core text
   says, a set of IRIs, although the vocabulary gives its range as <code>xsd:boolean</code>.</dd>
+  <dt>Specification versions</dt>
+  <dd><code>conformsTo</code> holds the strings a storage gives, in order, compared character by character, so
+  <code>https://www.w3.org/TR/lws10-core</code> without its slash is not the core's URI. A <code>StorageRoot</code> that
+  names none (a server of the earlier drafts) or only unknown versions is no error. <code>MoveResource</code> and
+  <code>ExposedMetadata</code> capabilities that name none have the <code>StorageRoot</code> service's; an extension
+  capability has only its own.</dd>
+  <dt>Services without a URL</dt>
+  <dd>A service whose <code>serviceEndpoint</code> is not a string is left out, whatever its type, and does not fail the
+  description: CID 1.0 allows a map or a set there, and a client ignores services of types it does not recognise.</dd>
   <dt>Transport security for tokens</dt>
   <dd>Authorization servers and token endpoints must use HTTPS, except on loopback hosts or when
   explicitly allowed for testing.</dd>
@@ -204,7 +217,7 @@ new token request.</dd>
 
         <nav class="page-nav" id="page-nav" aria-label="Previous and next pages"></nav>
         <footer class="site-footer">
-          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-15; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
+          <p>LWS Client is MIT licensed. It implements the W3C Linked Web Storage Working Group drafts as of 2026-12-18; it is an independent project and is not a W3C publication. <a href="https://github.com/ebremer/lws-client">Source on GitHub</a>.</p>
         </footer>
       </article>
     </main>

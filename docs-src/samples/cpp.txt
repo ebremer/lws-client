@@ -80,6 +80,18 @@ if (const lws::Capability* capability = storage.capability("https://feature.exam
 
 // When you already know the storage URL:
 auto same = client.get_storage_description(storage.id);
+@@@ versions
+// Which version of lws10-core does the storage implement?
+std::vector<std::string> versions;
+if (const lws::Service* root = storage.service(lws::service::storage_root)) versions = root->conforms_to();
+if (std::find(versions.begin(), versions.end(), lws::spec::core) == versions.end()) {
+    std::cerr << "another version of LWS, or a server of the earlier drafts\n";
+}
+
+// A capability core defines follows the StorageRoot service's version, unless it names its own.
+if (auto move = storage.move_capability()) {
+    for (const auto& uri : move->conforms_to) std::cout << uri << '\n';
+}
 @@@ create
 // A container (POST with Link: <https://www.w3.org/ns/lws#Container>; rel="type")
 std::string notes = client.create_container(container, {.slug = "notes"}).location;
