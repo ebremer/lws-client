@@ -77,6 +77,42 @@ final class ModelFixtureTest extends TestCase
         self::assertTrue($sd->hasType('https://www.w3.org/ns/lws#Storage'));
         self::assertMoveCapability($e['moveCapability'], $sd->moveCapability());
         self::assertExposedMetadataCapability($e['exposedMetadataCapability'], $sd->exposedMetadataCapability());
+        self::assertConformsTo($e['conformsTo'], $sd, 'body');
+        self::assertSame([Vocabulary::SPEC_CORE], $sd->service('StorageRoot')?->conformsTo());
+        self::assertSame([Vocabulary::SPEC_WEBHOOK], $sd->notificationService()?->conformsTo());
+    }
+
+    public function testSpecificationVersions(): void
+    {
+        $f = Fixtures::load('responses/storage-description.json');
+        foreach ($f['specificationVersions'] as $c) {
+            $body = ['id' => 'https://storage.example/', 'type' => 'Storage', 'service' => $c['service']];
+            if ($c['capability'] !== null) {
+                $body['capability'] = $c['capability'];
+            }
+            $sd = StorageDescription::parse(self::wire($body));
+            $e = $c['expected'];
+            self::assertCount($e['serviceCount'], $sd->services, $c['name']);
+            try {
+                self::assertSame($e['storageRoot'], $sd->storageRoot(), $c['name']);
+            } catch (ProtocolException) {
+                self::assertNull($e['storageRoot'], $c['name']);
+            }
+            self::assertConformsTo($e['conformsTo'], $sd, $c['name']);
+        }
+    }
+
+    /** @param array<string, mixed> $expected */
+    private static function assertConformsTo(array $expected, StorageDescription $sd, string $name): void
+    {
+        foreach ($expected['services'] as $type => $uris) {
+            self::assertSame($uris, $sd->service($type)?->conformsTo(), "$name: $type");
+        }
+        foreach ($expected['capabilities'] as $type => $uris) {
+            self::assertSame($uris, $sd->capability($type)?->conformsTo(), "$name: $type");
+        }
+        self::assertSame($expected['moveCapability'], $sd->moveCapability()?->conformsTo, $name);
+        self::assertSame($expected['exposedMetadataCapability'], $sd->exposedMetadataCapability()?->conformsTo, $name);
     }
 
     /** @param ?array<string, mixed> $expected */

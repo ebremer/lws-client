@@ -38,7 +38,12 @@ final class Service implements \Stringable
         return JsonAccess::strings($this->raw, 'subscriptionType');
     }
 
-    /** @return list<string> the `conformsTo` values */
+    /**
+     * The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received; empty
+     * when it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
+     *
+     * @return list<string>
+     */
     public function conformsTo(): array
     {
         return JsonAccess::strings($this->raw, 'conformsTo');

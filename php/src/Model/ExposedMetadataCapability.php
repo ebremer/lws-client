@@ -16,10 +16,13 @@ final class ExposedMetadataCapability
     /**
      * @param list<string> $properties the exposed properties' IRIs, as the description has them
      * @param array<array-key, mixed> $raw the capability object
+     * @param list<string> $conformsTo the URIs of the specifications it follows: its own, or the `StorageRoot` service's
+     *     when it names none
      */
     public function __construct(
         public readonly array $properties = [],
         public readonly array $raw = [],
+        public readonly array $conformsTo = [],
     ) {
     }
 
@@ -27,8 +30,10 @@ final class ExposedMetadataCapability
      * The exposed metadata capability a capability describes. `properties` is a set of IRIs: a single string counts
      * as a list of one, a node object with a string `@id` (or `id`) as that string, and any other entry is skipped;
      * the list is empty when the member is absent.
+     *
+     * @param ?list<string> $conformsTo the specifications it follows; the capability's own when null
      */
-    public static function of(Capability $capability): self
+    public static function of(Capability $capability, ?array $conformsTo = null): self
     {
         $raw = $capability->raw;
         $value = $raw['properties'] ?? null;
@@ -40,7 +45,7 @@ final class ExposedMetadataCapability
                 $properties[] = $iri;
             }
         }
-        return new self($properties, $raw);
+        return new self($properties, $raw, $conformsTo ?? $capability->conformsTo());
     }
 
     /** Whether listings may carry the property `$iri` (compared exactly). */

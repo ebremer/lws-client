@@ -75,7 +75,7 @@ final class AccessPolicy
         try {
             if (array_key_exists('permission', $o)) {
                 $permissions = array_map(Permission::parse(...), JsonAccess::objects($o, 'permission'));
-                return new self(array_values($permissions), JsonAccess::str($o, 'uid'), JsonAccess::str($o, 'profile'), $types);
+                return new self($permissions, JsonAccess::str($o, 'uid'), JsonAccess::str($o, 'profile'), $types);
             }
             // The drafts before 15 December 2026: one policy with its own action, assignee, target and constraint.
             $assignee = JsonAccess::str($o, 'assignee') ?? throw new ProtocolException('The access policy has no assignee');

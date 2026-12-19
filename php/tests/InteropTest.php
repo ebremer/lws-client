@@ -54,6 +54,9 @@ final class InteropTest extends TestCase
         self::assertNotNull($move);
         self::assertSame([true, true, false], [$move->movesDataResources(), $move->movesContainers(), $move->preservesIdentifier]);
         self::assertTrue($storage->exposedMetadataCapability()?->exposes($title), 'ExposedMetadata capability');
+        self::assertContains(Vocabulary::SPEC_CORE, $storage->service('StorageRoot')?->conformsTo() ?? []);
+        self::assertContains(Vocabulary::SPEC_CORE, $move->conformsTo);
+        self::assertContains(Vocabulary::SPEC_WEBHOOK, $storage->notificationService()?->conformsTo() ?? []);
         $root = $storage->storageRoot();
 
         // 2. A container for this run.

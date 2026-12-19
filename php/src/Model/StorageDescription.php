@@ -127,7 +127,7 @@ final class StorageDescription implements \Stringable
     public function moveCapability(): ?MoveCapability
     {
         $c = $this->capability(CapabilityType::MOVE_RESOURCE);
-        return $c === null ? null : MoveCapability::of($c);
+        return $c === null ? null : MoveCapability::of($c, $this->coreConformsTo($c));
     }
 
     /**
@@ -137,7 +137,21 @@ final class StorageDescription implements \Stringable
     public function exposedMetadataCapability(): ?ExposedMetadataCapability
     {
         $c = $this->capability(CapabilityType::EXPOSED_METADATA);
-        return $c === null ? null : ExposedMetadataCapability::of($c);
+        return $c === null ? null : ExposedMetadataCapability::of($c, $this->coreConformsTo($c));
+    }
+
+    /**
+     * The specifications a capability whose type lws10-core defines follows: its own `conformsTo`, or, when it has none,
+     * the `StorageRoot` service's (lws10-core "Specification Versions").
+     *
+     * @return list<string>
+     */
+    private function coreConformsTo(Capability $capability): array
+    {
+        if (($capability->raw['conformsTo'] ?? null) !== null) {
+            return $capability->conformsTo();
+        }
+        return $this->service(ServiceType::STORAGE_ROOT)?->conformsTo() ?? [];
     }
 
     public function notificationService(): ?Service
