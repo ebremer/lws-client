@@ -316,6 +316,8 @@ pub fn same_origin(a: &Url, b: &Url) -> bool {
 /// `true` when the `resource` of protected resource metadata is identical to the URL requested
 /// (RFC 9728 §3.3): scheme and host compared case-insensitively and a default port dropped, the
 /// path and query compared as written, without trailing slash, case or percent-encoding leniency.
+/// A URI without an authority, such as a URN, is compared as written after its scheme: a realm may be
+/// any absolute URI, and the audience of a token is compared with it in this way, too.
 ///
 /// ```
 /// use lws_client::auth::same_resource;
@@ -323,16 +325,24 @@ pub fn same_origin(a: &Url, b: &Url) -> bool {
 /// let requested = Url::parse("https://s.example/a").unwrap();
 /// assert!(same_resource(&requested, "https://S.example:443/a"));
 /// assert!(!same_resource(&requested, "https://s.example/a/"));
+/// let realm = Url::parse("urn:example:a").unwrap();
+/// assert!(same_resource(&realm, "URN:example:a"));
+/// assert!(!same_resource(&realm, "urn:example:A"));
 /// ```
 pub fn same_resource(requested: &Url, resource: &str) -> bool {
     let Ok(parsed) = Url::parse(resource) else {
         return false;
     };
-    // The resource as written after its authority.
-    let written = resource
-        .split_once("://")
-        .map(|(_, rest)| rest.find(['/', '?', '#']).map_or("", |i| &rest[i..]));
+    let written = if parsed.has_authority() {
+        // The resource as written after its authority.
+        resource
+            .split_once("://")
+            .map(|(_, rest)| rest.find(['/', '?', '#']).map_or("", |i| &rest[i..]))
+    } else {
+        resource.split_once(':').map(|(_, rest)| rest)
+    };
     same_origin(requested, &parsed)
+        && requested.has_authority() == parsed.has_authority()
         && written == Some(&requested[Position::BeforePath..Position::AfterQuery])
 }
 

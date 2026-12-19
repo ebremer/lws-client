@@ -1226,6 +1226,69 @@ async fn token_exchange_with_the_challenge_before_2026_10_19() {
     );
 }
 
+/// A realm is any absolute URI, and need not be the URL of anything. The token for it is the one
+/// whose `aud` includes that URI, and no other.
+#[tokio::test]
+async fn a_realm_may_be_a_urn() {
+    const REALM: &str = "urn:example:storage:1";
+    for (audience, accepted) in [(REALM, true), ("urn:example:storage:2", false)] {
+        let server = MockServer::start().await;
+        let base = server.uri();
+        mount_discovery(&server, "/data/", json!([base])).await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/lws-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": base,
+                "token_endpoint": format!("{base}/token"),
+            })))
+            .mount(&server)
+            .await;
+        let key = SigningKey::generate_p256().unwrap();
+        let claims = json!({"iss": base, "aud": [audience]});
+        let token = jwt::sign(&Default::default(), &claims, &key).unwrap();
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({"access_token": token, "token_type": "Bearer", "expires_in": 300}),
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(protected_matcher())
+            .and(header("authorization", format!("Bearer {token}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_string("secret"))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        let challenge = format!(
+            "Bearer realm=\"{REALM}\", resource_metadata=\"{base}{PRM}/data/a\", error=\"invalid_token\""
+        );
+        Mock::given(protected_matcher())
+            .respond_with(
+                ResponseTemplate::new(401).insert_header("www-authenticate", challenge.as_str()),
+            )
+            .mount(&server)
+            .await;
+        let client = Client::builder()
+            .authenticator(TokenExchangeAuthenticator::new(
+                SelfSignedCredentials::did_key(key),
+            ))
+            .build()
+            .unwrap();
+        let read = client.read(url(&server, "/data/a")).await;
+        if accepted {
+            assert_eq!(read.unwrap().text().unwrap(), "secret");
+        } else {
+            let err = read.unwrap_err();
+            assert!(err.is_authentication(), "{err:?}");
+            let sent = requests(&server).await;
+            let presented = sent
+                .iter()
+                .filter(|r| header_str(r, "authorization").is_some());
+            assert_eq!(presented.count(), 0, "the token was not presented");
+        }
+    }
+}
+
 /// A challenge of the drafts before 19 October 2026 must name a realm that contains the URL.
 #[tokio::test]
 async fn realm_check_rejects_foreign_realm() {
