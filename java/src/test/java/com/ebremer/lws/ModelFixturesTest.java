@@ -109,6 +109,42 @@ class ModelFixturesTest {
             assertExposedMetadataCapability(c.get("expected"),
                     StorageDescription.parse(body, URI.create(f.get("url").asText())).exposedMetadataCapability());
         }
+
+        assertConformsTo(e.get("conformsTo"), d, "expected");
+        assertEquals(List.of(Lws.SPEC_CORE), d.service(Lws.Service.STORAGE_ROOT).orElseThrow().conformsTo());
+        assertEquals(List.of(Lws.SPEC_WEBHOOK), d.notificationService().orElseThrow().conformsTo());
+        for (JsonNode c : f.get("specificationVersions")) {
+            String name = c.get("name").asText();
+            ObjectNode body = f.get("body").deepCopy();
+            body.set("service", c.get("service"));
+            if (c.get("capability").isNull()) body.remove("capability");
+            else body.set("capability", c.get("capability"));
+            StorageDescription sd = StorageDescription.parse(body, URI.create(f.get("url").asText()));
+            JsonNode x = c.get("expected");
+            assertEquals(x.get("serviceCount").asInt(), sd.services().size(), name);
+            if (x.get("storageRoot").isNull()) assertThrows(LwsProtocolException.class, sd::storageRoot, name);
+            else assertEquals(x.get("storageRoot").asText(), sd.storageRoot().toString(), name);
+            assertConformsTo(x.get("conformsTo"), sd, name);
+        }
+    }
+
+    private static void assertConformsTo(JsonNode expected, StorageDescription sd, String name) {
+        expected.get("services").fields().forEachRemaining(s ->
+                assertEquals(texts(s.getValue()), sd.service(s.getKey()).orElseThrow().conformsTo(), name + ": " + s.getKey()));
+        expected.get("capabilities").fields().forEachRemaining(c ->
+                assertEquals(texts(c.getValue()), sd.capability(c.getKey()).orElseThrow().conformsTo(), name + ": " + c.getKey()));
+        assertEquals(texts(expected.get("moveCapability")),
+                sd.moveCapability().map(StorageDescription.MoveCapability::conformsTo).orElse(null), name);
+        assertEquals(texts(expected.get("exposedMetadataCapability")),
+                sd.exposedMetadataCapability().map(StorageDescription.ExposedMetadataCapability::conformsTo).orElse(null), name);
+    }
+
+    /** A JSON array's strings; null for JSON null. */
+    private static List<String> texts(JsonNode array) {
+        if (array.isNull()) return null;
+        List<String> out = new ArrayList<>();
+        array.forEach(t -> out.add(t.asText()));
+        return out;
     }
 
     private static void assertExposedMetadataCapability(JsonNode expected, Optional<StorageDescription.ExposedMetadataCapability> actual) {

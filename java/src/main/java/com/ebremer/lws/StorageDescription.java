@@ -151,7 +151,7 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
      * link changes. Without it the {@code up} link is not modifiable, and a client must not assume it is.
      */
     public Optional<MoveCapability> moveCapability() {
-        return capability(Lws.Capability.MOVE_RESOURCE).map(MoveCapability::of);
+        return capability(Lws.Capability.MOVE_RESOURCE).map(c -> MoveCapability.of(c, coreConformsTo(c)));
     }
 
     /**
@@ -159,7 +159,17 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
      * of these properties in the member's description resource. Without it they carry none.
      */
     public Optional<ExposedMetadataCapability> exposedMetadataCapability() {
-        return capability(Lws.Capability.EXPOSED_METADATA).map(ExposedMetadataCapability::of);
+        return capability(Lws.Capability.EXPOSED_METADATA).map(c -> ExposedMetadataCapability.of(c, coreConformsTo(c)));
+    }
+
+    /**
+     * The specifications a capability whose type lws10-core defines follows: its own {@code conformsTo}, or, when it
+     * has none, the {@code StorageRoot} service's (lws10-core "Specification Versions").
+     */
+    private List<String> coreConformsTo(Capability c) {
+        JsonNode own = c.raw().get("conformsTo");
+        if (own != null && !own.isNull()) return c.conformsTo();
+        return service(Lws.Service.STORAGE_ROOT).map(Service::conformsTo).orElse(List.of());
     }
 
     /**
@@ -230,7 +240,10 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
             return Json.stringOrArray(raw.get("subscriptionType"));
         }
 
-        /** The {@code conformsTo} values (access profiles). */
+        /**
+         * The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received;
+         * empty when it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
+         */
         public List<String> conformsTo() {
             return Json.stringOrArray(raw.get("conformsTo"));
         }
@@ -248,6 +261,14 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
             types = List.copyOf(types);
         }
 
+        /**
+         * The URIs of the specifications the capability names itself (lws10-core "Specification Versions"), as
+         * received; empty when it names none.
+         */
+        public List<String> conformsTo() {
+            return Json.stringOrArray(raw.get("conformsTo"));
+        }
+
         /** An extra member of the capability object. */
         public Optional<JsonNode> property(String name) {
             return Optional.ofNullable(raw.get(name));
@@ -261,18 +282,23 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
      * @param appliesTo the resource types the storage moves, as received ({@code ["DataResource"]} when the
      *     capability does not say)
      * @param preservesIdentifier whether a moved resource keeps its URL; when absent a client must not assume it does
+     * @param conformsTo the URIs of the specifications it follows: its own, or the {@code StorageRoot} service's
+     *     when it names none
      * @param raw the capability object
      */
-    public record MoveCapability(List<String> appliesTo, Optional<Boolean> preservesIdentifier, ObjectNode raw) {
+    public record MoveCapability(List<String> appliesTo, Optional<Boolean> preservesIdentifier, List<String> conformsTo,
+                                 ObjectNode raw) {
         public MoveCapability {
             appliesTo = List.copyOf(appliesTo);
+            conformsTo = List.copyOf(conformsTo);
         }
 
-        static MoveCapability of(Capability c) {
+        static MoveCapability of(Capability c, List<String> conformsTo) {
             JsonNode applies = c.raw().get("appliesTo");
             JsonNode preserves = c.raw().get("preservesIdentifier");
             return new MoveCapability(applies == null || applies.isNull() ? List.of("DataResource") : Json.stringOrArray(applies),
-                    preserves != null && preserves.isBoolean() ? Optional.of(preserves.booleanValue()) : Optional.empty(), c.raw());
+                    preserves != null && preserves.isBoolean() ? Optional.of(preserves.booleanValue()) : Optional.empty(),
+                    conformsTo, c.raw());
         }
 
         /** Whether the storage moves data resources. */
@@ -292,14 +318,17 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
      * @param properties the IRIs of the exposed properties, as received: a single string counts as a list of one,
      *     an object with a string {@code @id} (or {@code id}) as that string, and other entries are skipped; empty
      *     when the capability lists none
+     * @param conformsTo the URIs of the specifications it follows: its own, or the {@code StorageRoot} service's
+     *     when it names none
      * @param raw the capability object
      */
-    public record ExposedMetadataCapability(List<String> properties, ObjectNode raw) {
+    public record ExposedMetadataCapability(List<String> properties, List<String> conformsTo, ObjectNode raw) {
         public ExposedMetadataCapability {
             properties = List.copyOf(properties);
+            conformsTo = List.copyOf(conformsTo);
         }
 
-        static ExposedMetadataCapability of(Capability c) {
+        static ExposedMetadataCapability of(Capability c, List<String> conformsTo) {
             JsonNode props = c.raw().get("properties");
             List<String> out = new ArrayList<>();
             if (props != null && props.isArray()) {
@@ -307,7 +336,7 @@ public record StorageDescription(URI id, List<String> types, List<Service> servi
             } else if (props != null) {
                 addIri(props, out);
             }
-            return new ExposedMetadataCapability(out, c.raw());
+            return new ExposedMetadataCapability(out, conformsTo, c.raw());
         }
 
         private static void addIri(JsonNode node, List<String> out) {

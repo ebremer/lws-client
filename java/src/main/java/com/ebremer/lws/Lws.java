@@ -35,6 +35,16 @@ public final class Lws {
     /** Public access assignee (foaf:Agent). */
     public static final String PUBLIC_AGENT = "http://xmlns.com/foaf/0.1/Agent";
     /**
+     * The URI of lws10-core, in the {@code conformsTo} of a storage description's {@code StorageRoot} service
+     * (lws10-core "Specification Versions"). A later version of the specification has another URI.
+     */
+    public static final String SPEC_CORE = "https://www.w3.org/TR/lws10-core/";
+    /**
+     * The URI of the webhook notification suite, in the {@code conformsTo} of a {@code NotificationService} that
+     * supports {@code WebhookSubscription}.
+     */
+    public static final String SPEC_WEBHOOK = "https://www.w3.org/TR/lws10-notifications-webhook/";
+    /**
      * The LWS ODRL Access Profile (lws10-odrl-profile, an ODRL profile since 15 December 2026): a policy's
      * {@code profile}, and the {@code conformsTo} of the access request and grant services.
      */

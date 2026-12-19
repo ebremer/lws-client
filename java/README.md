@@ -1,8 +1,8 @@
 # LWS Client for Java
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and
-its companion specifications, as they stand in the drafts of 15 December 2026 (`w3c/lws-protocol`
-`c7e94f0`, the core editor's draft of 15 December 2026): discovery, resources and containers,
+its companion specifications, as they stand in the drafts of 18 December 2026 (`w3c/lws-protocol`
+`e72696c`, the core editor's draft of 18 December 2026): discovery and the specification versions a storage names, resources and containers,
 linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth
 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token exchange for the realm of a `401` with the OpenID Connect /
 SAML 2.0 / self-signed (controlled identifier, `did:key`) authentication suites, webhook
@@ -77,7 +77,7 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 
 | Area | API |
 |---|---|
-| Discovery | `discoverStorage(resource)`, `getStorageDescription(storage)` → `StorageDescription` (`storageRoot()`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …) |
+| Discovery | `discoverStorage(resource)`, `getStorageDescription(storage)` → `StorageDescription` (`storageRoot()`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …), whose services and capabilities have `conformsTo()` |
 | Read | `head`, `read` (conditional `304` → `notModified()`, byte ranges), `readStream`, `readContainer`, `listContainer` (lazy `Stream`); a `ContainedResource` lists its `representations()` (`Representation`: `format()`, `size()`), and its `format()` and `size()` are the first one's; its `properties()` and `property(iri)` are the exposed metadata a listing carries |
 | Write | `create`, `createJson`, `createContainer` (identity hint via `Slug`, extra types and links), `update` (PUT), `patch` (JSON Patch or any advertised format), `delete` (recursive) |
 | Metadata | `linksetUrl`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; immutable `Linkset` model; `JsonPointer` escaping; `descriptionUrl`, `readDescription` (the description resource, `text/turtle`); `ResourceMetadata.describedBy()` |
@@ -89,6 +89,16 @@ Runnable versions live in [`src/examples/java`](src/examples/java/com/ebremer/lw
 | Type index / search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats`; `TypeQuery` builder |
 | Async | `headAsync`, `readAsync`, `readContainerAsync`, `createAsync`, `createContainerAsync`, `updateAsync`, `patchAsync`, `deleteAsync`, `moveAsync`, `discoverStorageAsync`, `getStorageDescriptionAsync` |
 | Parsers | `LinkHeader` (RFC 8288), `WwwAuthenticate`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457) |
+
+A storage names the specifications it implements, and their versions, in the `conformsTo()` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `Lws.SPEC_CORE` for the `StorageRoot` service,
+`Lws.SPEC_WEBHOOK` for a notification service, `Lws.ODRL_PROFILE` for the access services. Ignore the ones you do not
+recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's. The list
+is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```java
+boolean core = storage.service(Lws.Service.STORAGE_ROOT).orElseThrow().conformsTo().contains(Lws.SPEC_CORE);
+```
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
 (`Lws.MediaType.LWS_JSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`): the client
@@ -203,7 +213,7 @@ v.notification().activities().forEach(a -> System.out.println(a.types() + " " + 
 ## Build and test
 
 ```sh
-mvn verify                                    # compile (release 17), 127 tests, package
+mvn verify                                    # compile (release 17), 148 tests, package
 LWS_TEST_SERVER=http://localhost:8787 mvn verify   # also run the cross-language interop scenario
 ```
 

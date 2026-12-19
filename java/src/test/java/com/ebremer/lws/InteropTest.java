@@ -65,6 +65,9 @@ class InteropTest {
         assertTrue(moves.movesDataResources() && moves.movesContainers());
         assertEquals(Optional.of(false), moves.preservesIdentifier());
         assertTrue(sd.exposedMetadataCapability().orElseThrow().exposes(DCT_TITLE));
+        assertTrue(sd.service(Lws.Service.STORAGE_ROOT).orElseThrow().conformsTo().contains(Lws.SPEC_CORE));
+        assertTrue(moves.conformsTo().contains(Lws.SPEC_CORE));
+        assertTrue(sd.notificationService().orElseThrow().conformsTo().contains(Lws.SPEC_WEBHOOK));
         // An Ed25519 (EdDSA) did:key agent authenticates as well.
         LwsClient ed = LwsClient.builder()
                 .authenticator(TokenExchangeAuthenticator.of(SelfSignedCredentials.didKey(KeyPairs.generateEd25519())))
