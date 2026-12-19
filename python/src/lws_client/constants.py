@@ -21,6 +21,8 @@ __all__ = [
     "WELL_KNOWN_LWS_CONFIGURATION",
     "WELL_KNOWN_OAUTH_PROTECTED_RESOURCE",
     "OPENID_PROVIDER_SERVICE",
+    "SPEC_CORE",
+    "SPEC_WEBHOOK",
     "ACCESS_PROFILE",
     "TYPE_ACCESS_REQUEST",
     "TYPE_ACCESS_GRANT",
@@ -135,6 +137,14 @@ GRANT_TYPE_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 WELL_KNOWN_LWS_CONFIGURATION = "/.well-known/lws-configuration"
 WELL_KNOWN_OAUTH_PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource"  # RFC 9728
 OPENID_PROVIDER_SERVICE = "https://www.w3.org/ns/lws#OpenIdProvider"
+
+# Specifications: the ``conformsTo`` of a storage description's services and capabilities
+# (lws10-core "Specification Versions"). A later version of a specification has another URI.
+#: lws10-core, which a ``StorageRoot`` service names.
+SPEC_CORE = "https://www.w3.org/TR/lws10-core/"
+#: The webhook notification suite, which a ``NotificationService`` that supports
+#: ``WebhookSubscription`` names. (The access services name :data:`ODRL_PROFILE`.)
+SPEC_WEBHOOK = "https://www.w3.org/TR/lws10-notifications-webhook/"
 
 # Access requests / grants (lws10-access), with the LWS ODRL Access Profile (lws10-odrl-profile)
 #: The LWS ODRL Access Profile: a policy's ``profile``, and the access services' ``conformsTo``.

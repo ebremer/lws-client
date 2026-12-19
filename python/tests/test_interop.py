@@ -21,6 +21,8 @@ import pytest
 
 from lws_client import (
     ODRL_PROFILE,
+    SPEC_CORE,
+    SPEC_WEBHOOK,
     AccessGrant,
     AccessPolicy,
     AccessRequest,
@@ -90,6 +92,11 @@ def test_interop_scenario(inbox: tuple[str, queue.Queue[Delivery]]) -> None:
         assert move.preserves_identifier is False
         exposed = sd.exposed_metadata_capability()
         assert exposed is not None and exposed.exposes(DCT_TITLE)
+        root_service = sd.service("StorageRoot")
+        assert root_service is not None and SPEC_CORE in root_service.conforms_to
+        assert SPEC_CORE in move.conforms_to
+        notifications = sd.service("NotificationService")
+        assert notifications is not None and SPEC_WEBHOOK in notifications.conforms_to
         # 2. container
         c = client.create_container(sd.storage_root(), slug=f"interop-python-{int(time.time() * 1000)}")
         container = c.location

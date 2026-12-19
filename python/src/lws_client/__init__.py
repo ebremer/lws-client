@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """lws-client — a client for the W3C Linked Web Storage (LWS) protocol.
 
-Targets the LWS Working Group specifications as of 2026-12-03, the drafts of 3 December 2026
-(LWS Protocol 1.0 core, Working Draft of 3 December 2026; the LWS OAuth Profile; OpenID / SAML /
+Targets the LWS Working Group specifications as of 2026-12-18, the drafts of 18 December 2026
+(LWS Protocol 1.0 core, editor's draft of 18 December 2026; the LWS OAuth Profile; OpenID / SAML /
 self-signed CID authentication suites, webhook notifications, and the Search and Type Index
 services).
 
@@ -54,6 +54,8 @@ from .constants import (
     PREFER_LINK_RELATIONS,
     PREFER_SET_LINKSET,
     PUBLIC_AGENT,
+    SPEC_CORE,
+    SPEC_WEBHOOK,
     SUBSCRIPTION_WEBHOOK,
     TYPE_ACCESS_GRANT,
     TYPE_ACCESS_POLICY,
@@ -295,6 +297,8 @@ __all__ = [
     "TYPE_AGREEMENT",
     "TYPE_ASSET_COLLECTION",
     "ODRL_PROFILE",
+    "SPEC_CORE",
+    "SPEC_WEBHOOK",
     "ODRL_CONTEXT",
     "XSD_DATE_TIME",
     "Action",

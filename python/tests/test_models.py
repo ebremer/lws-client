@@ -11,6 +11,8 @@ from conftest import load, make_response
 
 from lws_client import (
     ODRL_PROFILE,
+    SPEC_CORE,
+    SPEC_WEBHOOK,
     AccessGrant,
     AccessPolicy,
     AccessRequest,
@@ -31,6 +33,7 @@ from lws_client import (
     ProtocolError,
     ResourceMetadata,
     SearchPage,
+    Service,
     StorageDescription,
     Subscription,
     TypeIndexPage,
@@ -72,6 +75,43 @@ def test_storage_description_fixture() -> None:
     assert sd.has_type("https://www.w3.org/ns/lws#Storage")
     check_move_capability(sd.move_capability(), exp["moveCapability"])
     check_exposed_metadata(sd.exposed_metadata_capability(), exp["exposedMetadataCapability"])
+    check_conforms_to(sd, exp["conformsTo"])
+    root = sd.service("StorageRoot")
+    assert root is not None and root.conforms_to == (SPEC_CORE,)
+    assert note.conforms_to == (SPEC_WEBHOOK,)
+
+
+def check_conforms_to(sd: StorageDescription, exp: dict[str, Any]) -> None:
+    def own(found: Service | Capability | None) -> list[str]:
+        assert found is not None
+        return list(found.conforms_to)
+
+    assert {t: own(sd.service(t)) for t in exp["services"]} == exp["services"]
+    assert {t: own(sd.capability(t)) for t in exp["capabilities"]} == exp["capabilities"]
+    move = sd.move_capability()
+    assert (None if move is None else list(move.conforms_to)) == exp["moveCapability"]
+    exposed = sd.exposed_metadata_capability()
+    found = None if exposed is None else list(exposed.conforms_to)
+    assert found == exp["exposedMetadataCapability"]
+
+
+VERSIONS = load("responses/storage-description.json")["specificationVersions"]
+
+
+@pytest.mark.parametrize("case", VERSIONS, ids=[c["name"] for c in VERSIONS])
+def test_specification_versions_fixture(case: dict[str, Any]) -> None:
+    body = {"id": "https://storage.example/", "type": "Storage", "service": case["service"]}
+    if case["capability"] is not None:
+        body["capability"] = case["capability"]
+    sd = StorageDescription.from_json(body)
+    exp = case["expected"]
+    assert len(sd.services) == exp["serviceCount"]
+    if exp["storageRoot"] is None:
+        with pytest.raises(ProtocolError):
+            sd.storage_root()
+    else:
+        assert sd.storage_root() == exp["storageRoot"]
+    check_conforms_to(sd, exp["conformsTo"])
 
 
 def check_exposed_metadata(found: ExposedMetadataCapability | None, exp: dict[str, Any] | None) -> None:

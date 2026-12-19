@@ -521,6 +521,9 @@ class Service:
 
     @property
     def conforms_to(self) -> tuple[str, ...]:
+        """The URIs of the specifications the service implements (lws10-core "Specification
+        Versions"), as received; empty when it names none, as in the drafts before 18 December
+        2026. Ignore the ones you do not recognise."""
         return string_list(self.raw.get("conformsTo"))
 
 
@@ -538,6 +541,12 @@ class Capability:
     def get(self, name: str, default: Any = None) -> Any:
         return self.raw.get(name, default)
 
+    @property
+    def conforms_to(self) -> tuple[str, ...]:
+        """The URIs of the specifications the capability names itself (lws10-core "Specification
+        Versions"), as received; empty when it names none."""
+        return string_list(self.raw.get("conformsTo"))
+
 
 @dataclass(frozen=True, slots=True)
 class MoveCapability:
@@ -547,14 +556,19 @@ class MoveCapability:
     ``applies_to`` holds the ``appliesTo`` values as received, and ``("DataResource",)`` when the
     capability does not say (data resources only). ``preserves_identifier`` is ``None`` when the
     capability does not say, and then a client must not assume that identifiers are kept.
+    ``conforms_to`` holds the URIs of the specifications it follows: its own, or the
+    ``StorageRoot`` service's when it names none.
     """
 
     applies_to: tuple[str, ...] = ("DataResource",)
     preserves_identifier: bool | None = None
     raw: Mapping[str, Any] = field(default_factory=dict)
+    conforms_to: tuple[str, ...] = ()
 
     @classmethod
-    def from_capability(cls, capability: Capability) -> MoveCapability:
+    def from_capability(
+        cls, capability: Capability, storage_root: Service | None = None
+    ) -> MoveCapability:
         raw = capability.raw
         applies_to = raw.get("appliesTo")
         preserves = raw.get("preservesIdentifier")
@@ -562,6 +576,7 @@ class MoveCapability:
             applies_to=string_list(applies_to) if applies_to is not None else ("DataResource",),
             preserves_identifier=preserves if isinstance(preserves, bool) else None,
             raw=dict(raw),
+            conforms_to=_core_conforms_to(capability, storage_root),
         )
 
     @property
@@ -571,6 +586,15 @@ class MoveCapability:
     @property
     def moves_containers(self) -> bool:
         return has_type(self.applies_to, Types.CONTAINER)
+
+
+def _core_conforms_to(capability: Capability, storage_root: Service | None) -> tuple[str, ...]:
+    """The specifications a capability whose type lws10-core defines follows: its own
+    ``conformsTo``, or, when it has none, the ``StorageRoot`` service's (lws10-core
+    "Specification Versions")."""
+    if capability.raw.get("conformsTo") is not None or storage_root is None:
+        return capability.conforms_to
+    return storage_root.conforms_to
 
 
 def _iri_of(value: Any) -> str | None:
@@ -591,17 +615,25 @@ class ExposedMetadataCapability:
 
     ``properties`` holds the IRIs as received (a single string counts as a list of one, an
     object with a string ``@id`` or ``id`` as that string; other entries are skipped), and is
-    empty when the capability lists none.
+    empty when the capability lists none. ``conforms_to`` holds the URIs of the specifications it
+    follows: its own, or the ``StorageRoot`` service's when it names none.
     """
 
     properties: tuple[str, ...] = ()
     raw: Mapping[str, Any] = field(default_factory=dict)
+    conforms_to: tuple[str, ...] = ()
 
     @classmethod
-    def from_capability(cls, capability: Capability) -> ExposedMetadataCapability:
+    def from_capability(
+        cls, capability: Capability, storage_root: Service | None = None
+    ) -> ExposedMetadataCapability:
         raw = capability.raw
         iris = (_iri_of(v) for v in as_list(raw.get("properties")))
-        return cls(properties=tuple(i for i in iris if i is not None), raw=dict(raw))
+        return cls(
+            properties=tuple(i for i in iris if i is not None),
+            raw=dict(raw),
+            conforms_to=_core_conforms_to(capability, storage_root),
+        )
 
     def exposes(self, iri: str) -> bool:
         """True when listings may carry the property ``iri`` (compared exactly)."""
@@ -742,13 +774,19 @@ class StorageDescription:
         """The ``MoveResource`` capability, or ``None`` when the storage describes none: its
         ``up`` links are then not modifiable."""
         found = self.capability(CapabilityType.MOVE_RESOURCE)
-        return MoveCapability.from_capability(found) if found is not None else None
+        if found is None:
+            return None
+        return MoveCapability.from_capability(found, self.service(ServiceType.STORAGE_ROOT))
 
     def exposed_metadata_capability(self) -> ExposedMetadataCapability | None:
         """The ``ExposedMetadata`` capability, or ``None`` when the storage describes none: its
         listings then carry no properties from description resources."""
         found = self.capability(CapabilityType.EXPOSED_METADATA)
-        return ExposedMetadataCapability.from_capability(found) if found is not None else None
+        if found is None:
+            return None
+        return ExposedMetadataCapability.from_capability(
+            found, self.service(ServiceType.STORAGE_ROOT)
+        )
 
     def storage_root(self) -> str:
         """URL of the storage root container (the required ``StorageRoot`` service)."""

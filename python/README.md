@@ -2,9 +2,9 @@
 
 A typed, sync **and** async Python client for the W3C
 [Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol, tracking the LWS Working
-Group specifications as of **2026-12-15** (`w3c/lws-protocol` c7e94f0: the core editor's draft of
-15 December 2026, which is the Working Draft of 3 December 2026 with its new Metadata section, the LWS
-OAuth Profile whose `401` names a realm, and the LWS ODRL Access Profile, an ODRL profile):
+Group specifications as of **2026-12-18** (`w3c/lws-protocol` e72696c: the core editor's draft of
+18 December 2026, which is the Working Draft of 3 December 2026 with its new Metadata section and the
+specification versions a storage names, the LWS OAuth Profile whose `401` names a realm, and the LWS ODRL Access Profile, an ODRL profile):
 
 - LWS Protocol 1.0 core — discovery, containers, CRUD, linksets and description resources (metadata),
   exposed metadata, moving resources, pagination
@@ -191,6 +191,22 @@ if exposed and exposed.exposes("http://purl.org/dc/terms/title"):
 ```
 
 `item.properties` holds every member whose name is an absolute IRI, in order.
+
+## Specification versions
+
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services
+and capabilities (lws10-core since 18 December 2026), as URIs: `SPEC_CORE` for the `StorageRoot` service,
+`SPEC_WEBHOOK` for a notification service, `ODRL_PROFILE` for the access services. Ignore the ones you do
+not recognise:
+
+```python
+root = storage.service(ServiceType.STORAGE_ROOT)
+if root is None or SPEC_CORE not in root.conforms_to:
+    print("another version of LWS, or a server of the earlier drafts")
+```
+
+A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's. The
+tuple is empty for a storage of the earlier drafts, and the client refuses neither.
 
 ## Moving resources
 
