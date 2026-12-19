@@ -18,6 +18,8 @@ import {
   ExposedMetadataCapability,
   AccessTarget,
   ODRL_PROFILE,
+  SPEC_CORE,
+  SPEC_WEBHOOK,
 } from "../src/index.js";
 import { movePatch, readMoveResult } from "../src/models/move.js";
 import { fixture } from "./support/fixtures.js";
@@ -92,6 +94,35 @@ describe("StorageDescription — responses/storage-description.json", () => {
     test(`exposed metadata capability: ${c.name}`, () => {
       const body = { id: fx.url, type: "Storage", ...(c.capability === null ? {} : { capability: c.capability }) };
       assert.deepEqual(exposedOf(new StorageDescription(body).exposedMetadataCapability(), c.expected), c.expected);
+    });
+  }
+
+  type ConformsTo = {
+    services: Record<string, string[]>;
+    capabilities: Record<string, string[]>;
+    moveCapability: string[] | null;
+    exposedMetadataCapability: string[] | null;
+  };
+  const conformsToOf = (d: StorageDescription, expected: ConformsTo): ConformsTo => ({
+    services: Object.fromEntries(Object.keys(expected.services).map((t) => [t, d.service(t)!.conformsTo])),
+    capabilities: Object.fromEntries(Object.keys(expected.capabilities).map((t) => [t, d.capability(t)!.conformsTo])),
+    moveCapability: d.moveCapability()?.conformsTo ?? null,
+    exposedMetadataCapability: d.exposedMetadataCapability()?.conformsTo ?? null,
+  });
+
+  test("specification versions", () => {
+    assert.deepEqual(conformsToOf(sd, e.conformsTo), e.conformsTo);
+    assert.deepEqual(sd.service("StorageRoot")?.conformsTo, [SPEC_CORE]);
+    assert.deepEqual(sd.notificationService()?.conformsTo, [SPEC_WEBHOOK]);
+  });
+
+  for (const c of fx.specificationVersions) {
+    test(`specification versions: ${c.name}`, () => {
+      const d = new StorageDescription({ id: fx.url, type: "Storage", service: c.service, ...(c.capability === null ? {} : { capability: c.capability }) });
+      assert.equal(d.services().length, c.expected.serviceCount);
+      if (c.expected.storageRoot === null) assert.throws(() => d.storageRoot(), ProtocolError);
+      else assert.equal(d.storageRoot(), c.expected.storageRoot);
+      assert.deepEqual(conformsToOf(d, c.expected.conformsTo), c.expected.conformsTo);
     });
   }
 

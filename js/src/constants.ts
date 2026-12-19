@@ -119,6 +119,13 @@ export const WELL_KNOWN_OAUTH_PROTECTED_RESOURCE = "/.well-known/oauth-protected
 /** CID service type pointing at an agent's OpenID provider. */
 export const OPENID_PROVIDER_SERVICE = "https://www.w3.org/ns/lws#OpenIdProvider";
 
+/**
+ * The URI of lws10-core, in the `conformsTo` of a storage description's `StorageRoot` service
+ * (lws10-core "Specification Versions"). A later version of the specification has another URI.
+ */
+export const SPEC_CORE = "https://www.w3.org/TR/lws10-core/";
+/** The URI of the webhook notification suite, in the `conformsTo` of a `NotificationService` that supports `WebhookSubscription`. */
+export const SPEC_WEBHOOK = "https://www.w3.org/TR/lws10-notifications-webhook/";
 /** The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`. */
 export const ODRL_PROFILE = "https://www.w3.org/TR/lws10-odrl-profile/";
 /** The JSON-LD context of the LWS ODRL Access Profile. */

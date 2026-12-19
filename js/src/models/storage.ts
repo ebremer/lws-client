@@ -43,7 +43,10 @@ export class Service {
     return toStringList(this.raw["subscriptionType"]);
   }
 
-  /** `conformsTo` values (e.g. supported access profiles). */
+  /**
+   * The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received;
+   * empty when it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
+   */
   get conformsTo(): string[] {
     return toStringList(this.raw["conformsTo"]);
   }
@@ -58,12 +61,21 @@ export class Service {
 export class Capability {
   readonly id: string | undefined;
   readonly types: string[];
+  /**
+   * The URIs of the specifications the capability implements (lws10-core "Specification Versions"), as received;
+   * empty when it names none. A capability lws10-core defines ({@link MoveCapability},
+   * {@link ExposedMetadataCapability}) then has the `StorageRoot` service's.
+   */
+  readonly conformsTo: string[];
   readonly raw: Readonly<Record<string, unknown>>;
 
-  constructor(raw: Record<string, unknown>, base: string) {
+  /** @param inherited the `conformsTo` of a capability that has none of its own */
+  constructor(raw: Record<string, unknown>, base: string, inherited: readonly string[] = []) {
     this.raw = raw;
     this.types = toStringList(raw["type"]);
     this.id = typeof raw["id"] === "string" ? resolveUrl(raw["id"], base) : undefined;
+    const own = raw["conformsTo"];
+    this.conformsTo = own === undefined || own === null ? [...inherited] : toStringList(own);
   }
 
   hasType(type: string): boolean {
@@ -86,8 +98,8 @@ export class MoveCapability extends Capability {
   /** Whether a moved resource keeps its URL; `undefined` (do not assume it does) when the capability does not say. */
   readonly preservesIdentifier: boolean | undefined;
 
-  constructor(raw: Record<string, unknown>, base: string) {
-    super(raw, base);
+  constructor(raw: Record<string, unknown>, base: string, inherited: readonly string[] = []) {
+    super(raw, base, inherited);
     const appliesTo = raw["appliesTo"];
     this.appliesTo = appliesTo === undefined || appliesTo === null ? ["DataResource"] : toStringList(appliesTo);
     const preserves = raw["preservesIdentifier"];
@@ -122,8 +134,8 @@ export class ExposedMetadataCapability extends Capability {
   /** The exposed properties' IRIs, as received (empty when the capability lists none). */
   readonly properties: string[];
 
-  constructor(raw: Record<string, unknown>, base: string) {
-    super(raw, base);
+  constructor(raw: Record<string, unknown>, base: string, inherited: readonly string[] = []) {
+    super(raw, base, inherited);
     const props = raw["properties"];
     this.properties = (Array.isArray(props) ? props : props === undefined || props === null ? [] : [props])
       .map(iriOf)
@@ -188,11 +200,17 @@ export class StorageDescription {
     if (!hasType(this.types, "Storage")) {
       throw new ProtocolError(`storage description type must include "Storage" (got ${JSON.stringify(json["type"])})`);
     }
-    this.#services = asObjects(json["service"]).map((s) => new Service(s, base));
+    // A controlled identifier document may hold services whose endpoint is a map or a set (CID 1.0): not services
+    // a client of LWS can use, and no reason to refuse the description.
+    this.#services = asObjects(json["service"])
+      .filter((s) => typeof s["serviceEndpoint"] === "string")
+      .map((s) => new Service(s, base));
+    // The version of lws10-core its own capabilities follow when they name none (lws10-core "Specification Versions").
+    const core = this.service(ServiceType.STORAGE_ROOT)?.conformsTo ?? [];
     this.#capabilities = asObjects(json["capability"]).map((c) => {
       const types = toStringList(c["type"]);
-      if (hasType(types, CapabilityType.MOVE_RESOURCE)) return new MoveCapability(c, base);
-      if (hasType(types, CapabilityType.EXPOSED_METADATA)) return new ExposedMetadataCapability(c, base);
+      if (hasType(types, CapabilityType.MOVE_RESOURCE)) return new MoveCapability(c, base, core);
+      if (hasType(types, CapabilityType.EXPOSED_METADATA)) return new ExposedMetadataCapability(c, base, core);
       return new Capability(c, base);
     });
     this.verificationMethods = asObjects(json["verificationMethod"]).map(toVerificationMethod);

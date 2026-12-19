@@ -21,7 +21,10 @@ import {
   Constraints,
   AccessTarget,
   ODRL_PROFILE,
+  SPEC_CORE,
+  SPEC_WEBHOOK,
   MediaType,
+  ServiceType,
   type Notification,
   type ContainedResource,
 } from "../src/index.js";
@@ -55,6 +58,9 @@ test("interop scenario (conformance/scenario.md)", { skip: BASE ? false : "LWS_T
   assert.ok(move.movesDataResources() && move.movesContainers());
   assert.equal(move.preservesIdentifier, false);
   assert.ok(storage.exposedMetadataCapability()?.exposes(DCT_TITLE), "ExposedMetadata capability");
+  assert.ok(storage.service(ServiceType.STORAGE_ROOT)?.conformsTo.includes(SPEC_CORE), "StorageRoot conformsTo");
+  assert.ok(move.conformsTo.includes(SPEC_CORE), "MoveResource follows the StorageRoot's version");
+  assert.ok(storage.notificationService()?.conformsTo.includes(SPEC_WEBHOOK), "NotificationService conformsTo");
 
   // 2. Container
   const C = (await client.createContainer(storage.storageRoot(), { slug: name })).location;

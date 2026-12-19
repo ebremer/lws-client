@@ -4,9 +4,9 @@ A client for the **W3C Linked Web Storage (LWS)** protocol for browsers, Node.js
 Written in strict TypeScript, shipped as ESM with type declarations, and with **zero runtime
 dependencies** — it uses the platform's `fetch`, WebCrypto, `URL` and streams.
 
-It implements the LWS 1.0 specification family as of the drafts of 15 December 2026
-(`w3c/lws-protocol` c7e94f0, the core editor's draft of 15 December 2026): the core protocol (storage
-discovery, containers, CRUD, metadata in linkset and description resources, exposed metadata, JSON
+It implements the LWS 1.0 specification family as of the drafts of 18 December 2026
+(`w3c/lws-protocol` e72696c, the core editor's draft of 18 December 2026): the core protocol (storage
+discovery, the specification versions a storage names, containers, CRUD, metadata in linkset and description resources, exposed metadata, JSON
 Patch, moving resources between containers),
 OAuth 2.0 token-exchange authorization discovered through protected resource metadata (RFC 9728)
 as the LWS OAuth Profile describes it (the token's audience the `401`'s realm), with the OpenID Connect, SAML 2.0 and self-signed
@@ -75,7 +75,7 @@ More in [`examples/`](examples): `quickstart.mjs`, `self-signed-auth.mjs`,
 
 | Area | API |
 |---|---|
-| Discovery | `discoverStorage(url)`, `getStorageDescription(url)` → `StorageDescription` (`storageRoot()`, `service(type)`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …) |
+| Discovery | `discoverStorage(url)`, `getStorageDescription(url)` → `StorageDescription` (`storageRoot()`, `service(type)`, `notificationService()`, `typeSearchService()`, `moveCapability()`, `exposedMetadataCapability()`, …), whose services and capabilities have `conformsTo` |
 | Read | `head`, `read` (conditional `ifNoneMatch` → `notModified`, `range` → `206`), `readContainer`, `listContainer` (async iterable over all pages; `item.properties`, `item.property(iri)`) |
 | Write | `create`, `createJson`, `createText`, `createContainer` (`slug`, user `links`, extra `types`), `update` / `updateJson` (`ifMatch`, `setLinkset`), `patch` (JSON Patch or raw formats), `delete` (`recursive`) |
 | Metadata | `linksetUrl`, `readLinkset` → `LinksetDocument`, `updateLinkset`, `patchLinkset`, `Linkset` model; `descriptionUrl`, `readDescription` (the description resource) |
@@ -90,6 +90,18 @@ More in [`examples/`](examples): `quickstart.mjs`, `self-signed-auth.mjs`,
 Every operation accepts `{ headers, signal }` (an `AbortSignal`); the client accepts
 `{ fetch, authenticator, headers, userAgent, timeoutMs }`. Every URL the library returns is
 absolute, even when the server sends relative ids, `Location` or `Link` targets.
+
+## Specification versions
+
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `SPEC_CORE` for the `StorageRoot` service,
+`SPEC_WEBHOOK` for a notification service, `ODRL_PROFILE` for the access services. Ignore the ones you do not
+recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's.
+The list is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```ts
+if (!storage.service(ServiceType.STORAGE_ROOT)?.conformsTo.includes(SPEC_CORE)) console.warn("another version of LWS, or a draft");
+```
 
 ## Moving resources
 
