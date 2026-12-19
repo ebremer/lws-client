@@ -58,14 +58,14 @@ public class StorageDescription(
      * The storage's `MoveResource` capability, or null when it describes none: then the `up` link is not modifiable,
      * and resources cannot be moved.
      */
-    public fun moveCapability(): MoveCapability? = capability(CapabilityType.MOVE_RESOURCE)?.let { MoveCapability.parse(it.raw) }
+    public fun moveCapability(): MoveCapability? = capability(CapabilityType.MOVE_RESOURCE)?.let { MoveCapability.parse(it.raw, service(ServiceType.STORAGE_ROOT)) }
 
     /**
      * The storage's `ExposedMetadata` capability, or null when it describes none: then its container listings carry no
      * properties from description resources.
      */
     public fun exposedMetadataCapability(): ExposedMetadataCapability? =
-        capability(CapabilityType.EXPOSED_METADATA)?.let { ExposedMetadataCapability.parse(it.raw) }
+        capability(CapabilityType.EXPOSED_METADATA)?.let { ExposedMetadataCapability.parse(it.raw, service(ServiceType.STORAGE_ROOT)) }
 
     public fun hasType(type: String): Boolean = Vocabulary.hasType(types, type)
 
@@ -148,7 +148,10 @@ public class Service(
     /** The `subscriptionType` values of a notification service. */
     public val subscriptionTypes: List<String> get() = JsonAccess.strings(raw, "subscriptionType")
 
-    /** The `conformsTo` values. */
+    /**
+     * The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received; empty
+     * when it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
+     */
     public val conformsTo: List<String> get() = JsonAccess.strings(raw, "conformsTo")
 
     /** A member of the service object, or null. */
@@ -161,7 +164,22 @@ public class Service(
 public class Capability(public val id: URI?, public val types: List<String>, public val raw: JsonObject = JsonObject(emptyMap())) {
     public fun hasType(type: String): Boolean = Vocabulary.hasType(types, type)
 
+    /**
+     * The URIs of the specifications the capability names itself (lws10-core "Specification Versions"), as received;
+     * empty when it names none.
+     */
+    public val conformsTo: List<String> get() = JsonAccess.strings(raw, "conformsTo")
+
     public fun property(name: String): JsonElement? = raw[name]
+}
+
+/**
+ * The specifications a capability whose type lws10-core defines follows: its own `conformsTo`, or, when it has none, the
+ * `StorageRoot` service's (lws10-core "Specification Versions").
+ */
+private fun coreConformsTo(capability: JsonObject, storageRoot: Service?): List<String> = when (val own = capability["conformsTo"]) {
+    null, JsonNull -> storageRoot?.conformsTo ?: emptyList()
+    else -> JsonAccess.strings(own)
 }
 
 /**
@@ -172,11 +190,13 @@ public class Capability(public val id: URI?, public val types: List<String>, pub
  * @property preservesIdentifier whether a moved resource keeps its URL; null when it does not say, and then a client
  *     must not assume so, and takes the URL from the answer to the move
  * @property raw the capability object
+ * @property conformsTo the URIs of the specifications it follows: its own, or the `StorageRoot` service's when it names none
  */
 public class MoveCapability(
     public val appliesTo: List<String>,
     public val preservesIdentifier: Boolean? = null,
     public val raw: JsonObject = JsonObject(emptyMap()),
+    public val conformsTo: List<String> = emptyList(),
 ) {
     /** Whether data resources can be moved. */
     public val movesDataResources: Boolean get() = Vocabulary.hasType(appliesTo, ResourceType.DATA_RESOURCE)
@@ -189,13 +209,14 @@ public class MoveCapability(
     public companion object {
         /**
          * Reads a `MoveResource` capability object. Without `appliesTo` (or with one that is neither a string nor an
-         * array) it applies to data resources only.
+         * array) it applies to data resources only. Without `conformsTo` it has that of [storageRoot], the storage's
+         * `StorageRoot` service.
          */
-        public fun parse(capability: JsonObject): MoveCapability {
+        public fun parse(capability: JsonObject, storageRoot: Service? = null): MoveCapability {
             val appliesTo = capability["appliesTo"]
             val stated = appliesTo is JsonArray || (appliesTo is JsonPrimitive && appliesTo.isString)
             val types = if (stated) JsonAccess.strings(appliesTo) else listOf("DataResource")
-            return MoveCapability(types, JsonAccess.bool(capability, "preservesIdentifier"), capability)
+            return MoveCapability(types, JsonAccess.bool(capability, "preservesIdentifier"), capability, coreConformsTo(capability, storageRoot))
         }
     }
 }
@@ -207,10 +228,12 @@ public class MoveCapability(
  *
  * @property properties the exposed properties' IRIs, as received (empty when the capability lists none)
  * @property raw the capability object
+ * @property conformsTo the URIs of the specifications it follows: its own, or the `StorageRoot` service's when it names none
  */
 public class ExposedMetadataCapability(
     public val properties: List<String>,
     public val raw: JsonObject = JsonObject(emptyMap()),
+    public val conformsTo: List<String> = emptyList(),
 ) {
     /** Whether listings may carry the property [iri] (compared exactly). */
     public fun exposes(iri: String): Boolean = iri in properties
@@ -220,9 +243,10 @@ public class ExposedMetadataCapability(
     public companion object {
         /**
          * Reads an `ExposedMetadata` capability object. `properties` may be one value or an array; a value is a string,
-         * or a node object with a string `@id` (or `id`); any other value is skipped.
+         * or a node object with a string `@id` (or `id`); any other value is skipped. Without `conformsTo` it has that of
+         * [storageRoot], the storage's `StorageRoot` service.
          */
-        public fun parse(capability: JsonObject): ExposedMetadataCapability {
+        public fun parse(capability: JsonObject, storageRoot: Service? = null): ExposedMetadataCapability {
             val values = when (val p = capability["properties"]) {
                 null, JsonNull -> emptyList()
                 is JsonArray -> p.toList()
@@ -235,7 +259,7 @@ public class ExposedMetadataCapability(
                     else -> null
                 }
             }
-            return ExposedMetadataCapability(iris, capability)
+            return ExposedMetadataCapability(iris, capability, coreConformsTo(capability, storageRoot))
         }
     }
 }

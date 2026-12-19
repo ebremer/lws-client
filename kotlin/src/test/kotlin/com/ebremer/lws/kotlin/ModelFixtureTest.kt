@@ -76,6 +76,34 @@ class ModelFixtureTest {
         assertMoveCapability(e.obj("moveCapability"), sd.moveCapability(), "body")
         assertExposedMetadataCapability(e.obj("exposedMetadataCapability"), sd.exposedMetadataCapability(), "body")
         assertEquals(sd.capability(CapabilityType.EXPOSED_METADATA)?.raw, sd.exposedMetadataCapability()?.raw)
+        assertConformsTo(e.obj("conformsTo"), sd, "body")
+        assertEquals(listOf(Vocabulary.SPEC_CORE), sd.service(ServiceType.STORAGE_ROOT)?.conformsTo)
+        assertEquals(listOf(Vocabulary.SPEC_WEBHOOK), sd.notificationService()?.conformsTo)
+    }
+
+    @Test
+    fun specificationVersionsFixture() {
+        for (c in Fixtures.load("responses/storage-description.json").arr("specificationVersions").map { it.jsonObject }) {
+            val name = c.str("name")
+            val members = mapOf("id" to JsonPrimitive("https://storage.example/"), "type" to JsonPrimitive("Storage"), "service" to c.arr("service"))
+            val capability = c["capability"]?.takeIf { it != JsonNull }?.let { mapOf("capability" to it) } ?: emptyMap()
+            val sd = StorageDescription.parse(JsonObject(members + capability))
+            val x = c.obj("expected")
+            assertEquals(x.longOrNull("serviceCount")?.toInt(), sd.services.size, name)
+            val root = x.strOrNull("storageRoot")
+            if (root == null) assertFailsWith<ProtocolException>(name) { sd.storageRoot() } else assertEquals(root, sd.storageRoot().toString(), name)
+            assertConformsTo(x.obj("conformsTo"), sd, name)
+        }
+    }
+
+    private fun assertConformsTo(x: JsonObject, sd: StorageDescription, name: String) {
+        val services = x.obj("services")
+        for (type in services.keys) assertEquals(services.strings(type), sd.service(type)?.conformsTo, "$name: $type")
+        val capabilities = x.obj("capabilities")
+        for (type in capabilities.keys) assertEquals(capabilities.strings(type), sd.capability(type)?.conformsTo, "$name: $type")
+        fun uris(key: String): List<String>? = if (x[key] == JsonNull) null else x.strings(key)
+        assertEquals(uris("moveCapability"), sd.moveCapability()?.conformsTo, name)
+        assertEquals(uris("exposedMetadataCapability"), sd.exposedMetadataCapability()?.conformsTo, name)
     }
 
     @Test

@@ -59,6 +59,9 @@ class InteropTest {
         assertTrue(move.movesDataResources && move.movesContainers)
         assertEquals(false, move.preservesIdentifier)
         assertTrue(assertNotNull(storage.exposedMetadataCapability()).exposes(title))
+        assertTrue(Vocabulary.SPEC_CORE in assertNotNull(storage.service(ServiceType.STORAGE_ROOT)).conformsTo)
+        assertTrue(Vocabulary.SPEC_CORE in move.conformsTo)
+        assertTrue(Vocabulary.SPEC_WEBHOOK in notifications.conformsTo)
         val root = storage.storageRoot()
 
         // 2. A container for this run.

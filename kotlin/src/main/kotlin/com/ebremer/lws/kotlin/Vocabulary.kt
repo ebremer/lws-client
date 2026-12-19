@@ -20,6 +20,16 @@ public object Vocabulary {
     public const val WELL_KNOWN_LWS_CONFIGURATION: String = "/.well-known/lws-configuration"
     public const val WELL_KNOWN_OAUTH_PROTECTED_RESOURCE: String = "/.well-known/oauth-protected-resource"
     public const val OPENID_PROVIDER_SERVICE: String = "https://www.w3.org/ns/lws#OpenIdProvider"
+
+    /**
+     * The URI of lws10-core, in the `conformsTo` of a storage description's `StorageRoot` service (lws10-core
+     * "Specification Versions"). A later version of the specification has another URI.
+     */
+    public const val SPEC_CORE: String = "https://www.w3.org/TR/lws10-core/"
+
+    /** The URI of the webhook notification suite, in the `conformsTo` of a `NotificationService` that supports `WebhookSubscription`. */
+    public const val SPEC_WEBHOOK: String = "https://www.w3.org/TR/lws10-notifications-webhook/"
+
     /** The LWS ODRL Access Profile (lws10-odrl-profile): a policy's `profile`, and the access services' `conformsTo`. */
     public const val ODRL_PROFILE: String = "https://www.w3.org/TR/lws10-odrl-profile/"
 

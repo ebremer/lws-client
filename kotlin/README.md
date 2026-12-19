@@ -1,8 +1,8 @@
 # LWS Client for Kotlin
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as they stood on 2026-12-15 (the drafts of 15 December 2026, `w3c/lws-protocol` commit `c7e94f0`, with
-the core editor's draft of 15 December 2026): discovery, resources and containers, moves between containers, linkset
+specifications, as they stood on 2026-12-18 (the drafts of 18 December 2026, `w3c/lws-protocol` commit `e72696c`, with
+the core editor's draft of 18 December 2026): discovery and the specification versions a storage names, resources and containers, moves between containers, linkset
 metadata and description resources, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and OAuth 2.0 token
 exchange for the realm of a `401` with the OpenID Connect / SAML 2.0 / self-signed (controlled identifier, `did:key`)
 authentication suites, webhook notifications with RFC 9421 signature verification, access requests and grants with
@@ -101,7 +101,7 @@ signed notifications). Run them with `./gradlew -q quickstart --args=http://loca
 
 | Area | Functions of `LwsClient` |
 |---|---|
-| Discovery | `discoverStorage`, `getStorageDescription` |
+| Discovery | `discoverStorage`, `getStorageDescription` (a `StorageDescription`: `storageRoot()`, `service(type)`, `notificationService()` …, `moveCapability()`, `exposedMetadataCapability()`), whose services and capabilities have `conformsTo` |
 | Reading | `head`, `read` (`accept =`, `range = ByteRange.of(0, 1023)`, `ifNoneMatch =`, `ifModifiedSince =`, `prefer =`), `readContainer`, `listContainer`; a `ContainedResource` lists its `representations` (`Representation`: `format`, `size`), and its `format` and `size` are the first one's; its exposed metadata is `properties` and `property(iri)` |
 | Creating | `create`, `createText`, `createJson`, `createContainer` (`slug =`, `types =`, `links =`) |
 | Updating | `update`, `updateText`, `updateJson` (`ifMatch =`, `ifNoneMatch =`, `links =`, `setLinkset =`), `patch` (a `JsonPatch`, or bytes and a content type), `delete` (`ifMatch =`, `recursive =`) |
@@ -112,6 +112,16 @@ signed notifications). Run them with `./gradlew -q quickstart --args=http://loca
 | Access | `requestAccess`, `listAccessRequests`, `getAccessRequest`, `cancelAccessRequest`, `grantAccess`, `listAccessGrants`, `getAccessGrant`, `revokeAccessGrant`; ODRL policies (`AccessPolicy`) of `Permission`s with `AccessTarget`s and `Constraint`s |
 | Type index and search | `readTypeIndex`, `listTypes`, `searchTypes` (HTTP `QUERY`), `searchAll`, `acceptedQueryFormats` |
 | Anything else | `request(method, url, body, contentType)` through the same authentication and redirect pipeline |
+
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `Vocabulary.SPEC_CORE` for the `StorageRoot` service,
+`Vocabulary.SPEC_WEBHOOK` for a notification service, `Vocabulary.ODRL_PROFILE` for the access services. Ignore the
+ones you do not recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot`
+service's. The list is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```kotlin
+val core = storage.service(ServiceType.STORAGE_ROOT)?.conformsTo?.contains(Vocabulary.SPEC_CORE) == true
+```
 
 The client is built with named arguments, `LwsClient(authenticator = …, userAgent = …, defaultHeaders = …,
 timeout = 30.seconds, transport = …)`, and is immutable and safe to share between coroutines and threads. Every
