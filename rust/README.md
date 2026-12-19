@@ -239,8 +239,11 @@ for a token for the URL requested (`resource`, RFC 8707), checks that the token'
 realm (`auth::audience_includes`; a token that does not is neither presented nor cached), caches it per
 issuer and realm and retries once. Later requests inside the realm send it up front; a `401` elsewhere
 asks for a token of its own, since the authorization server's mapping of that URL to the realm is half
-of the realm binding; a rejected token is dropped and re-exchanged once. A `401` that fails a check is
-not acted on, and a cached token it answered is kept. The challenges of earlier drafts are still
+of the realm binding, and after that gets its token up front, too (for the 4096 URLs last used). A
+rejected token is dropped and re-exchanged once; if the new one is rejected within 10 s as well, or the
+`401` says `insufficient_scope`, the token is not the reason, and the `401` is returned. A `401` that
+fails a check is not acted on, and a cached token it answered is kept; if there are several challenges,
+the next one is tried. The challenges of earlier drafts are still
 followed: `resource_metadata` without a `realm` (the drafts from 19 October to 14 December 2026: the
 storage the `401` links to, whose `StorageRoot` must be on the origin requested too, and a token for
 the storage, reused for any `401` that names it) and the `as_uri`/`realm` challenge of the drafts before
@@ -253,7 +256,7 @@ audience)` lets you pin trusted authorization servers. Credential providers see 
 Redirects are followed by the client itself (at most 5 hops): `GET`/`HEAD`/`OPTIONS`/`QUERY` follow
 301/302/303/307/308, other methods only 307/308 (with a replayable body), and 303 becomes `GET`.
 Credentials are re-evaluated on every hop, so an access token is only sent to URLs inside its scope
-(and in the retry of a request whose `401` passed the checks), and an explicit `Authorization` header
+(and to those whose own `401` passed the checks), and an explicit `Authorization` header
 never crosses origins. If you pass your own `reqwest::Client`
 via `http_client`, its redirect policy applies instead.
 

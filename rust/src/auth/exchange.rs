@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use http::StatusCode;
 use http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, LINK, WWW_AUTHENTICATE};
@@ -391,6 +391,67 @@ impl Discovery {
     fn reusable_for(&self, url: &Url) -> bool {
         self.realm.is_none() || self.scopes.iter().any(|s| realm_contains(s, url))
     }
+
+    /// Whether `token` is the one for this issuer and audience, and was `sent` in an `Authorization`.
+    fn is_answer_to(&self, token: &AccessToken, sent: &str) -> bool {
+        sent.strip_prefix("Bearer ") == Some(&token.token)
+            && same_issuer(&token.issuer, &self.issuer)
+            && token.storage == self.storage
+    }
+
+    /// The issuer and the audience.
+    fn key(&self) -> (String, String) {
+        let issuer = self.issuer.trim_end_matches('/');
+        (issuer.to_owned(), self.storage.clone())
+    }
+}
+
+/// For how many URLs to remember which token they take.
+const MOST_REMEMBERED: usize = 4096;
+/// For how long the token that has replaced a refused one is not replaced in turn. If it is refused
+/// as well, the next one would be, too: the request is not permitted, whatever the token.
+const REPLACEMENT_PAUSE: Duration = Duration::from_secs(10);
+
+/// The token that a URL takes, by its issuer and storage, as its own `401` has said, whether that shows
+/// in the URL or not. In the realm flow the authorization server has confirmed it.
+#[derive(Default)]
+struct Remembered {
+    urls: HashMap<Url, Taken>,
+    /// How often a URL was asked for or added.
+    uses: u64,
+}
+
+struct Taken {
+    issuer: String,
+    storage: String,
+    /// The last of the `uses` that was this URL's.
+    used: u64,
+}
+
+impl Remembered {
+    fn get(&mut self, url: &Url) -> Option<(String, String)> {
+        let taken = self.urls.get_mut(url)?;
+        self.uses += 1;
+        taken.used = self.uses;
+        Some((taken.issuer.clone(), taken.storage.clone()))
+    }
+
+    /// Adds a URL. If there are too many, the one that was not used for the longest time is forgotten.
+    fn put(&mut self, url: &Url, issuer: &str, storage: &str) {
+        if self.urls.len() >= MOST_REMEMBERED && !self.urls.contains_key(url) {
+            let oldest = self.urls.iter().min_by_key(|(_, taken)| taken.used);
+            if let Some(oldest) = oldest.map(|(url, _)| url.clone()) {
+                self.urls.remove(&oldest);
+            }
+        }
+        self.uses += 1;
+        let taken = Taken {
+            issuer: issuer.to_owned(),
+            storage: storage.to_owned(),
+            used: self.uses,
+        };
+        self.urls.insert(url.clone(), taken);
+    }
 }
 
 struct Inner {
@@ -405,6 +466,9 @@ struct Inner {
     /// The retries owed a token: a URL whose `401` passed the checks gets the token for the
     /// (issuer, storage) it named in its retry, inside the token's scope or not.
     retries: Mutex<Vec<(Url, String, String)>>,
+    remembered: Mutex<Remembered>,
+    /// When a refused token was last replaced, by its issuer and storage.
+    replaced: Mutex<HashMap<(String, String), Instant>>,
     exchange_lock: tokio::sync::Mutex<()>,
 }
 
@@ -500,6 +564,8 @@ impl TokenExchangeAuthenticatorBuilder {
                 metadata: Mutex::new(HashMap::new()),
                 descriptions: Mutex::new(HashMap::new()),
                 retries: Mutex::new(Vec::new()),
+                remembered: Mutex::default(),
+                replaced: Mutex::default(),
                 exchange_lock: tokio::sync::Mutex::new(()),
             }),
         }
@@ -530,8 +596,19 @@ impl TokenExchangeAuthenticator {
         }
     }
 
-    /// Drops all cached tokens, authorization server metadata and storage descriptions.
+    /// Drops all cached tokens, authorization server metadata and storage descriptions, and forgets
+    /// which URLs take which token.
     pub fn clear_cache(&self) {
+        *self
+            .inner
+            .remembered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Remembered::default();
+        self.inner
+            .replaced
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.inner
             .tokens
             .lock()
@@ -571,6 +648,21 @@ impl TokenExchangeAuthenticator {
                 t.expires_at > threshold && same_issuer(&t.issuer, issuer) && t.storage == storage
             })
             .cloned()
+    }
+
+    /// The token to send ahead to `url`: the one that its last `401` has led to, or else a cached one
+    /// whose scope contains it.
+    fn token_ahead(&self, url: &Url) -> Option<AccessToken> {
+        let remembered = self
+            .inner
+            .remembered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(url);
+        match remembered {
+            Some((issuer, storage)) => self.token_for(&issuer, &storage),
+            None => self.cached_token(url),
+        }
     }
 
     fn check_transport(&self, url: &Url, what: &str) -> Result<()> {
@@ -1003,17 +1095,85 @@ impl TokenExchangeAuthenticator {
         self.token_for(&issuer, &storage)
     }
 
-    /// Drops the token `sent` when it is the one for the issuer and storage the `401` named.
-    fn invalidate(&self, sent: &str, discovery: &Discovery) {
+    /// Drops the token `sent` when it is the one for the issuer and storage the `401` named, and
+    /// returns whether it was.
+    fn invalidate(&self, sent: &str, discovery: &Discovery) -> bool {
+        let mut tokens = self.inner.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        let before = tokens.len();
+        tokens.retain(|t| !discovery.is_answer_to(t, sent));
+        tokens.len() < before
+    }
+
+    /// Whether the token `sent` is the one for the issuer and storage the `401` named, and has only
+    /// just replaced another that was refused.
+    fn is_replacement(&self, sent: &str, discovery: &Discovery) -> bool {
+        let is_cached = {
+            let tokens = self.inner.tokens.lock().unwrap_or_else(|e| e.into_inner());
+            tokens.iter().any(|t| discovery.is_answer_to(t, sent))
+        };
+        let replaced = self
+            .inner
+            .replaced
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let at = replaced.get(&discovery.key());
+        is_cached && at.is_some_and(|at| at.elapsed() < REPLACEMENT_PAUSE)
+    }
+
+    /// Follows one challenge of a `401`, up to a token for the retry. `false` if there is no use in
+    /// another token than the one that was refused.
+    async fn follow(
+        &self,
+        challenge: &AuthChallenge,
+        request: &RequestParts,
+        response: &ResponseParts,
+    ) -> Result<bool> {
+        let url = &request.url;
+        // A challenge with resource_metadata is never read as one of the drafts before
+        // 19 October 2026; with a realm it is the realm flow's.
+        let discovery = match (challenge.resource_metadata(), challenge.realm()) {
+            (Some(metadata), Some(realm)) => self.discover_realm(url, metadata, realm).await?,
+            (Some(metadata), None) => self.discover(url, metadata, response).await?,
+            (None, _) => self.discover_legacy(url, challenge)?,
+        };
+        // A challenge that fails a check, up to the authorization server's metadata, is not
+        // acted on: a cached token the request carried is kept.
+        let metadata = self.authorization_server(&discovery.issuer).await?;
+        let sent = request
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|v| v.to_str().ok());
+        let _guard = self.inner.exchange_lock.lock().await;
+        if sent.is_some_and(|sent| self.is_replacement(sent, &discovery)) {
+            return Ok(false);
+        }
+        let replaces = sent.is_some_and(|sent| self.invalidate(sent, &discovery));
+        // A cached token for the same issuer and storage is reused: another task may have
+        // obtained it while we waited, or (in the storage flow) the request lies outside its
+        // scope. A token for a realm is reused only inside the realm.
+        let cached = self
+            .token_for(&discovery.issuer, &discovery.storage)
+            .filter(|t| sent != Some(&format!("Bearer {}", t.token)))
+            .filter(|_| discovery.reusable_for(url));
+        if cached.is_none() {
+            self.request_token(&metadata, &discovery).await?;
+        }
+        if replaces {
+            self.inner
+                .replaced
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(discovery.key(), Instant::now());
+        }
+        // The URL has just passed the checks: its retry carries the token, inside the
+        // token's scope or not, and so do later requests.
+        self.owe_retry(url, &discovery);
         self.inner
-            .tokens
+            .remembered
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|t| {
-                !(format!("Bearer {}", t.token) == sent
-                    && same_issuer(&t.issuer, &discovery.issuer)
-                    && t.storage == discovery.storage)
-            });
+            .put(url, &discovery.issuer, &discovery.storage);
+        Ok(true)
     }
 }
 
@@ -1021,7 +1181,7 @@ impl Authenticator for TokenExchangeAuthenticator {
     fn authorize<'a>(&'a self, request: &'a mut RequestParts) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             if !request.headers.contains_key(AUTHORIZATION) {
-                if let Some(t) = self.cached_token(&request.url) {
+                if let Some(t) = self.token_ahead(&request.url) {
                     request
                         .headers
                         .insert(AUTHORIZATION, bearer_header(&t.token)?);
@@ -1042,58 +1202,27 @@ impl Authenticator for TokenExchangeAuthenticator {
                 .get_all(WWW_AUTHENTICATE)
                 .iter()
                 .filter_map(|v| v.to_str().ok());
-            let challenges = parse_www_authenticate(values);
-            // A challenge with resource_metadata is never read as one of the drafts before
-            // 19 October 2026; with a realm it is the realm flow's.
-            let discovery = if let Some(c) = challenges
-                .iter()
-                .find(|c| c.is_bearer() && c.resource_metadata().is_some())
+            let mut challenges = parse_www_authenticate(values);
+            challenges.retain(AuthChallenge::is_bearer);
+            let lacks_permission = |c: &AuthChallenge| c.error() == Some("insufficient_scope");
+            if request.headers.contains_key(AUTHORIZATION)
+                && challenges.iter().any(lacks_permission)
             {
-                let resource_metadata = c.resource_metadata().unwrap_or_default();
-                match c.realm() {
-                    Some(realm) => {
-                        self.discover_realm(&request.url, resource_metadata, realm)
-                            .await?
-                    }
-                    None => {
-                        self.discover(&request.url, resource_metadata, response)
-                            .await?
-                    }
-                }
-            } else if let Some(c) = challenges
-                .iter()
-                .find(|c| c.is_bearer() && c.as_uri().is_some() && c.realm().is_some())
-            {
-                self.discover_legacy(&request.url, c)?
+                return Ok(false); // another token would permit no more
+            }
+            if challenges.iter().any(|c| c.resource_metadata().is_some()) {
+                challenges.retain(|c| c.resource_metadata().is_some());
             } else {
-                return Ok(false);
-            };
-            // A challenge that fails a check, up to the authorization server's metadata, is not
-            // acted on: a cached token the request carried is kept.
-            let metadata = self.authorization_server(&discovery.issuer).await?;
-            let sent = request
-                .headers
-                .get(AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let _guard = self.inner.exchange_lock.lock().await;
-            if let Some(sent) = &sent {
-                self.invalidate(sent, &discovery);
+                challenges.retain(|c| c.as_uri().is_some() && c.realm().is_some());
             }
-            // A cached token for the same issuer and storage is reused: another task may have
-            // obtained it while we waited, or (in the storage flow) the request lies outside its
-            // scope. A token for a realm is reused only inside the realm.
-            let cached = self
-                .token_for(&discovery.issuer, &discovery.storage)
-                .filter(|t| sent.as_deref() != Some(&format!("Bearer {}", t.token)))
-                .filter(|_| discovery.reusable_for(&request.url));
-            if cached.is_none() {
-                self.request_token(&metadata, &discovery).await?;
+            let mut failure = None;
+            for challenge in &challenges {
+                match self.follow(challenge, request, response).await {
+                    Ok(retry) => return Ok(retry),
+                    Err(e) => failure = failure.or(Some(e)),
+                }
             }
-            // The URL has just passed the checks: its retry carries the token, inside the
-            // token's scope or not.
-            self.owe_retry(&request.url, &discovery);
-            Ok(true)
+            failure.map_or(Ok(false), Err)
         })
     }
 
@@ -1101,7 +1230,7 @@ impl Authenticator for TokenExchangeAuthenticator {
         Box::pin(async move {
             let owed = self.take_retry(&request.url);
             if !request.headers.contains_key(AUTHORIZATION) {
-                if let Some(t) = owed.or_else(|| self.cached_token(&request.url)) {
+                if let Some(t) = owed.or_else(|| self.token_ahead(&request.url)) {
                     request
                         .headers
                         .insert(AUTHORIZATION, bearer_header(&t.token)?);
@@ -1109,5 +1238,68 @@ impl Authenticator for TokenExchangeAuthenticator {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(i: usize) -> Url {
+        Url::parse(&format!("https://s.example/{i}")).unwrap()
+    }
+
+    #[test]
+    fn only_so_many_urls_are_remembered_and_the_ones_in_use_longest() {
+        let mut remembered = Remembered::default();
+        for i in 0..MOST_REMEMBERED {
+            remembered.put(&url(i), "https://as.example", "urn:example:realm");
+        }
+        assert!(remembered.get(&url(0)).is_some(), "used again");
+        remembered.put(&url(2), "https://as.example", "urn:example:other");
+        assert_eq!(remembered.urls.len(), MOST_REMEMBERED);
+        remembered.put(
+            &url(MOST_REMEMBERED),
+            "https://as.example",
+            "urn:example:realm",
+        );
+        assert_eq!(remembered.urls.len(), MOST_REMEMBERED);
+        assert!(remembered.get(&url(1)).is_none(), "not used for longest");
+        let (_, realm) = remembered.get(&url(2)).unwrap();
+        assert_eq!(realm, "urn:example:other");
+        for i in [0, 3, MOST_REMEMBERED] {
+            assert!(remembered.get(&url(i)).is_some(), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_replacement_can_be_replaced_after_a_while() {
+        let provider = crate::OpenIdCredentials::new("id-token");
+        let auth = TokenExchangeAuthenticator::new(provider);
+        let discovery = Discovery {
+            issuer: "https://as.example".into(),
+            storage: "urn:example:realm".into(),
+            resource: "https://s.example/1".into(),
+            realm: None,
+            scopes: Vec::new(),
+        };
+        auth.inner.tokens.lock().unwrap().push(AccessToken {
+            token: "new".into(),
+            expires_at: SystemTime::now() + Duration::from_secs(300),
+            issuer: "https://as.example/".into(),
+            storage: discovery.storage.clone(),
+            scopes: Vec::new(),
+        });
+        assert!(!auth.is_replacement("Bearer new", &discovery), "the first");
+        let replaced = |ago: Duration| {
+            let at = Instant::now().checked_sub(ago).unwrap();
+            let mut replaced = auth.inner.replaced.lock().unwrap();
+            replaced.insert(discovery.key(), at);
+        };
+        replaced(Duration::ZERO);
+        assert!(auth.is_replacement("Bearer new", &discovery));
+        assert!(!auth.is_replacement("Bearer old", &discovery), "another");
+        replaced(REPLACEMENT_PAUSE);
+        assert!(!auth.is_replacement("Bearer new", &discovery), "later");
     }
 }

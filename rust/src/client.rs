@@ -635,13 +635,18 @@ impl MoveRequest<'_> {
         let mut req = self.opts.into_prepared(Method::PATCH)?;
         let resource = req.url.clone();
         let doc = self.client.read_linkset(resource.clone()).await?;
-        let patch = doc.linkset.move_patch(&doc.url, &resource, &destination)?;
-        req.url = doc.url;
         if !req.headers.contains_key(IF_MATCH) {
             if let Some(etag) = &doc.etag {
                 req = req.header(IF_MATCH, etag)?;
             }
         }
+        let links = &doc.linkset;
+        let patch = if req.headers.contains_key(IF_MATCH) {
+            links.move_patch(&doc.url, &resource, &destination)?
+        } else {
+            links.unconditional_move_patch(&doc.url, &resource, &destination)?
+        };
+        req.url = doc.url;
         req = req.header(CONTENT_TYPE, media_type::JSON_PATCH)?;
         req.body = Some(patch.to_vec().into());
         let resp = self.client.execute(req).await?;
@@ -1140,8 +1145,9 @@ impl Client {
     /// Moves a resource (a container with everything in it) into the container
     /// `destination_url` (lws10-core "Moving Resources"): reads the resource's linkset, then
     /// `PATCH`es its `up` link to the destination ([`Linkset::move_patch`]), conditional on the
-    /// linkset's entity tag. The result says where the resource is now: a storage that does not
-    /// keep identifiers gives it a new URL.
+    /// linkset's entity tag. Without one, the patch also tests that the links it changes are still
+    /// this resource's. The result says where the resource is now: a storage that does not keep
+    /// identifiers gives it a new URL.
     ///
     /// Whether the storage allows moves is [`StorageDescription::move_capability`]; one that does
     /// not refuses the patch, as it does a destination that is not a container or a container

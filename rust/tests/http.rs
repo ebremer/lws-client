@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! In-process HTTP tests for every client operation, using a wiremock server.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use futures_util::TryStreamExt;
@@ -895,6 +895,62 @@ async fn move_without_an_up_link_sends_nothing() {
     assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
 }
 
+/// Without an entity tag the request cannot be made conditional, and another context can have taken
+/// the place of the one read.
+#[tokio::test]
+async fn a_move_that_is_not_conditional_tests_whose_links_it_changes() {
+    let server = MockServer::start().await;
+    Mock::given(method("HEAD"))
+        .and(path("/a"))
+        .respond_with(
+            ResponseTemplate::new(200).append_header("link", "</a.meta>; rel=\"linkset\""),
+        )
+        .mount(&server)
+        .await;
+    // The links of a resource can be spread over several contexts.
+    Mock::given(method("GET"))
+        .and(path("/a.meta"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(
+                json!({"linkset": [
+                    {"anchor": "/a", "license": [{"href": "https://example.org/s"}]},
+                    {"anchor": "/a", "up": [{"href": "/"}]},
+                ]})
+                .to_string(),
+                "application/linkset+json",
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let client = Client::new();
+    let there = url(&server, "/b/");
+    for if_match in [None, Some("\"of-the-caller\"")] {
+        let mut request = client.move_resource(url(&server, "/a"), there.clone());
+        if let Some(etag) = if_match {
+            request = request.if_match(etag);
+        }
+        request.await.unwrap();
+        let patch = requests(&server).await.pop().unwrap();
+        assert_eq!(header_str(&patch, "if-match"), if_match);
+        let mut expected = vec![
+            json!({"op": "test", "path": "/linkset/1/up/0/href", "value": "/"}),
+            json!({"op": "replace", "path": "/linkset/1/up/0/href", "value": there.as_str()}),
+        ];
+        if if_match.is_none() {
+            let test = json!({"op": "test", "path": "/linkset/1/anchor", "value": "/a"});
+            expected.insert(0, test);
+        }
+        assert_eq!(
+            serde_json::from_slice::<Value>(&patch.body).unwrap(),
+            Value::from(expected)
+        );
+    }
+}
+
 // ---------------------------------------------------------------- authentication
 
 const PRM: &str = "/.well-known/oauth-protected-resource";
@@ -1285,6 +1341,225 @@ async fn a_realm_may_be_a_urn() {
                 .iter()
                 .filter(|r| header_str(r, "authorization").is_some());
             assert_eq!(presented.count(), 0, "the token was not presented");
+        }
+    }
+}
+
+/// A storage whose resources are in realms, with an authorization server that issues a token for the
+/// realm of the URL asked for, another one each time.
+struct Realms {
+    server: MockServer,
+    exchanges: Arc<AtomicUsize>,
+}
+
+impl Realms {
+    /// `realm_of` says which realm the resource at a path is in. Those called `forbidden` take no
+    /// token; their `401` to one has this `error`.
+    async fn start(realm_of: fn(&str, &str) -> String, error: &'static str) -> Self {
+        let server = MockServer::start().await;
+        let base = server.uri();
+        mount_discovery(&server, "/data/", json!([base])).await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/lws-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": base,
+                "token_endpoint": format!("{base}/token"),
+            })))
+            .mount(&server)
+            .await;
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let (counter, issuer) = (exchanges.clone(), base.clone());
+        let key = SigningKey::generate_p256().unwrap();
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(move |req: &Request| {
+                let form: std::collections::HashMap<String, String> =
+                    url::form_urlencoded::parse(&req.body)
+                        .into_owned()
+                        .collect();
+                let resource = Url::parse(&form["resource"]).unwrap();
+                let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+                let realm = realm_of(&issuer, resource.path());
+                let claims = json!({"iss": issuer, "aud": [realm], "n": n});
+                let token = jwt::sign(&Default::default(), &claims, &key).unwrap();
+                ResponseTemplate::new(200).set_body_json(
+                    json!({"access_token": token, "token_type": "Bearer", "expires_in": 300}),
+                )
+            })
+            .mount(&server)
+            .await;
+        Mock::given(path_prefix_matcher("/data/"))
+            .respond_with(move |req: &Request| {
+                let (p, sent) = (req.url.path(), header_str(req, "authorization"));
+                let realm = realm_of(&base, p);
+                let claims = sent
+                    .and_then(|sent| sent.strip_prefix("Bearer "))
+                    .and_then(|token| jwt::decode_unverified(token).ok());
+                let is_for = claims.is_some_and(|(_, claims)| claims["aud"][0] == *realm);
+                if is_for && !p.ends_with("forbidden") {
+                    return ResponseTemplate::new(200).set_body_string("secret");
+                }
+                let error = match is_for {
+                    true => format!(", error=\"{error}\""),
+                    false => String::new(),
+                };
+                let challenge = format!(
+                    "Bearer realm=\"{realm}\", resource_metadata=\"{base}{PRM}{p}\"{error}"
+                );
+                ResponseTemplate::new(401).insert_header("www-authenticate", challenge.as_str())
+            })
+            .mount(&server)
+            .await;
+        Self { server, exchanges }
+    }
+
+    /// Reads a resource, and returns whether that was permitted, how many requests for it there were,
+    /// and how many tokens were issued.
+    async fn read(&self, client: &Client, p: &str) -> (bool, usize, usize) {
+        let before = (
+            self.requests(p).await,
+            self.exchanges.load(Ordering::SeqCst),
+        );
+        let read = client.read(url(&self.server, p)).await;
+        if let Err(e) = &read {
+            assert!(e.is_unauthorized(), "{e:?}");
+        }
+        (
+            read.is_ok(),
+            self.requests(p).await - before.0,
+            self.exchanges.load(Ordering::SeqCst) - before.1,
+        )
+    }
+
+    async fn requests(&self, p: &str) -> usize {
+        let all = requests(&self.server).await;
+        all.iter().filter(|r| r.url.path() == p).count()
+    }
+}
+
+fn exchanging() -> (Client, TokenExchangeAuthenticator) {
+    let auth = TokenExchangeAuthenticator::new(OpenIdCredentials::new("id-token"));
+    let client = Client::builder().authenticator(auth.clone()).build();
+    (client.unwrap(), auth)
+}
+
+/// The name of a realm need not tell which URLs are in it. Each is refused once, as the authorization
+/// server has to confirm for each that it is in the realm, but then no more.
+#[tokio::test]
+async fn a_url_that_was_refused_gets_its_token_up_front_from_then_on() {
+    let realms = Realms::start(|_, _| "urn:example:realm".into(), "invalid_token").await;
+    let (client, auth) = exchanging();
+    for p in ["/data/a", "/data/b"] {
+        assert_eq!(realms.read(&client, p).await, (true, 2, 1), "{p}");
+        assert_eq!(realms.read(&client, p).await, (true, 1, 0), "{p} again");
+    }
+    // With the token that has replaced its own meanwhile.
+    assert_eq!(realms.read(&client, "/data/a").await, (true, 1, 0));
+    auth.clear_cache();
+    assert_eq!(realms.read(&client, "/data/a").await, (true, 2, 1));
+}
+
+/// The realm that a URL has named counts, not the one whose name makes it seem to be in there.
+#[tokio::test]
+async fn a_realm_within_another_gets_its_own_token_up_front() {
+    let realm_of = |base: &str, p: &str| match p.starts_with("/data/inner/") {
+        true => "urn:example:inner".to_owned(),
+        false => format!("{base}/data/"),
+    };
+    let realms = Realms::start(realm_of, "invalid_token").await;
+    let (client, _) = exchanging();
+    assert_eq!(realms.read(&client, "/data/a").await, (true, 2, 1));
+    assert_eq!(realms.read(&client, "/data/b").await, (true, 1, 0));
+    assert_eq!(realms.read(&client, "/data/inner/c").await, (true, 2, 1));
+    assert_eq!(realms.read(&client, "/data/inner/c").await, (true, 1, 0));
+    assert_eq!(realms.read(&client, "/data/b").await, (true, 1, 0));
+}
+
+/// A refused token can have been revoked, so it is replaced. If the next one is refused as well, the
+/// token is not the reason, and the authorization server is left alone for a while.
+#[tokio::test]
+async fn what_is_not_permitted_does_not_get_a_new_token_each_time() {
+    let in_all: fn(&str, &str) -> String = |base, _| format!("{base}/data/");
+    for realm_of in [in_all, |_, _| "urn:example:realm".into()] {
+        let realms = Realms::start(realm_of, "invalid_token").await;
+        let (client, _) = exchanging();
+        let forbidden = "/data/forbidden";
+        assert_eq!(realms.read(&client, forbidden).await, (false, 2, 1));
+        assert_eq!(realms.read(&client, forbidden).await, (false, 2, 1));
+        for _ in 0..3 {
+            assert_eq!(realms.read(&client, forbidden).await, (false, 1, 0));
+        }
+        // Nor is the token lost for what is permitted.
+        let (permitted, _, _) = realms.read(&client, "/data/a").await;
+        assert!(permitted);
+        assert_eq!(realms.read(&client, "/data/a").await, (true, 1, 0));
+    }
+}
+
+#[tokio::test]
+async fn who_lacks_a_permission_gets_no_other_token() {
+    let realms = Realms::start(|base, _| format!("{base}/data/"), "insufficient_scope").await;
+    let (client, _) = exchanging();
+    assert_eq!(
+        realms.read(&client, "/data/forbidden").await,
+        (false, 2, 1),
+        "the first token"
+    );
+    for _ in 0..2 {
+        assert_eq!(realms.read(&client, "/data/forbidden").await, (false, 1, 0));
+    }
+    assert_eq!(realms.read(&client, "/data/a").await, (true, 1, 0));
+}
+
+/// A server can offer several ways to get in, of which this client can use only some.
+#[tokio::test]
+async fn the_next_challenge_is_tried_if_one_cannot_be_followed() {
+    let realms = Realms::start(|_, _| "urn:example:realm".into(), "invalid_token").await;
+    let base = realms.server.uri();
+    let elsewhere = "Bearer realm=\"urn:x\", resource_metadata=\"https://elsewhere.example/m\"";
+    let lost = &format!("Bearer realm=\"urn:y\", resource_metadata=\"{base}/lost\"");
+    let good =
+        &format!("Bearer realm=\"urn:example:realm\", resource_metadata=\"{base}{PRM}/data/a\"");
+    // Of the drafts before 19 October 2026, which only count if there are no others.
+    let earlier = "Bearer as_uri=\"https://as.example\", realm=\"https://elsewhere.example/\"";
+    let basic = "Basic realm=\"z\"";
+    let challenges = Arc::new(Mutex::new(Vec::<String>::new()));
+    let current = challenges.clone();
+    Mock::given(path("/data/a"))
+        .and(|req: &Request| header_str(req, "authorization").is_none())
+        .respond_with(move |_: &Request| {
+            let current = current.lock().unwrap();
+            let refused = ResponseTemplate::new(401);
+            current.iter().fold(refused, |refused, challenge| {
+                refused.append_header("www-authenticate", challenge.as_str())
+            })
+        })
+        .with_priority(1)
+        .mount(&realms.server)
+        .await;
+    for (offered, problem) in [
+        (vec![earlier, basic, elsewhere, lost, good], None),
+        (vec![elsewhere, lost], Some("is not on the origin")),
+        (vec![lost, elsewhere], Some("returned 404")),
+        (vec![earlier, lost], Some("returned 404")),
+        (vec![earlier, basic], Some("is not contained in realm")),
+    ] {
+        *challenges.lock().unwrap() = offered.into_iter().map(str::to_owned).collect();
+        let (client, _) = exchanging();
+        let before = realms.exchanges.load(Ordering::SeqCst);
+        let read = client.read(url(&realms.server, "/data/a")).await;
+        let issued = realms.exchanges.load(Ordering::SeqCst) - before;
+        match problem {
+            None => {
+                assert_eq!(read.unwrap().text().unwrap(), "secret");
+                assert_eq!(issued, 1);
+            }
+            Some(problem) => {
+                let e = read.unwrap_err();
+                assert!(e.is_authentication(), "{e:?}");
+                assert!(e.to_string().contains(problem), "the first failure: {e}");
+                assert_eq!(issued, 0);
+            }
         }
     }
 }

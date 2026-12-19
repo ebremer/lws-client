@@ -290,9 +290,9 @@ impl Linkset {
     /// Resources"), for this linkset as read from `linkset_url`: `test` that the resource's `up`
     /// link still holds the target read, and `replace` it with `destination`.
     ///
-    /// The resource's link context is the first whose `anchor` resolves to `resource`, or the only
-    /// one when it has no anchor; its `up` link is its first `up` target. Without either the
-    /// linkset gives nothing to change: [`Error::Protocol`].
+    /// The resource's link context is the first with an `up` link whose `anchor` resolves to
+    /// `resource`, or the only one when it has no anchor; its `up` link is its first `up` target.
+    /// Without either the linkset gives nothing to change: [`Error::Protocol`].
     ///
     /// ```
     /// use lws_client::{Linkset, Url};
@@ -314,36 +314,63 @@ impl Linkset {
         resource: &Url,
         destination: &Url,
     ) -> Result<JsonPatch> {
-        let index = self
-            .contexts
-            .iter()
-            .position(|c| {
-                c.anchor
-                    .as_deref()
-                    .and_then(|a| linkset_url.join(a).ok())
-                    .is_some_and(|a| a == *resource)
-            })
-            .or_else(|| match self.contexts.as_slice() {
-                [only] if only.anchor.is_none() => Some(0),
-                _ => None,
+        self.patch_for_move(linkset_url, resource, destination, false)
+    }
+
+    /// As [`move_patch`](Self::move_patch), for a `PATCH` that is not conditional on the linkset's
+    /// entity tag. The patch names the link by its position, where by now there can be another: so it
+    /// first `test`s that the context's `anchor` is the one read, too.
+    pub(crate) fn unconditional_move_patch(
+        &self,
+        linkset_url: &Url,
+        resource: &Url,
+        destination: &Url,
+    ) -> Result<JsonPatch> {
+        self.patch_for_move(linkset_url, resource, destination, true)
+    }
+
+    fn patch_for_move(
+        &self,
+        linkset_url: &Url,
+        resource: &Url,
+        destination: &Url,
+        tests_anchor: bool,
+    ) -> Result<JsonPatch> {
+        let is_own = |c: &LinkContext| {
+            c.anchor
+                .as_deref()
+                .and_then(|a| linkset_url.join(a).ok())
+                .is_some_and(|a| a == *resource)
+        };
+        let contexts = self.contexts.iter().enumerate();
+        let mut own: Vec<_> = contexts.filter(|(_, c)| is_own(c)).collect();
+        if let ([], [only]) = (own.as_slice(), self.contexts.as_slice()) {
+            if only.anchor.is_none() {
+                own.push((0, only));
+            }
+        }
+        if own.is_empty() {
+            return Err(Error::Protocol(format!(
+                "the linkset {linkset_url} has no link context for {resource}"
+            )));
+        }
+        let (context, anchor, (name, target, href)) = own
+            .into_iter()
+            .find_map(|(i, c)| {
+                let context = JsonPointer::root().push("linkset").push(i);
+                Some((context, c.anchor.as_deref(), c.up_link()?))
             })
             .ok_or_else(|| {
                 Error::Protocol(format!(
-                    "the linkset {linkset_url} has no link context for {resource}"
+                    "the linkset {linkset_url} has no up link for {resource}"
                 ))
             })?;
-        let (name, target, href) = self.contexts[index].up_link().ok_or_else(|| {
-            Error::Protocol(format!(
-                "the linkset {linkset_url} has no up link for {resource}"
-            ))
-        })?;
-        let path = JsonPointer::root()
-            .push("linkset")
-            .push(index)
-            .push(name)
-            .push(target)
-            .push("href");
-        Ok(JsonPatch::new()
+        let mut patch = JsonPatch::new();
+        if let Some(anchor) = anchor.filter(|_| tests_anchor) {
+            patch = patch.test(context.clone().push("anchor"), anchor);
+        }
+        let path = context.push(name).push(target).push("href");
+        Ok(patch
             .test(path.clone(), href)
             .replace(path, destination.as_str()))
     }

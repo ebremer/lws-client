@@ -627,12 +627,15 @@ and the conditional request needs the linkset's ETag:
 1. The link context is the first whose `anchor` resolves (against the linkset's URL) to `resourceUrl`
    (scheme and host compared case-insensitively, default ports dropped), or the only context when it
    has no `anchor`. Its `up` link is its first `up` target with a string `href`. Without either →
-   `ProtocolError`, and nothing is sent.
+   `ProtocolError`, and nothing is sent. A client MAY pass over a context of the resource that has no
+   `up` link for the next one that has (the Rust client does): a linkset can have several with one anchor.
 2. The patch is two operations: `test` that `/linkset/{i}/up/{j}/href` still holds the `href` as read
    (the raw string), and `replace` it with `destinationUrl` (absolute). The cases are
    `conformance/fixtures/move.json` (`patches`).
 3. `PATCH` the linkset with it, conditional on the linkset's ETag when it had one (lws10-core: clients
-   SHOULD make the request conditional).
+   SHOULD make the request conditional). When the request carries no `If-Match`, a client MAY put a `test`
+   that `/linkset/{i}/anchor` still holds the anchor as read before the two operations (the Rust client
+   does), since another context can have taken that position.
 
 `MoveResult { status, location (absolute URL of the resource after the move), linkset (absolute URL
 of its linkset after the move), identifierPreserved (location == resourceUrl), etag?, metadata,
@@ -710,7 +713,7 @@ for another server, and replay it there. The *request URL* below is the URL of t
   to the realm's or below it at a `/` boundary (a path not ending in `/` counting as one that does). Retry the
   original request once with the token, as in step 14, even when the request URL lies outside the scope.
   Later requests send it at once to URLs inside its scope (step 15; the longest scope wins), and never
-  anywhere else (step 16).
+  anywhere else (step 16), save to a URL remembered as below.
 - R8. **No reuse without a token request:** a later `401` at a URL outside the scope runs R1–R7 again,
   token request included, even when it names the same realm and issuer, since the authorization server's
   mapping of that URL to the realm is half of the realm binding. Its token replaces the cached one. A `401` to a
@@ -790,6 +793,21 @@ for another server, and replay it there. The *request URL* below is the URL of t
 cached token the request carried is **not** dropped: a storage can hold a resource whose `401` links to
 another storage (Touchstone's decoy), and believing it would cost the client a valid token. The client
 asks for no token for what that `401` named, and sends none there.
+
+**Fewer requests.** A client MAY also do the following. The Rust client does, and the component built from it:
+
+* *The next challenge.* When the challenge of step 1 fails a check, or no token can be got for it, the next one
+  of the same kind is tried, with all the same checks. If none can be followed, the first failure is the error.
+* *A missing permission.* A `401` with `error="insufficient_scope"` (RFC 6750 section 3.1) to a request that
+  carried a token is surfaced as it is: another token would permit no more.
+* *One replacement.* A refused token is replaced at once (R8, step 15), as it can have been revoked. When its
+  replacement is refused less than 10 s later, that one is kept, and the `401` is surfaced. Otherwise each request
+  for something that is not permitted would cost a token request, at a server that answers `401` instead of `403`.
+* *Remembered URLs.* For a bounded number of URLs (4096), the client remembers the issuer and the realm (or the
+  storage) that the URL's `401` has led to, once there is a token, and sends the cached token for them at once to
+  that very URL. This comes before the scopes of step 15, as the URL itself has named its realm. Both checks of the
+  realm binding were made for this URL, so R8 is kept: any other URL outside the scope still gets a token request
+  of its own. `clear()` forgets the URLs.
 
 **The challenge of the drafts before 19 October 2026** (`Bearer as_uri="…", realm="…"`, without
 `resource_metadata`) is still followed, so that the clients keep working with servers that have not

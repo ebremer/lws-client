@@ -66,11 +66,12 @@ ${table(
 <h2 id="notes">Notes and deviations</h2>
 <ul>
   <li><code>Client::move_resource</code> and <code>JsonPatch::move_value</code> (<code>move</code> is a keyword), and <code>Constraint::resource_type</code>.</li>
+  <li>Fewer token requests: a URL whose realm does not show in its path gets its token up front from the second request on, a replacement that is refused within 10 s is not replaced in turn, nor is a token without the permission needed (<code>insufficient_scope</code>), and if a <code>401</code> has several challenges, the next one is tried when one cannot be followed.</li>
   <li><code>url::ParseError</code> converts into <code>Error::InvalidInput</code>, so <code>Url::parse(…)?</code> works in functions returning <code>lws_client::Result</code>.</li>
   <li><code>Resource::text()</code> decodes UTF-8 only. <code>title*</code> link parameters are kept raw.</li>
   <li>The webhook verifier supports P-256 and Ed25519.</li>
   <li>The built-in HTTP client follows redirects itself (up to 5 hops) and re-authorizes on every
-  hop, so a token is only sent to URLs inside its scope (the storage and its root). If you pass your own
+  hop, so a token is only sent to URLs inside its scope and to those whose own <code>401</code> has led to it. If you pass your own
   <code>reqwest::Client</code> through <code>http_client()</code>, its redirect policy applies instead.</li>
   <li>Streaming uploads need reqwest's <code>stream</code> feature in your crate (<code>Body::from_reqwest</code>). The client sends a <code>HEAD</code> first to obtain a token.</li>
 </ul>
