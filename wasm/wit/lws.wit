@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The lws-client as a WebAssembly component: a client of the W3C Linked Web Storage (LWS)
-// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-12-14.
+// Protocol 1.0 and its companion specifications, as of the Working Group drafts of 2026-12-18.
 // It is the Rust client of ../rust, built for wasm32-wasip2; its requests go out through the
 // host's wasi:http, and the host does TLS.
 //
@@ -157,6 +157,9 @@ interface types {
         service-endpoint: string,
         /// The subscription types of a notification service, when it lists them.
         subscription-types: option<list<string>>,
+        /// The URIs of the specifications the service implements, as described (empty when it
+        /// names none). Ignore the ones you do not recognise.
+        conforms-to: list<string>,
         /// The service's JSON-LD object.
         raw: json,
     }
@@ -182,6 +185,9 @@ interface types {
         moves-data-resources: bool,
         /// `applies-to` includes containers.
         moves-containers: bool,
+        /// The URIs of the specifications the capability follows: its own, or the `StorageRoot`
+        /// service's when it names none.
+        conforms-to: list<string>,
         /// The capability's JSON-LD object.
         raw: json,
     }
@@ -191,6 +197,9 @@ interface types {
     record exposed-metadata-capability {
         /// The exposed properties' IRIs, as described (empty when the capability lists none).
         properties: list<string>,
+        /// The URIs of the specifications the capability follows: its own, or the `StorageRoot`
+        /// service's when it names none.
+        conforms-to: list<string>,
         /// The capability's JSON-LD object.
         raw: json,
     }

@@ -387,6 +387,7 @@ pub(crate) fn storage(s: &StorageDescription) -> WitStorage {
                 subscription_types: svc
                     .property("subscriptionType")
                     .map(|_| svc.subscription_types()),
+                conforms_to: svc.conforms_to(),
                 raw: Value::Object(svc.raw.clone()).to_string(),
             })
             .collect(),
@@ -408,11 +409,13 @@ pub(crate) fn storage(s: &StorageDescription) -> WitStorage {
             moves_containers: m.moves_containers(),
             applies_to: m.applies_to,
             preserves_identifier: m.preserves_identifier,
+            conforms_to: m.conforms_to,
             raw: Value::Object(m.raw).to_string(),
         }),
         exposed_metadata_capability: s.exposed_metadata_capability().map(|x| {
             ExposedMetadataCapability {
                 properties: x.properties,
+                conforms_to: x.conforms_to,
                 raw: Value::Object(x.raw).to_string(),
             }
         }),
