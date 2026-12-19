@@ -108,6 +108,17 @@ pub mod service {
     pub const SUBSCRIPTION_WEBHOOK: &str = "WebhookSubscription";
 }
 
+/// Specifications, the `conformsTo` of a storage description's services and capabilities
+/// (lws10-core "Specification Versions"). A later version of a specification has another URI. The
+/// access services' is [`access::ODRL_PROFILE`].
+pub mod spec {
+    /// lws10-core, which a `StorageRoot` service names.
+    pub const CORE: &str = "https://www.w3.org/TR/lws10-core/";
+    /// The webhook notification suite, which a `NotificationService` that supports
+    /// `WebhookSubscription` names.
+    pub const WEBHOOK: &str = "https://www.w3.org/TR/lws10-notifications-webhook/";
+}
+
 /// Capability types found in a storage description's `capability` array.
 pub mod capability {
     /// Resources move between containers by a change of their `up` link.

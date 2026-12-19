@@ -116,6 +116,17 @@ async fn interop_scenario() -> Result<()> {
             .expect("ExposedMetadata capability")
             .exposes(DCT_TITLE)
     );
+    let names = |service_type: &str, uri: &str| {
+        storage
+            .service(service_type)
+            .is_some_and(|s| s.conforms_to().iter().any(|u| u == uri))
+    };
+    assert!(names("StorageRoot", lws_client::constants::spec::CORE));
+    assert!(names(
+        "NotificationService",
+        lws_client::constants::spec::WEBHOOK
+    ));
+    assert_eq!(moves.conforms_to, [lws_client::constants::spec::CORE]);
     // The token came through the realm flow (the LWS OAuth Profile since 15 December 2026): its
     // audience is the 401's realm, the storage's URI here, and it is sent ahead inside the realm.
     let token = auth.cached_token(&root).expect("a token for the root");

@@ -41,7 +41,9 @@ impl Service {
             .iter()
             .any(|t| type_matches(t, subscription_type))
     }
-    /// `conformsTo` values (access request/grant services).
+    /// The URIs of the specifications the service implements (lws10-core "Specification
+    /// Versions"), as received; empty when it names none, as in the drafts before 18 December
+    /// 2026. Ignore the ones you do not recognise.
     pub fn conforms_to(&self) -> Vec<String> {
         string_list(self.raw.get("conformsTo"))
     }
@@ -63,6 +65,11 @@ impl Capability {
     pub fn has_type(&self, wanted: &str) -> bool {
         has_type(&self.types, wanted)
     }
+    /// The URIs of the specifications the capability names itself (lws10-core "Specification
+    /// Versions"), as received; empty when it names none.
+    pub fn conforms_to(&self) -> Vec<String> {
+        string_list(self.raw.get("conformsTo"))
+    }
     /// An extension property.
     pub fn property(&self, name: &str) -> Option<&Value> {
         self.raw.get(name)
@@ -79,12 +86,15 @@ pub struct MoveCapability {
     /// Whether a moved resource keeps its identifier; `None` when the capability does not say,
     /// and then a client must not assume it does.
     pub preserves_identifier: Option<bool>,
+    /// The URIs of the specifications the capability follows: its own, or the `StorageRoot`
+    /// service's when it names none.
+    pub conforms_to: Vec<String>,
     /// The raw capability object.
     pub raw: Map<String, Value>,
 }
 
 impl MoveCapability {
-    fn from_capability(c: &Capability) -> Self {
+    fn from_capability(c: &Capability, conforms_to: Vec<String>) -> Self {
         // lws10-core: without `appliesTo` the capability is for data resources only.
         let applies_to = match c.raw.get("appliesTo") {
             None | Some(Value::Null) => vec!["DataResource".to_owned()],
@@ -93,6 +103,7 @@ impl MoveCapability {
         Self {
             applies_to,
             preserves_identifier: c.raw.get("preservesIdentifier").and_then(Value::as_bool),
+            conforms_to,
             raw: c.raw.clone(),
         }
     }
@@ -115,12 +126,15 @@ pub struct ExposedMetadataCapability {
     /// object with a string `@id` (or `id`) as that string, and any other entry is skipped. Empty
     /// when the capability lists none.
     pub properties: Vec<String>,
+    /// The URIs of the specifications the capability follows: its own, or the `StorageRoot`
+    /// service's when it names none.
+    pub conforms_to: Vec<String>,
     /// The raw capability object.
     pub raw: Map<String, Value>,
 }
 
 impl ExposedMetadataCapability {
-    fn from_capability(c: &Capability) -> Self {
+    fn from_capability(c: &Capability, conforms_to: Vec<String>) -> Self {
         let iri = |v: &Value| -> Option<String> {
             match v {
                 Value::String(s) => Some(s.clone()),
@@ -139,6 +153,7 @@ impl ExposedMetadataCapability {
         };
         Self {
             properties,
+            conforms_to,
             raw: c.raw.clone(),
         }
     }
@@ -334,14 +349,27 @@ impl StorageDescription {
     /// link is not modifiable.
     pub fn move_capability(&self) -> Option<MoveCapability> {
         self.capability(capability::MOVE_RESOURCE)
-            .map(MoveCapability::from_capability)
+            .map(|c| MoveCapability::from_capability(c, self.core_conforms_to(c)))
     }
 
     /// The `ExposedMetadata` capability; `None` when the storage describes none, and then its
     /// listings carry no properties from description resources.
     pub fn exposed_metadata_capability(&self) -> Option<ExposedMetadataCapability> {
         self.capability(capability::EXPOSED_METADATA)
-            .map(ExposedMetadataCapability::from_capability)
+            .map(|c| ExposedMetadataCapability::from_capability(c, self.core_conforms_to(c)))
+    }
+
+    /// The specifications a capability whose type lws10-core defines follows: its own
+    /// `conformsTo`, or, when it has none, the `StorageRoot` service's (lws10-core "Specification
+    /// Versions").
+    fn core_conforms_to(&self, c: &Capability) -> Vec<String> {
+        match c.raw.get("conformsTo") {
+            None | Some(Value::Null) => self
+                .service(service::STORAGE_ROOT)
+                .map(Service::conforms_to)
+                .unwrap_or_default(),
+            Some(_) => c.conforms_to(),
+        }
     }
 
     /// The `NotificationService`.

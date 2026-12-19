@@ -467,6 +467,58 @@ fn storage_description() {
     assert!(no_root.storage_root().unwrap_err().is_protocol());
 }
 
+#[test]
+fn specification_versions() {
+    let f = fixture("responses/storage-description.json");
+    let url = Url::parse(f["url"].as_str().unwrap()).unwrap();
+    let sd = StorageDescription::from_json(&url, f["body"].clone()).unwrap();
+    assert_conforms_to(&sd, &f["expected"]["conformsTo"], "expected");
+    let of = |service_type| sd.service(service_type).unwrap().conforms_to();
+    assert_eq!(of("StorageRoot"), [constants::spec::CORE]);
+    assert_eq!(of("NotificationService"), [constants::spec::WEBHOOK]);
+    for case in f["specificationVersions"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut body = json!({ "id": url.as_str(), "type": "Storage", "service": case["service"] });
+        if !case["capability"].is_null() {
+            body["capability"] = case["capability"].clone();
+        }
+        let sd = StorageDescription::from_json(&url, body).unwrap();
+        let e = &case["expected"];
+        assert_eq!(
+            sd.services.len() as u64,
+            e["serviceCount"].as_u64().unwrap(),
+            "{name}"
+        );
+        match e["storageRoot"].as_str() {
+            Some(root) => assert_eq!(sd.storage_root().unwrap().as_str(), root, "{name}"),
+            None => assert!(sd.storage_root().unwrap_err().is_protocol(), "{name}"),
+        }
+        assert_conforms_to(&sd, &e["conformsTo"], name);
+    }
+}
+
+fn assert_conforms_to(sd: &StorageDescription, expected: &Value, name: &str) {
+    for (t, uris) in expected["services"].as_object().unwrap() {
+        let found = sd.service(t).unwrap().conforms_to();
+        assert_eq!(found, strs(uris), "{name}: {t}");
+    }
+    for (t, uris) in expected["capabilities"].as_object().unwrap() {
+        let found = sd.capability(t).unwrap().conforms_to();
+        assert_eq!(found, strs(uris), "{name}: {t}");
+    }
+    let some = |v: &Value| (!v.is_null()).then(|| strs(v));
+    assert_eq!(
+        sd.move_capability().map(|m| m.conforms_to),
+        some(&expected["moveCapability"]),
+        "{name}"
+    );
+    assert_eq!(
+        sd.exposed_metadata_capability().map(|x| x.conforms_to),
+        some(&expected["exposedMetadataCapability"]),
+        "{name}"
+    );
+}
+
 fn assert_exposed_metadata(got: Option<ExposedMetadataCapability>, expected: &Value, name: &str) {
     let Some(x) = got else {
         assert!(expected.is_null(), "{name}: no ExposedMetadata capability");

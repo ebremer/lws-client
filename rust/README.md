@@ -3,9 +3,10 @@
 An async Rust client for the W3C **Linked Web Storage (LWS) Protocol 1.0** and its companion
 specifications — authentication suites (OpenID Connect, SAML 2.0, self-signed controlled
 identifiers / `did:key`), webhook notifications, access requests/grants, and the Search and Type
-Index services — tracking the Working Group drafts as of **2026-12-15** (`w3c/lws-protocol` commit
-`c7e94f0`: the core editor's draft of 15 December 2026, which gives metadata a section of its own,
-with each resource's linkset and description resources and the `ExposedMetadata` capability; the LWS
+Index services — tracking the Working Group drafts as of **2026-12-18** (`w3c/lws-protocol` commit
+`e72696c`: the core editor's draft of 18 December 2026, which gives metadata a section of its own,
+with each resource's linkset and description resources and the `ExposedMetadata` capability, and in
+which a storage names the specification versions it implements; the LWS
 OAuth Profile, whose `401` names the realm that is the access token's audience; and the LWS ODRL
 Access Profile, whose access policies are ODRL `Request` and `Agreement` policies of permissions).
 
@@ -108,7 +109,16 @@ storage.service("DataSharingService");   // any service type; terms and full IRI
 storage.capability("https://feature.example/PatchSupport");
 storage.move_capability();               // Option<MoveCapability>: moves_data_resources(), moves_containers(), preserves_identifier
 storage.exposed_metadata_capability();   // Option<ExposedMetadataCapability>: properties, exposes(iri)
+
+// The specifications it implements, and their versions (lws10-core since 18 December 2026)
+let versions = storage.service("StorageRoot").map(|s| s.conforms_to()).unwrap_or_default();
+let core = versions.iter().any(|uri| uri == lws_client::constants::spec::CORE);
 ```
+
+`conforms_to` holds URIs: `spec::CORE` for the `StorageRoot` service, `spec::WEBHOOK` for a notification
+service, `access::ODRL_PROFILE` for the access services. Ignore the ones you do not recognise. A
+`MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's. The list
+is empty for a storage of the earlier drafts, and the client refuses neither.
 
 ### Reading
 
