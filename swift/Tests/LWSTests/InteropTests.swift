@@ -41,6 +41,9 @@ private let mockServer = ProcessInfo.processInfo.environment["LWS_TEST_SERVER"]
         #expect(move.movesContainers)
         #expect(move.preservesIdentifier == false)
         #expect(storage.exposedMetadataCapability?.exposes(Self.dcTitle) == true)
+        #expect(storage.service(ServiceType.storageRoot)?.conformsTo.contains(Vocabulary.specCore) == true)
+        #expect(move.conformsTo.contains(Vocabulary.specCore))
+        #expect(notifications.conformsTo.contains(Vocabulary.specWebhook))
 
         // 2. Create a container.
         let slug = "interop-swift-\(Int64(Date().timeIntervalSince1970 * 1000))"

@@ -1,8 +1,9 @@
 # LWS Client for Swift
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/) and its companion
-specifications, as of the drafts of 15 December 2026 (`w3c/lws-protocol` c7e94f0: the core editor's draft of
-15 December 2026, which is the Working Draft of 3 December with its new Metadata section, the LWS OAuth Profile, whose
+specifications, as of the drafts of 18 December 2026 (`w3c/lws-protocol` e72696c: the core editor's draft of
+18 December 2026, which is the Working Draft of 3 December with its new Metadata section and the specification
+versions a storage names, the LWS OAuth Profile, whose
 token audience is the realm of a `401`, and the LWS ODRL Access Profile, an ODRL profile):
 discovery, resources and containers, linkset metadata and description resources, moving resources between containers, authorization server discovery through OAuth 2.0 protected resource metadata (RFC 9728) and
 OAuth 2.0 token exchange (the LWS OAuth Profile, `lws10-oauth`) with the OpenID Connect / SAML 2.0 / self-signed
@@ -75,7 +76,7 @@ Runnable versions live in [`Examples/`](Examples): `Quickstart`, `SelfSignedAuth
 | Area | API |
 |---|---|
 | Client | `LWSClient(options: LWSClientOptions(transport:, authenticator:, userAgent:, defaultHeaders:, timeout:, maxRedirects:))`, `LWSClient(authenticator:)`, `withAuthenticator(_:)`; every operation takes options with `headers` and `timeout` |
-| Discovery | `discoverStorage(_:)`, `getStorageDescription(_:)` → `StorageDescription` (`storageRoot()`, `notificationService`, `typeSearchService`, `service(_:)`, `verificationMethod(_:)`, `moveCapability` (`MoveCapability`: `appliesTo`, `preservesIdentifier`, `movesDataResources`, `movesContainers`), `exposedMetadataCapability` (`ExposedMetadataCapability`: `properties`, `exposes(_:)`), …) |
+| Discovery | `discoverStorage(_:)`, `getStorageDescription(_:)` → `StorageDescription` (`storageRoot()`, `notificationService`, `typeSearchService`, `service(_:)`, `verificationMethod(_:)`, `moveCapability` (`MoveCapability`: `appliesTo`, `preservesIdentifier`, `movesDataResources`, `movesContainers`), `exposedMetadataCapability` (`ExposedMetadataCapability`: `properties`, `exposes(_:)`), …), whose services and capabilities have `conformsTo` |
 | Read | `head`, `read` (`ReadOptions`: `accept`, `range` (`.bytes(0...99)`, `.from(n)`, `.suffix(n)`), `ifNoneMatch`, `ifModifiedSince`, `prefer`; a `304` is `notModified`), `readContainer`, `listContainer` (`PagedSequence`, an `AsyncSequence`) |
 | Write | `create(in:body:contentType:options:)`, `createText(in:text:)`, `createJSON(in:json:)`, `createJSON(in:value:)` (any `Encodable`), `createContainer(in:)` (`CreateOptions`: `slug`, `links`, `types`), `update` (`UpdateOptions`: `ifMatch`, `ifNoneMatch`, `links`, `setLinkset`), `patch` (`JSONPatch` or any advertised format), `delete` (`recursive`) |
 | Metadata | `linksetURL`, `readLinkset`, `readLinksetResource`, `updateLinkset`, `patchLinkset`; `Linkset` value (`links`, `links(base:)`, `targets`, `adding`, `removing`); `JSONPointer`; `descriptionURL`, `readDescription` (the description resource, `text/turtle`) |
@@ -88,6 +89,16 @@ Runnable versions live in [`Examples/`](Examples): `Quickstart`, `SelfSignedAuth
 | HTTP primitives | `LinkHeader`/`Link` (RFC 8288), `WWWAuthenticate`/`AuthChallenge`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457), `Slug`, `HTTPHeaders` |
 | JSON | `JSONValue` (with literals) and `JSONObject`, which keeps member order, so documents round-trip unchanged |
 | Low level | `request(_:_:body:contentType:options:)` sends any method through the authentication and redirect pipeline |
+
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `Vocabulary.specCore` for the `StorageRoot` service,
+`Vocabulary.specWebhook` for a notification service, `Vocabulary.odrlProfile` for the access services. Ignore the ones
+you do not recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot`
+service's. The list is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```swift
+let core = storage.service(ServiceType.storageRoot)?.conformsTo.contains(Vocabulary.specCore) == true
+```
 
 Constants are grouped in caseless enums: `Vocabulary` (namespaces, contexts, type matching), `LinkRelation`,
 `ResourceType`, `MediaType`, `ServiceType`, `CapabilityType`, `SubscriptionType`, `TokenType`, `AccessAction`, `ConstraintOperand`,
@@ -268,7 +279,7 @@ At the repository root (where `Package.swift` is):
 
 ```sh
 swift build                                          # library, tests, examples and the driver adapter
-swift test                                           # 96 tests (Swift Testing); the interop scenario is skipped
+swift test                                           # 101 tests (Swift Testing); the interop scenario is skipped
 LWS_TEST_SERVER=http://localhost:8787 swift test     # also runs ../conformance/scenario.md against the mock server
 ```
 

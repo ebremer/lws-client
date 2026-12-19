@@ -135,6 +135,9 @@ import Testing
         expectMoveCapability(e["moveCapability"]!, s.moveCapability)
         #expect(s.capability(CapabilityType.moveResource)?.property("preservesIdentifier") == true)
         expectExposedMetadata(e["exposedMetadataCapability"]!, s.exposedMetadataCapability)
+        expectConformsTo(e["conformsTo"]!, s)
+        #expect(s.service(ServiceType.storageRoot)?.conformsTo == [Vocabulary.specCore])
+        #expect(s.notificationService?.conformsTo == [Vocabulary.specWebhook])
 
         let invalid = f["invalid"]!
         #expect(kind(syncError { try StorageDescription.parse(invalid["notStorage"]!, base: url(f["url"]!.str)) }) == "protocolError")
@@ -160,6 +163,33 @@ import Testing
         body["capability"] = c["capability"]!.isNull ? nil : c["capability"]!
         let s = try StorageDescription.parse(.object(body), base: url(f["url"]!.str))
         expectExposedMetadata(c["expected"]!, s.exposedMetadataCapability)
+    }
+
+    @Test(arguments: Fixtures.names("responses/storage-description.json", "specificationVersions"))
+    func specificationVersions(name: String) throws {
+        let f = Fixtures.load("responses/storage-description.json")
+        let c = Fixtures.case("responses/storage-description.json", name, "specificationVersions")
+        var body = f["body"]!.object
+        body["service"] = c["service"]!
+        body["capability"] = c["capability"]!.isNull ? nil : c["capability"]!
+        let s = try StorageDescription.parse(.object(body), base: url(f["url"]!.str))
+        let e = c["expected"]!
+        #expect(s.services.count == Int(e["serviceCount"]!.intValue!))
+        if let root = e["storageRoot"]!.stringValue {
+            #expect(try s.storageRoot().absoluteString == root)
+        } else {
+            #expect(kind(syncError { try s.storageRoot() }) == "protocolError")
+        }
+        expectConformsTo(e["conformsTo"]!, s)
+    }
+
+    private func expectConformsTo(_ expected: JSONValue, _ s: StorageDescription) {
+        for (type, uris) in expected["services"]!.object { #expect(s.service(type)?.conformsTo == uris.strings, "\(type)") }
+        for (type, uris) in expected["capabilities"]!.object { #expect(s.capability(type)?.conformsTo == uris.strings, "\(type)") }
+        let move = expected["moveCapability"]!
+        #expect(s.moveCapability?.conformsTo == (move.isNull ? nil : move.strings))
+        let exposed = expected["exposedMetadataCapability"]!
+        #expect(s.exposedMetadataCapability?.conformsTo == (exposed.isNull ? nil : exposed.strings))
     }
 
     private func expectExposedMetadata(_ expected: JSONValue, _ exposed: ExposedMetadataCapability?) {

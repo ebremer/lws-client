@@ -31,11 +31,22 @@ public struct StorageDescription: Sendable, CustomStringConvertible {
     public var typeSearchService: Service? { service(ServiceType.typeSearch) }
     /// The `MoveResource` capability: how the storage lets clients move resources between containers by changing
     /// their `up` link. Nil when it describes none: then the `up` link is not modifiable.
-    public var moveCapability: MoveCapability? { capability(CapabilityType.moveResource).map { MoveCapability(raw: $0.raw) } }
+    public var moveCapability: MoveCapability? {
+        capability(CapabilityType.moveResource).map { MoveCapability(raw: $0.raw, conformsTo: coreConformsTo($0)) }
+    }
     /// The `ExposedMetadata` capability: the properties of members' description resources that the storage's container
     /// listings carry (lws10-core, #323). Nil when it describes none: then listings carry none.
     public var exposedMetadataCapability: ExposedMetadataCapability? {
-        capability(CapabilityType.exposedMetadata).map { ExposedMetadataCapability(raw: $0.raw) }
+        capability(CapabilityType.exposedMetadata).map { ExposedMetadataCapability(raw: $0.raw, conformsTo: coreConformsTo($0)) }
+    }
+
+    /// The specifications a capability whose type lws10-core defines follows: its own `conformsTo`, or, when it has
+    /// none, the `StorageRoot` service's (lws10-core "Specification Versions").
+    private func coreConformsTo(_ capability: Capability) -> [String] {
+        switch capability.raw["conformsTo"] {
+        case nil, .null?: return service(ServiceType.storageRoot)?.conformsTo ?? []
+        default: return capability.conformsTo
+        }
     }
 
     /// The storage root container URL.
@@ -148,7 +159,8 @@ public struct Service: Sendable, CustomStringConvertible {
 
     /// The `subscriptionType` values of a notification service.
     public var subscriptionTypes: [String] { raw.strings("subscriptionType") }
-    /// The `conformsTo` values (access profiles).
+    /// The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received; empty
+    /// when it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
     public var conformsTo: [String] { raw.strings("conformsTo") }
 
     /// Whether the service declares `type`.
@@ -169,6 +181,10 @@ public struct Capability: Sendable {
     /// The JSON object.
     public let raw: JSONObject
 
+    /// The URIs of the specifications the capability names itself (lws10-core "Specification Versions"), as received;
+    /// empty when it names none.
+    public var conformsTo: [String] { raw.strings("conformsTo") }
+
     /// Whether the capability declares `type`.
     public func hasType(_ type: String) -> Bool { Vocabulary.hasType(types, type) }
 
@@ -185,10 +201,13 @@ public struct MoveCapability: Sendable {
     /// Whether a moved resource keeps its identifier (`preservesIdentifier`); nil when the capability does not say,
     /// and then a client must not assume it does.
     public let preservesIdentifier: Bool?
+    /// The URIs of the specifications it follows: its own, or the `StorageRoot` service's when it names none.
+    public let conformsTo: [String]
     /// The capability object.
     public let raw: JSONObject
 
-    init(raw: JSONObject) {
+    init(raw: JSONObject, conformsTo: [String]) {
+        self.conformsTo = conformsTo
         appliesTo = raw["appliesTo"] == nil ? ["DataResource"] : raw.strings("appliesTo")
         preservesIdentifier = raw["preservesIdentifier"]?.boolValue
         self.raw = raw
@@ -207,10 +226,13 @@ public struct ExposedMetadataCapability: Sendable {
     /// The exposed properties' IRIs, as received: a single string counts as a list of one, a node object as its string
     /// `@id` (or `id`), and any other entry is skipped; empty when the capability lists none.
     public let properties: [String]
+    /// The URIs of the specifications it follows: its own, or the `StorageRoot` service's when it names none.
+    public let conformsTo: [String]
     /// The capability object.
     public let raw: JSONObject
 
-    init(raw: JSONObject) {
+    init(raw: JSONObject, conformsTo: [String]) {
+        self.conformsTo = conformsTo
         let entries: [JSONValue]
         switch raw["properties"] {
         case .array(let a)?: entries = a

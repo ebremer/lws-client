@@ -25,6 +25,12 @@ public enum Vocabulary {
     public static let wellKnownOAuthProtectedResource = "/.well-known/oauth-protected-resource"
     /// The service type of an OpenID provider in a controlled identifier document.
     public static let openIDProviderService = namespace + "OpenIdProvider"
+    /// The URI of lws10-core, in the `conformsTo` of a storage description's `StorageRoot` service (lws10-core
+    /// "Specification Versions"). A later version of the specification has another URI.
+    public static let specCore = "https://www.w3.org/TR/lws10-core/"
+    /// The URI of the webhook notification suite, in the `conformsTo` of a `NotificationService` that supports
+    /// `WebhookSubscription`.
+    public static let specWebhook = "https://www.w3.org/TR/lws10-notifications-webhook/"
     /// The LWS ODRL Access Profile (`lws10-odrl-profile`): an access policy's `profile`, and the `conformsTo` of the
     /// access request and grant services.
     public static let odrlProfile = "https://www.w3.org/TR/lws10-odrl-profile/"
