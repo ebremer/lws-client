@@ -190,11 +190,12 @@ const storageDescription = {
   ],
   authentication: ["https://storage.example/#key-p256", "#key-ed25519"],
   service: [
-    { type: "StorageRoot", serviceEndpoint: "https://storage.example/root/" },
+    { type: "StorageRoot", serviceEndpoint: "https://storage.example/root/", conformsTo: ["https://www.w3.org/TR/lws10-core/"] },
     {
       type: "NotificationService",
       serviceEndpoint: "https://storage.example/notifications/",
       subscriptionType: ["WebhookSubscription"],
+      conformsTo: ["https://www.w3.org/TR/lws10-notifications-webhook/"],
     },
   ],
 };

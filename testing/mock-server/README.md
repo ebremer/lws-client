@@ -1,7 +1,7 @@
 # LWS mock server
 
 A zero-dependency, in-memory [Linked Web Storage](https://www.w3.org/TR/lws10-core/) server for
-testing LWS clients. It implements the LWS 1.0 core protocol (editor's draft of 14 December 2026) plus the
+testing LWS clients. It implements the LWS 1.0 core protocol (editor's draft of 18 December 2026) plus the
 OAuth Profile, authentication, webhook notification, access request/grant (and ODRL access profile) and type
 index/search specifications, and
 it is the target of every `lws-client` interop test (see [`conformance/scenario.md`](../../conformance/scenario.md)).
@@ -40,7 +40,7 @@ console.log(server.url); // http://localhost:<port>
 await server.close();
 ```
 
-Run its own test suite with `npm test` (from this directory) — 108 tests covering every endpoint.
+Run its own test suite with `npm test` (from this directory) — 122 tests covering every endpoint.
 
 ## Layout
 
@@ -148,6 +148,14 @@ result must be a valid linkset (`422` otherwise) with one context for the resour
   storage) → `409`.
 
 `type` relations in the resource's context are its user types.
+
+### Storage description
+
+Its services name the specifications they implement in `conformsTo` (lws10-core "Specification Versions", since
+18 December 2026): `StorageRoot` `https://www.w3.org/TR/lws10-core/`, `NotificationService`
+`https://www.w3.org/TR/lws10-notifications-webhook/`, and the access services the ODRL access profile's URL. The type
+index and search services name none, since `lws10-index` defines no URI of its own. Neither capability names one, so
+both follow the `StorageRoot` service's version.
 
 ### Description resources
 

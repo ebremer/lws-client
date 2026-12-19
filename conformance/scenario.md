@@ -35,7 +35,8 @@ reachable), and — in test mode — unverified ID tokens and SAML assertions. C
 are paginated with a page size of 5 (`--page-size`). Webhooks are signed (RFC 9421,
 `ecdsa-p256-sha256`) with a key published in the storage description. The storage describes a
 `MoveResource` capability for data resources and containers, with `preservesIdentifier: false`: a
-moved resource gets a new URL, answered `200` with its linkset and `Content-Location`.
+moved resource gets a new URL, answered `200` with its linkset and `Content-Location`. Its `StorageRoot`,
+notification and access services name the specifications they implement in `conformsTo`.
 
 Every resource at `{path}` has a linkset resource at `{path}.meta` and a description resource at `{path}.desc`
 (lws10-core Metadata). The linkset lists the read-only `linkset`, `describedby` and storage links, `type` and
@@ -53,7 +54,9 @@ Use a unique container name per run: `interop-<lang>-<unix millis>`.
    storage description; assert `storageRoot() == {base}/root/` and that the notification,
    access request/grant, type index and type search services are present, and that
    `moveCapability()` moves data resources and containers and has `preservesIdentifier == false`, and that
-   `exposedMetadataCapability()` exposes `http://purl.org/dc/terms/title`.
+   `exposedMetadataCapability()` exposes `http://purl.org/dc/terms/title`. The `StorageRoot` service's
+   `conformsTo` includes `https://www.w3.org/TR/lws10-core/`, and so does `moveCapability()`'s, which names none of
+   its own; the notification service's includes `https://www.w3.org/TR/lws10-notifications-webhook/`.
    The first authenticated request goes through the protected resource metadata, the
    discovery checks and the audience check of the contract's realm flow (section 6.2).
 2. **Create a container** in the root with slug `interop-<lang>-<millis>` → `C`.

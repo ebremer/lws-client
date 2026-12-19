@@ -23,6 +23,10 @@ import {
   WELL_KNOWN_PRM,
 } from "./util.mjs";
 
+/** The specifications the storage description's services name in `conformsTo` (lws10-core "Specification Versions", #317). */
+export const SPEC_CORE = "https://www.w3.org/TR/lws10-core/";
+export const SPEC_WEBHOOK = "https://www.w3.org/TR/lws10-notifications-webhook/";
+
 const PROTECTED_PREFIXES = ["/root", "/notifications", "/access", "/types"];
 
 const EXPOSED_HEADERS = [
@@ -78,6 +82,7 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
       type: "Storage",
       verificationMethod: [vm],
       authentication: [vm.id],
+      // Neither capability names a specification: core defines both, so they follow the StorageRoot's version.
       capability: [
         // Moves change a resource's path, which is its identifier here (lws10-core "Moving Resources").
         { type: "MoveResource", appliesTo: ["DataResource", "Container"], preservesIdentifier: false },
@@ -85,10 +90,11 @@ export function createApp({ pageSize = 5, auth = true, legacyChallenge = false, 
         { type: "ExposedMetadata", properties: EXPOSED_PROPERTIES },
       ],
       service: [
-        service("StorageRoot", ROOT_PATH),
-        service("NotificationService", NOTIFICATIONS_PATH, { subscriptionType: ["WebhookSubscription"] }),
+        service("StorageRoot", ROOT_PATH, { conformsTo: [SPEC_CORE] }),
+        service("NotificationService", NOTIFICATIONS_PATH, { subscriptionType: ["WebhookSubscription"], conformsTo: [SPEC_WEBHOOK] }),
         service("AccessRequestService", ACCESS_REQUESTS_PATH, { conformsTo: [ODRL_PROFILE] }),
         service("AccessGrantService", ACCESS_GRANTS_PATH, { conformsTo: [ODRL_PROFILE] }),
+        // lws10-index defines no URI of its own, and core's example names none for it.
         service("TypeIndexService", TYPE_INDEX_PATH),
         service("TypeSearchService", TYPE_SEARCH_PATH),
       ],

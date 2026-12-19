@@ -30,7 +30,13 @@ describe("storage description", () => {
     assert.equal(byType.NotificationService.serviceEndpoint, `${base}/notifications/`);
     assert.deepEqual(byType.NotificationService.subscriptionType, ["WebhookSubscription"]);
     assert.equal(byType.AccessRequestService.serviceEndpoint, `${base}/access/requests/`);
+    // lws10-core "Specification Versions" (#317): REQUIRED on StorageRoot, RECOMMENDED on the others.
+    assert.deepEqual(byType.StorageRoot.conformsTo, ["https://www.w3.org/TR/lws10-core/"]);
+    assert.deepEqual(byType.NotificationService.conformsTo, ["https://www.w3.org/TR/lws10-notifications-webhook/"]);
+    assert.deepEqual(byType.AccessRequestService.conformsTo, ["https://www.w3.org/TR/lws10-odrl-profile/"]);
     assert.deepEqual(byType.AccessGrantService.conformsTo, ["https://www.w3.org/TR/lws10-odrl-profile/"]);
+    assert.equal(byType.TypeIndexService.conformsTo, undefined);
+    assert.equal(byType.TypeSearchService.conformsTo, undefined);
     assert.equal(byType.TypeIndexService.serviceEndpoint, `${base}/types/index`);
     assert.equal(byType.TypeSearchService.serviceEndpoint, `${base}/types/search`);
     assert.equal(d.verificationMethod[0].id, `${base}/#webhook-key`);

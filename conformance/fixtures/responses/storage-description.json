@@ -1,5 +1,5 @@
 {
-  "description": "GET of a storage description (application/cid, CID 1.0's media type; application/lws+cid before 23 November 2026). Based on the lws10-core Discovery examples, the MoveResource and ExposedMetadata capabilities included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none); 'exposedMetadataCapabilities' the same for ExposedMetadata (lws10-core since 14 December 2026, #323), whose 'properties' are the IRIs as received, a single string a list of one, an object with a string @id or id that string, and any other entry skipped. 'exposes' and 'notExposed' are IRIs exposes(iri) is true and false for.",
+  "description": "GET of a storage description (application/cid, CID 1.0's media type; application/lws+cid before 23 November 2026). Based on the lws10-core Discovery examples, the MoveResource and ExposedMetadata capabilities included. 'moveCapabilities' are further storage descriptions' capability arrays with the MoveResource capability each describes (null: none); 'exposedMetadataCapabilities' the same for ExposedMetadata (lws10-core since 14 December 2026, #323), whose 'properties' are the IRIs as received, a single string a list of one, an object with a string @id or id that string, and any other entry skipped. 'exposes' and 'notExposed' are IRIs exposes(iri) is true and false for. 'specificationVersions' (lws10-core since 18 December 2026, #317) are further storage descriptions' service and capability arrays with the conformsTo values each gives, as 'expected.conformsTo' has the body's: 'services' and 'capabilities' by type, the entry's own values (a string a list of one, entries that are not strings skipped, absent or null an empty list); 'moveCapability' and 'exposedMetadataCapability', those of the two capabilities core defines, their own or, when they have none, the StorageRoot service's (null: no such capability). 'serviceCount' leaves out a service whose serviceEndpoint is not a string, and a null 'storageRoot' means storageRoot() must fail with a ProtocolError.",
   "url": "https://storage.example/",
   "status": 200,
   "headers": { "content-type": "application/cid", "etag": "\"sd-1\"" },
@@ -10,6 +10,7 @@
     "capability": [
       {
         "type": "https://feature.example/PatchSupport",
+        "conformsTo": ["https://feature.example/specs/patch-support/2"],
         "format": {
           "text/turtle": ["application/sparql-update"],
           "application/linkset+json": ["application/json-patch+json"]
@@ -20,8 +21,8 @@
       { "type": "ExposedMetadata", "properties": ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"] }
     ],
     "service": [
-      { "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/" },
-      { "type": "NotificationService", "serviceEndpoint": "https://storage.example/notification/api", "subscriptionType": ["WebhookSubscription"] },
+      { "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/", "conformsTo": ["https://www.w3.org/TR/lws10-core/"] },
+      { "type": "NotificationService", "serviceEndpoint": "https://storage.example/notification/api", "subscriptionType": ["WebhookSubscription"], "conformsTo": ["https://www.w3.org/TR/lws10-notifications-webhook/"] },
       { "type": "TypeIndexService", "serviceEndpoint": "https://storage.example/types/index" },
       { "type": "TypeSearchService", "serviceEndpoint": "https://storage.example/types/search" },
       { "type": "AccessRequestService", "serviceEndpoint": "https://access.example/request/", "conformsTo": ["https://www.w3.org/TR/lws10-odrl-profile/"] },
@@ -43,7 +44,18 @@
     "capabilityTypes": ["https://feature.example/PatchSupport", "https://feature.example/ResumableUploads", "MoveResource", "ExposedMetadata"],
     "moveCapability": { "appliesTo": ["DataResource", "Container"], "preservesIdentifier": true, "movesDataResources": true, "movesContainers": true },
     "exposedMetadataCapability": { "properties": ["http://purl.org/dc/terms/title", "http://www.w3.org/ns/dcat#keyword"], "exposes": "http://www.w3.org/ns/dcat#keyword", "notExposed": "http://purl.org/dc/terms/description" },
-    "customService": { "type": "DataSharingService", "id": "https://storage.example/#sharing", "serviceEndpoint": "https://storage.example/sharing/api" }
+    "customService": { "type": "DataSharingService", "id": "https://storage.example/#sharing", "serviceEndpoint": "https://storage.example/sharing/api" },
+    "conformsTo": {
+      "services": {
+        "StorageRoot": ["https://www.w3.org/TR/lws10-core/"],
+        "NotificationService": ["https://www.w3.org/TR/lws10-notifications-webhook/"],
+        "AccessRequestService": ["https://www.w3.org/TR/lws10-odrl-profile/"],
+        "TypeIndexService": []
+      },
+      "capabilities": { "https://feature.example/PatchSupport": ["https://feature.example/specs/patch-support/2"], "https://feature.example/ResumableUploads": [] },
+      "moveCapability": ["https://www.w3.org/TR/lws10-core/"],
+      "exposedMetadataCapability": ["https://www.w3.org/TR/lws10-core/"]
+    }
   },
   "moveCapabilities": [
     {
@@ -97,6 +109,96 @@
       "name": "no capability member",
       "capability": null,
       "expected": null
+    }
+  ],
+  "specificationVersions": [
+    {
+      "name": "a storage of the earlier drafts names no specification",
+      "service": [{ "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/" }],
+      "capability": [{ "type": "MoveResource" }, { "type": "ExposedMetadata", "properties": [] }],
+      "expected": {
+        "storageRoot": "https://storage.example/root/",
+        "serviceCount": 1,
+        "conformsTo": { "services": { "StorageRoot": [] }, "capabilities": {}, "moveCapability": [], "exposedMetadataCapability": [] }
+      }
+    },
+    {
+      "name": "two versions of core, and a capability that implements only the later one",
+      "service": [{ "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/", "conformsTo": ["https://www.w3.org/TR/lws10-core/", "https://specs.example/lws-core/next/"] }],
+      "capability": [{ "type": "MoveResource", "conformsTo": ["https://specs.example/lws-core/next/"] }, { "type": "ExposedMetadata", "properties": [] }],
+      "expected": {
+        "storageRoot": "https://storage.example/root/",
+        "serviceCount": 1,
+        "conformsTo": {
+          "services": { "StorageRoot": ["https://www.w3.org/TR/lws10-core/", "https://specs.example/lws-core/next/"] },
+          "capabilities": {},
+          "moveCapability": ["https://specs.example/lws-core/next/"],
+          "exposedMetadataCapability": ["https://www.w3.org/TR/lws10-core/", "https://specs.example/lws-core/next/"]
+        }
+      }
+    },
+    {
+      "name": "only a version the client does not recognise: nothing fails",
+      "service": [{ "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/", "conformsTo": ["https://specs.example/lws-core/next/"] }],
+      "capability": null,
+      "expected": {
+        "storageRoot": "https://storage.example/root/",
+        "serviceCount": 1,
+        "conformsTo": { "services": { "StorageRoot": ["https://specs.example/lws-core/next/"] }, "capabilities": {}, "moveCapability": null, "exposedMetadataCapability": null }
+      }
+    },
+    {
+      "name": "a single string, entries that are not strings, null (absent) and an empty list (not absent)",
+      "service": [
+        { "type": ["https://www.w3.org/ns/lws#StorageRoot"], "serviceEndpoint": "/root/", "conformsTo": "https://www.w3.org/TR/lws10-core/" },
+        { "type": "NotificationService", "serviceEndpoint": "https://storage.example/notification/api", "conformsTo": [42, "https://www.w3.org/TR/lws10-notifications-webhook/", null, { "@value": "x" }, "https://specs.example/streaming/"] },
+        { "type": "TypeIndexService", "serviceEndpoint": "https://storage.example/types/index", "conformsTo": { "@value": "x" } }
+      ],
+      "capability": [{ "type": "lws:MoveResource", "conformsTo": null }, { "type": "lws:ExposedMetadata", "conformsTo": [] }],
+      "expected": {
+        "storageRoot": "https://storage.example/root/",
+        "serviceCount": 3,
+        "conformsTo": {
+          "services": { "StorageRoot": ["https://www.w3.org/TR/lws10-core/"], "NotificationService": ["https://www.w3.org/TR/lws10-notifications-webhook/", "https://specs.example/streaming/"], "TypeIndexService": [] },
+          "capabilities": {},
+          "moveCapability": ["https://www.w3.org/TR/lws10-core/"],
+          "exposedMetadataCapability": []
+        }
+      }
+    },
+    {
+      "name": "services and capabilities of unknown types, among them services whose endpoint is a map, a set or missing (CID 1.0 allows a map and a set)",
+      "service": [
+        { "type": "LinkedDomains", "serviceEndpoint": { "origins": ["https://a.example", "https://b.example"] } },
+        { "type": "https://feature.example/Mirrors", "serviceEndpoint": ["https://a.example/", "https://b.example/"] },
+        { "id": "https://storage.example/#odd", "type": "https://feature.example/Odd" },
+        { "type": "https://feature.example/Streams", "serviceEndpoint": "https://storage.example/streams/", "conformsTo": ["https://feature.example/specs/streams"] },
+        { "type": "StorageRoot", "serviceEndpoint": "https://storage.example/root/", "conformsTo": ["https://www.w3.org/TR/lws10-core/"] }
+      ],
+      "capability": [{ "type": "https://feature.example/Unheard", "conformsTo": ["https://feature.example/specs/unheard"], "detail": { "a": [1, 2] } }, { "type": "Undefined" }],
+      "expected": {
+        "storageRoot": "https://storage.example/root/",
+        "serviceCount": 2,
+        "conformsTo": {
+          "services": { "StorageRoot": ["https://www.w3.org/TR/lws10-core/"], "https://feature.example/Streams": ["https://feature.example/specs/streams"] },
+          "capabilities": { "https://feature.example/Unheard": ["https://feature.example/specs/unheard"], "Undefined": [] },
+          "moveCapability": null,
+          "exposedMetadataCapability": null
+        }
+      }
+    },
+    {
+      "name": "no usable StorageRoot service: a capability without its own values has none",
+      "service": [
+        { "type": "StorageRoot", "serviceEndpoint": { "uri": "https://storage.example/root/" }, "conformsTo": ["https://www.w3.org/TR/lws10-core/"] },
+        { "type": "TypeIndexService", "serviceEndpoint": "https://storage.example/types/index", "conformsTo": ["https://specs.example/index/"] }
+      ],
+      "capability": [{ "type": "MoveResource" }, { "type": "ExposedMetadata", "conformsTo": ["https://www.w3.org/TR/lws10-core/"] }],
+      "expected": {
+        "storageRoot": null,
+        "serviceCount": 1,
+        "conformsTo": { "services": { "TypeIndexService": ["https://specs.example/index/"] }, "capabilities": {}, "moveCapability": [], "exposedMetadataCapability": ["https://www.w3.org/TR/lws10-core/"] }
+      }
     }
   ],
   "invalid": {

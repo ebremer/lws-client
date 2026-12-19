@@ -12,12 +12,42 @@ must stay recognisable across languages.
 ## 1. Specification baseline
 
 The clients target the W3C Linked Web Storage (LWS) Working Group specifications as they stood on
-**2026-12-15** (`w3c/lws-protocol` commit `c7e94f0`): the core protocol's editor's draft of 15 December 2026
-(the Working Draft of 3 December with #323 and #325's one-word change), the OpenID Connect suite's Working
+**2026-12-18** (`w3c/lws-protocol` commit `e72696c`): the core protocol's editor's draft of 18 December 2026
+(the Working Draft of 3 December with #323, #325's one-word change and #317), the OpenID Connect suite's Working
 Draft of 3 December 2026, the SAML 2.0 and Controlled Identifier suites' Working Drafts of 16 November 2026, and
 the editor's drafts of the LWS OAuth Profile, the LWS Access Requests and Grants, the LWS ODRL Access Profile,
-the Webhooks notification suite and the index services. Since the previous baseline (2026-12-14, `dee55cc`)
-two changes are normative, and both change what a client sends and reads:
+the Webhooks notification suite and the index services. Since the previous baseline (2026-12-15, `c7e94f0`)
+one change is normative, and it changes what a client reads:
+
+* **A storage says which specifications it implements** (#317, `lws10-core` "Specification Versions" and
+  `lws10-notifications-webhook`; resolves #291). A service or a capability of a storage description may have a
+  `conformsTo`, a set of URIs, each naming one version of one specification; a W3C specification is named by the
+  URI of its latest version, and a later version of it by another URI, listed beside the earlier one. The
+  `StorageRoot` service's is REQUIRED and MUST contain `https://www.w3.org/TR/lws10-core/`; every other service
+  SHOULD have one, and a capability MAY. A `NotificationService` lists the notification suites it implements, each
+  of which defines its URI: the webhook suite's is `https://www.w3.org/TR/lws10-notifications-webhook/`. A
+  capability without a `conformsTo` follows the specification that defines its type, which for a capability core
+  defines is the version the `StorageRoot` service lists. A client MUST process the values as URIs, and MUST ignore
+  URIs, services and capabilities it does not recognise. `conformsTo` was only on the access services until now
+  (the access profiles they take). Section 5.1.
+
+**Decision:** the clients report what a description says and refuse nothing for it: not a `StorageRoot` without a
+`conformsTo`, as a server of the earlier drafts sends, nor one that names only versions the client does not know.
+Whether to go on is the application's to decide, with `service(StorageRoot).conformsTo`. The values are the strings
+as received, in order, and a URI is compared character by character (RFC 3986 section 6.2.1), as RDF compares IRIs:
+`https://www.w3.org/TR/lws10-core` without its slash is not the core's URI.
+
+**Decision:** a service whose `serviceEndpoint` is not a URI string is left out of `services`, whatever its type, and
+does not fail the description. Core requires a URI there, but a storage description is a controlled identifier
+document, where CID 1.0 also allows a map or a set, and a service of a type the client does not recognise MUST be
+ignored. A `StorageRoot` without one counts as missing.
+
+The mock server follows #317: its `StorageRoot` names core, its `NotificationService` the webhook suite and its
+access services, as before, the ODRL access profile. Its type index and search services name none, as in core's
+example, since `lws10-index` defines no URI of its own; nor do its two capabilities, which are core's.
+
+The baseline before, 2026-12-15 (`c7e94f0`), brought two normative changes over 2026-12-14 (`dee55cc`), and both
+changed what a client sends and reads:
 
 * **The OAuth Profile no longer depends on core** (#325, `lws10-oauth`; resolves #311). A `401`'s conforming
   challenge MUST carry, beside `resource_metadata`, a `realm` (RFC 9110 section 11.5) whose value is an
@@ -54,7 +84,7 @@ of the realm binding. An access policy of the earlier shape (`type` `AccessPolic
 `target.value` URIs; the earlier profile did not say whether a container target covered its members, so they
 are read as single resources. Documents the clients build are in the new shape only.
 
-The mock server follows both. Its `401` carries `realm="{base}/"` (the storage's URI) with `resource_metadata`
+The mock server follows both changes. Its `401` carries `realm="{base}/"` (the storage's URI) with `resource_metadata`
 (and still the storage `Link`, which core asks of every response to a `GET` or `HEAD`). Its token endpoint maps
 any URL of its origin, the storage's URI included, to that realm and refuses anything else with
 `invalid_target`. Its access services take policies of the new shape, and of the earlier one, and its storage
@@ -171,9 +201,9 @@ three checks a client must make before it asks for a token (section 6.2); only `
 was a required container media type (#253, section 5.2); and resources move between containers by a
 change of their `up` link (#237, sections 5.1, 5.7 and 7).
 
-| Document | Status (2026-12-15) | Client coverage |
+| Document | Status (2026-12-18) | Client coverage |
 |---|---|---|
-| Linked Web Storage Protocol 1.0 (`lws10-core`) | Editor's Draft 2026-12-15 (WD 2026-12-03 with #323: Metadata, the description resource, exposed metadata) | full |
+| Linked Web Storage Protocol 1.0 (`lws10-core`) | Editor's Draft 2026-12-18 (WD 2026-12-03 with #323: Metadata, the description resource, exposed metadata; and #317: Specification Versions) | full |
 | LWS OAuth Profile (`lws10-oauth`) | Editor's Draft (no longer depends on core: the `realm` of a `401` is the token's audience) | the token flow (section 6.2) |
 | LWS Access Requests and Grants (`lws10-access`) | Editor's Draft (the ODRL profile's context and URL) | requests, grants and their services (section 8) |
 | LWS ODRL Access Profile (`lws10-odrl-profile`) | Editor's Draft (an ODRL profile: `Request` and `Agreement` policies with permissions) | access policies, their permissions, targets, constraints and refinements (section 8) |
@@ -182,7 +212,7 @@ change of their `up` link (#237, sections 5.1, 5.7 and 7).
 | Authentication Suite: SAML 2.0 (`lws10-authn-saml`) | WD 2026-11-16 | credential provider |
 | Authentication Suite: Self-signed Identity using Controlled Identifiers (`lws10-authn-ssi-cid`) | WD 2026-11-16 | credential provider + key helpers |
 | Authentication Suite: Self-signed Identity using did:key (`lws10-authn-ssi-did-key`) | Discontinued (subsumed by ssi-cid) | did:key subjects via the CID provider |
-| Notification Suite: Webhooks (`lws10-notifications-webhook`) | Editor's Draft | subscribe/manage + signed-delivery verifier |
+| Notification Suite: Webhooks (`lws10-notifications-webhook`) | Editor's Draft (defines its `conformsTo` URI) | subscribe/manage + signed-delivery verifier |
 | Search and Type Index Services (`lws10-index`) | Editor's Draft | type index + type search (HTTP QUERY) |
 
 Where the spec is silent or ambiguous, this contract records the decision (look for **Decision:**).
@@ -243,6 +273,11 @@ SUBSCRIPTION_WEBHOOK      WebhookSubscription
 # Capability types (storage description "capability[].type")
 CAPABILITY_MOVE_RESOURCE  MoveResource
 CAPABILITY_EXPOSED_METADATA  ExposedMetadata
+
+# Specifications (a service's or capability's "conformsTo"; lws10-core "Specification Versions")
+SPEC_CORE                 https://www.w3.org/TR/lws10-core/                    (the StorageRoot service's)
+SPEC_WEBHOOK              https://www.w3.org/TR/lws10-notifications-webhook/   (a NotificationService's, for WebhookSubscription)
+                          (the access services' is ODRL_PROFILE, below)
 
 # OAuth / auth suites
 GRANT_TYPE_TOKEN_EXCHANGE urn:ietf:params:oauth:grant-type:token-exchange
@@ -396,8 +431,8 @@ does not refuse a description for its media type.
 * `id` (absolute URI), `types` (list), `services: List<Service>`, `capabilities: List<Capability>`,
   `verificationMethods: List<VerificationMethod>`, `authentication: List<string|VerificationMethod>`,
   raw JSON.
-* `Service { id?, types, serviceEndpoint (absolute URI), raw/extra props (e.g. subscriptionType,
-  conformsTo) }`; `Capability { id?, types, raw/extra props }`;
+* `Service { id?, types, serviceEndpoint (absolute URI), conformsTo: List<string>, raw/extra props (e.g.
+  subscriptionType) }`; `Capability { id?, types, conformsTo: List<string>, raw/extra props }`;
   `VerificationMethod { id, type, controller, publicKeyJwk (JSON object), raw }`.
 * Helpers: `storageRoot()` (required — throw/err `ProtocolError` if missing), `service(type)`
   (first match or none), `services(type)`, `capability(type)`, `notificationService()`,
@@ -407,16 +442,27 @@ does not refuse a description for its media type.
 
 `moveCapability()` is the storage's `MoveResource` capability (lws10-core "Storage Description
 Capabilities"), or none when it describes none: then the `up` link is not modifiable, and a client
-MUST NOT assume it is. `MoveCapability { appliesTo: List<string>, preservesIdentifier?: bool, raw }`:
+MUST NOT assume it is. `MoveCapability { appliesTo: List<string>, preservesIdentifier?: bool, conformsTo, raw }`:
 `appliesTo` is the property's values as received (a single string normalised to a list), and
 `["DataResource"]` when the property is absent, which lws10-core makes mean data resources only;
 `preservesIdentifier` is absent when the property is, and then a client MUST NOT assume identifiers
 are kept. Helpers `movesDataResources()` and `movesContainers()` match `appliesTo` as in Type
 matching (section 2). The cases are `conformance/fixtures/responses/storage-description.json`.
 
+`conformsTo` (lws10-core "Specification Versions", #317) is the URIs of the specifications a service or a capability
+implements, as received and in order: a single string is a list of one, an entry that is not a string is skipped, and
+the list is empty when the member is absent or null. `MoveCapability` and `ExposedMetadataCapability`, whose types core
+defines, have a `conformsTo` too, the one to read them by: the capability's own, or, when it has none (absent or null,
+not empty), the first `StorageRoot` service's; empty when that has none either, or there is no such service. Any other
+capability keeps to its own, since the specification that defines its type says what its absence means. (In JavaScript
+`capability(type)` returns these two classes for their types, so there it has the same value.) No value fails the
+description, and neither does a service or capability of an unknown type. A service whose `serviceEndpoint` is not a
+string is left out (**Decision**, section 1). The cases are `specificationVersions` in `storage-description.json`, and
+`expected.conformsTo` for its body.
+
 `exposedMetadataCapability()` is the storage's `ExposedMetadata` capability (lws10-core "Storage
 Capabilities", #323), or none when it describes none: then its container listings carry no properties
-from description resources. `ExposedMetadataCapability { properties: List<string>, raw }`: `properties` is
+from description resources. `ExposedMetadataCapability { properties: List<string>, conformsTo, raw }`: `properties` is
 the set of IRIs whose triples a listing may carry (section 5.2), in order as received. A single string counts
 as a list of one, an object with a string `@id` (or `id`) counts as that string, and any other entry is
 skipped. The list is empty when the REQUIRED member is absent, and no entry fails the description. The
