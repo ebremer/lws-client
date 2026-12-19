@@ -53,20 +53,17 @@ func (s Service) Property(name string, v any) error {
 }
 
 // Strings returns the named member as a list of strings (accepting a single
-// string or an array).
-func (s Service) Strings(name string) []string {
-	var t TypeList
-	if raw, ok := s.Raw[name]; ok {
-		_ = json.Unmarshal(raw, &t)
-	}
-	return t
-}
+// string or an array, whose entries that are not strings are skipped).
+func (s Service) Strings(name string) []string { return stringList(s.Raw[name]) }
 
 // SubscriptionTypes returns the "subscriptionType" member of a
 // NotificationService.
 func (s Service) SubscriptionTypes() []string { return s.Strings("subscriptionType") }
 
-// ConformsTo returns the "conformsTo" member (access profiles).
+// ConformsTo returns the URIs of the specifications the service implements
+// (lws10-core "Specification Versions"), as received; none when it names
+// none, as in the drafts before 18 December 2026. Ignore the ones you do not
+// recognise.
 func (s Service) ConformsTo() []string { return s.Strings("conformsTo") }
 
 // Capability is an entry of a storage description's "capability" set.
@@ -78,6 +75,11 @@ type Capability struct {
 
 // HasType reports whether the capability has the given type.
 func (c Capability) HasType(t string) bool { return c.Types.Has(t) }
+
+// ConformsTo returns the URIs of the specifications the capability names
+// itself (lws10-core "Specification Versions"), as received; none when it
+// names none.
+func (c Capability) ConformsTo() []string { return stringList(c.Raw["conformsTo"]) }
 
 // Property decodes the named member of the capability object into v.
 func (c Capability) Property(name string, v any) error {
@@ -135,10 +137,17 @@ func ParseStorageDescription(data []byte, baseURL string) (*StorageDescription, 
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, &ProtocolError{Message: "malformed service", Err: err}
 		}
+		// A controlled identifier document may hold services whose endpoint is
+		// a map or a set (CID 1.0): not services a client of LWS can use, and no
+		// reason to refuse the description.
+		var endpoint *string
+		if json.Unmarshal(m["serviceEndpoint"], &endpoint) != nil || endpoint == nil {
+			continue
+		}
 		s := Service{Raw: m}
 		_ = json.Unmarshal(m["id"], &s.ID)
 		_ = json.Unmarshal(m["type"], &s.Types)
-		s.ServiceEndpoint = resolveURL(base, endpointString(m["serviceEndpoint"]))
+		s.ServiceEndpoint = resolveURL(base, *endpoint)
 		sd.Services = append(sd.Services, s)
 	}
 	for _, raw := range objectList(doc.Capability) {
@@ -198,18 +207,26 @@ func objectList(raw json.RawMessage) []json.RawMessage {
 	return list
 }
 
-// endpointString extracts a URI from a serviceEndpoint value (a string, or
-// the first string of an array).
-func endpointString(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
+// stringList reads a JSON string, or the strings of an array, as a list;
+// entries and values of other types are skipped.
+func stringList(raw json.RawMessage) []string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil
 	}
-	var list []string
-	if json.Unmarshal(raw, &list) == nil && len(list) > 0 {
-		return list[0]
+	entries := []json.RawMessage{raw}
+	if raw[0] == '[' {
+		entries = nil
+		_ = json.Unmarshal(raw, &entries)
 	}
-	return ""
+	var out []string
+	for _, e := range entries {
+		var s string
+		if e = bytes.TrimSpace(e); len(e) > 0 && e[0] == '"' && json.Unmarshal(e, &s) == nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // StorageRoot returns the URI of the storage root container. It fails with
@@ -263,7 +280,10 @@ type MoveCapability struct {
 	// PreservesIdentifier is nil when the capability does not say; then a
 	// client must not assume that a moved resource keeps its URL.
 	PreservesIdentifier *bool
-	Raw                 map[string]json.RawMessage
+	// ConformsTo lists the URIs of the specifications the capability follows:
+	// its own, or the StorageRoot service's when it names none.
+	ConformsTo []string
+	Raw        map[string]json.RawMessage
 }
 
 // MovesDataResources reports whether the storage moves data resources.
@@ -281,7 +301,7 @@ func (sd *StorageDescription) MoveCapability() (MoveCapability, bool) {
 	if !ok {
 		return MoveCapability{}, false
 	}
-	m := MoveCapability{AppliesTo: TypeList{"DataResource"}, Raw: c.Raw}
+	m := MoveCapability{AppliesTo: TypeList{"DataResource"}, ConformsTo: sd.coreConformsTo(c), Raw: c.Raw}
 	var appliesTo TypeList
 	if json.Unmarshal(c.Raw["appliesTo"], &appliesTo) == nil && appliesTo != nil {
 		m.AppliesTo = appliesTo
@@ -303,6 +323,9 @@ type ExposedMetadataCapability struct {
 	// "id"), and any other entry is skipped. It is empty when the capability
 	// lists none.
 	Properties []string
+	// ConformsTo lists the URIs of the specifications the capability follows:
+	// its own, or the StorageRoot service's when it names none.
+	ConformsTo []string
 	Raw        map[string]json.RawMessage
 }
 
@@ -325,7 +348,7 @@ func (sd *StorageDescription) ExposedMetadataCapability() (ExposedMetadataCapabi
 	if !ok {
 		return ExposedMetadataCapability{}, false
 	}
-	x := ExposedMetadataCapability{Properties: []string{}, Raw: c.Raw}
+	x := ExposedMetadataCapability{Properties: []string{}, ConformsTo: sd.coreConformsTo(c), Raw: c.Raw}
 	raw := bytes.TrimSpace(c.Raw["properties"])
 	var entries []json.RawMessage
 	switch {
@@ -341,6 +364,17 @@ func (sd *StorageDescription) ExposedMetadataCapability() (ExposedMetadataCapabi
 		}
 	}
 	return x, true
+}
+
+// coreConformsTo returns the specifications that a capability whose type
+// lws10-core defines follows: its own conformsTo, or, when it has none, the
+// StorageRoot service's (lws10-core "Specification Versions").
+func (sd *StorageDescription) coreConformsTo(c Capability) []string {
+	if own := bytes.TrimSpace(c.Raw["conformsTo"]); len(own) > 0 && !bytes.Equal(own, []byte("null")) {
+		return c.ConformsTo()
+	}
+	root, _ := sd.Service(ServiceStorageRoot)
+	return root.ConformsTo()
 }
 
 // iriOf reads an IRI of an ExposedMetadata capability's "properties": a

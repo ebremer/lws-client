@@ -647,6 +647,16 @@ func TestFixtureStorageDescription(t *testing.T) {
 			Capability json.RawMessage
 			Expected   json.RawMessage
 		}
+		SpecificationVersions []struct {
+			Name       string
+			Service    json.RawMessage
+			Capability json.RawMessage
+			Expected   struct {
+				StorageRoot  *string
+				ServiceCount int
+				ConformsTo   conformsToExpectation
+			}
+		}
 		Invalid struct {
 			NotStorage json.RawMessage
 			NoRoot     json.RawMessage
@@ -667,6 +677,7 @@ func TestFixtureStorageDescription(t *testing.T) {
 		CapabilityTypes               []string
 		MoveCapability                json.RawMessage
 		ExposedMetadataCapability     json.RawMessage
+		ConformsTo                    conformsToExpectation
 		CustomService                 struct{ Type, ID, ServiceEndpoint string }
 	}
 	_ = json.Unmarshal(f.Expected, &want)
@@ -744,6 +755,37 @@ func TestFixtureStorageDescription(t *testing.T) {
 		}
 		checkExposedMetadata(t, xc.Name, sd, xc.Expected)
 	}
+	checkConformsTo(t, "storage description", sd, want.ConformsTo)
+	if rs, _ := sd.Service(ServiceStorageRoot); !reflect.DeepEqual(rs.ConformsTo(), []string{SpecCore}) {
+		t.Errorf("storage root service conforms to %v", rs.ConformsTo())
+	}
+	if !reflect.DeepEqual(ns.ConformsTo(), []string{SpecWebhook}) {
+		t.Errorf("notification service conforms to %v", ns.ConformsTo())
+	}
+	for _, vc := range f.SpecificationVersions {
+		doc := map[string]any{"id": "https://storage.example/", "type": "Storage", "service": vc.Service}
+		if string(vc.Capability) != "null" {
+			doc["capability"] = vc.Capability
+		}
+		data, _ := json.Marshal(doc)
+		sd, err := ParseStorageDescription(data, "")
+		if err != nil {
+			t.Fatalf("%s: %v", vc.Name, err)
+		}
+		if len(sd.Services) != vc.Expected.ServiceCount {
+			t.Errorf("%s: %d services, want %d", vc.Name, len(sd.Services), vc.Expected.ServiceCount)
+		}
+		root, err := sd.StorageRoot()
+		var pe *ProtocolError
+		if vc.Expected.StorageRoot == nil {
+			if !errors.As(err, &pe) {
+				t.Errorf("%s: StorageRoot() = %q, %v, want a ProtocolError", vc.Name, root, err)
+			}
+		} else if err != nil || root != *vc.Expected.StorageRoot {
+			t.Errorf("%s: StorageRoot() = %q, %v", vc.Name, root, err)
+		}
+		checkConformsTo(t, vc.Name, sd, vc.Expected.ConformsTo)
+	}
 	if _, err := ParseStorageDescription(f.Invalid.NotStorage, ""); err == nil {
 		t.Error("non-Storage document accepted")
 	} else {
@@ -758,6 +800,37 @@ func TestFixtureStorageDescription(t *testing.T) {
 	}
 	if _, err := noRoot.StorageRoot(); err == nil {
 		t.Error("missing StorageRoot not reported")
+	}
+}
+
+// conformsToExpectation is a fixture's conformsTo values: the services' and
+// capabilities' own by type, and those of the two capabilities lws10-core
+// defines (null: no such capability).
+type conformsToExpectation struct {
+	Services, Capabilities                    map[string][]string
+	MoveCapability, ExposedMetadataCapability *[]string
+}
+
+func checkConformsTo(t *testing.T, name string, sd *StorageDescription, want conformsToExpectation) {
+	t.Helper()
+	same := func(a, b []string) bool { return len(a) == 0 && len(b) == 0 || reflect.DeepEqual(a, b) }
+	for typ, uris := range want.Services {
+		if s, ok := sd.Service(typ); !ok || !same(s.ConformsTo(), uris) {
+			t.Errorf("%s: service %s conforms to %v (found %v), want %v", name, typ, s.ConformsTo(), ok, uris)
+		}
+	}
+	for typ, uris := range want.Capabilities {
+		if c, ok := sd.Capability(typ); !ok || !same(c.ConformsTo(), uris) {
+			t.Errorf("%s: capability %s conforms to %v (found %v), want %v", name, typ, c.ConformsTo(), ok, uris)
+		}
+	}
+	m, ok := sd.MoveCapability()
+	if ok != (want.MoveCapability != nil) || ok && !same(m.ConformsTo, *want.MoveCapability) {
+		t.Errorf("%s: move capability conforms to %v (found %v)", name, m.ConformsTo, ok)
+	}
+	x, ok := sd.ExposedMetadataCapability()
+	if ok != (want.ExposedMetadataCapability != nil) || ok && !same(x.ConformsTo, *want.ExposedMetadataCapability) {
+		t.Errorf("%s: exposed metadata capability conforms to %v (found %v)", name, x.ConformsTo, ok)
 	}
 }
 
@@ -1463,7 +1536,7 @@ func TestFixtureDiscovery(t *testing.T) {
 			AccessToken       *string
 			AccessTokenClaims json.RawMessage
 			Challenge         map[string]string
-			Documents map[string]struct {
+			Documents         map[string]struct {
 				Status  int
 				Headers map[string]json.RawMessage
 				Body    json.RawMessage

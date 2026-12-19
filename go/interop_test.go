@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,10 @@ func TestInterop(t *testing.T) {
 	const dcTitle = "http://purl.org/dc/terms/title"
 	if exposed, ok := sd.ExposedMetadataCapability(); !ok || !exposed.Exposes(dcTitle) {
 		t.Fatalf("exposed metadata capability %+v %v", exposed, ok)
+	}
+	rootSvc, _ := sd.Service(ServiceStorageRoot)
+	if !slices.Contains(rootSvc.ConformsTo(), SpecCore) || !slices.Contains(move.ConformsTo, SpecCore) || !slices.Contains(notifySvc.ConformsTo(), SpecWebhook) {
+		t.Fatalf("conformsTo: storage root %v, move capability %v, notifications %v", rootSvc.ConformsTo(), move.ConformsTo, notifySvc.ConformsTo())
 	}
 
 	// 2. Container.

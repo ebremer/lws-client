@@ -108,6 +108,17 @@ const (
 	CapabilityExposedMetadata = "ExposedMetadata"
 )
 
+// Specifications, the conformsTo of a storage description's services and
+// capabilities (lws10-core "Specification Versions"). A later version of a
+// specification has another URI. The access services' is [ODRLProfile].
+const (
+	// SpecCore is lws10-core, which a StorageRoot service names.
+	SpecCore = "https://www.w3.org/TR/lws10-core/"
+	// SpecWebhook is the webhook notification suite, which a
+	// NotificationService that supports WebhookSubscription names.
+	SpecWebhook = "https://www.w3.org/TR/lws10-notifications-webhook/"
+)
+
 // OAuth 2.0 token exchange and authentication suite token types.
 const (
 	GrantTypeTokenExchange    = "urn:ietf:params:oauth:grant-type:token-exchange"

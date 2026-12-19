@@ -3,9 +3,10 @@
 A Go client for the W3C **Linked Web Storage (LWS)** protocol — the LWS 1.0 core protocol plus the
 OpenID Connect, SAML 2.0 and self-signed (Controlled Identifier / `did:key`) authentication suites,
 Webhook notifications, access requests/grants and the Type Index / Type Search services — targeting
-the W3C LWS Working Group specifications as of 2026-12-15 (`w3c/lws-protocol` commit `c7e94f0`: the
-core protocol's editor's draft of 15 December 2026, which gives metadata a section of its own, with
-linksets, description resources and exposed metadata; the LWS OAuth Profile, whose `401` names a realm,
+the W3C LWS Working Group specifications as of 2026-12-18 (`w3c/lws-protocol` commit `e72696c`: the
+core protocol's editor's draft of 18 December 2026, which gives metadata a section of its own, with
+linksets, description resources and exposed metadata, and in which a storage names the specification
+versions it implements; the LWS OAuth Profile, whose `401` names a realm,
 the access token's audience; and the LWS ODRL Access Profile, whose policies are ODRL Requests and
 Agreements).
 
@@ -102,7 +103,7 @@ Each method documents the options it honours.
 
 | Area | Methods |
 |---|---|
-| Discovery | `DiscoverStorage(ctx, resourceURL)`, `GetStorageDescription(ctx, storageURL)` → `*StorageDescription` (`StorageRoot()`, `Service(type)`, `NotificationService()`, `AccessRequestService()`, `AccessGrantService()`, `TypeIndexService()`, `TypeSearchService()`, `Capability(type)`, `MoveCapability()` → `MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources()`, `MovesContainers()`), `ExposedMetadataCapability()` → `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `VerificationMethod(id)`) |
+| Discovery | `DiscoverStorage(ctx, resourceURL)`, `GetStorageDescription(ctx, storageURL)` → `*StorageDescription` (`StorageRoot()`, `Service(type)`, `NotificationService()`, `AccessRequestService()`, `AccessGrantService()`, `TypeIndexService()`, `TypeSearchService()`, `Capability(type)`, `MoveCapability()` → `MoveCapability` (`AppliesTo`, `PreservesIdentifier`, `MovesDataResources()`, `MovesContainers()`), `ExposedMetadataCapability()` → `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `VerificationMethod(id)`); `ConformsTo` of a service, a capability, `MoveCapability` and `ExposedMetadataCapability` |
 | Read | `Head`, `Read` (→ `*Resource`, `NotModified` on 304), `ReadStream`, `ReadContainer` (→ `*ContainerPage`), `ListContainer` / `ListContainerPages` (`iter.Seq2`); a `ContainedResource` lists its `Representations` (`Format`, `Size`), and its `Format` and `Size` are the first one's; its `Properties` are the exposed metadata (members named by absolute IRIs, as raw JSON), and `Property(iri)` finds one |
 | Write | `Create`, `CreateJSON`, `CreateContainer` (→ `*CreateResult`), `Update` (PUT), `Patch` (`JSONPatch`), `PatchRaw`, `Delete` |
 | Metadata | `LinksetURL`, `ReadLinkset`, `ReadLinksetAt` (→ `*LinksetDocument`), `UpdateLinkset`, `PatchLinkset`; `Linkset` model with `Links`, `Targets`, `TargetsFor`, `Add`, `Remove`; `DescriptionURL`, `ReadDescription` (→ `*Resource`, `text/turtle` unless `Accept` says otherwise) for the description resource |
@@ -110,6 +111,17 @@ Each method documents the options it honours.
 | Notifications | `Subscribe`, `SubscribeWebhook`, `ListSubscriptions`, `GetSubscription`, `Unsubscribe`; `ParseNotification` (activities with `IsCreate()`, `IsUpdate()`, `IsDelete()`, `IsMove()`); `WebhookVerifier` (`Verify`, `VerifyRequest`, `Handler`) |
 | Access | `RequestAccess`, `ListAccessRequests`, `GetAccessRequest`, `CancelAccessRequest`, `GrantAccess`, `ListAccessGrants`, `GetAccessGrant`, `RevokeAccessGrant`; ODRL policies (`AccessPolicy{Types, UID, Profile, Permissions}`) built with `NewAccessRequest`, `NewAccessGrant`, `NewAccessPolicy(permissions...).WithUID(...)`, `NewPermission(assignee, actions...).WithTargets(...).WithAssigner(...).WithConstraints(...)`; targets `ResourceTarget(uri)`, `CollectionTarget(container, refinements...)`; constraint helpers `PurposeConstraint`, `ClientConstraint`, `NotBefore`, `NotAfter`, refinement helpers `FormatConstraint`, `FormatAnyOf`, `TypeConstraint`, `TypeAnyOf` |
 | Type index/search | `ReadTypeIndex`, `ListTypes`, `SearchTypes` (HTTP `QUERY`), `SearchPage`, `SearchAll`, `AcceptedQueryFormats`; `NewTypeQuery().AnyOf(...).AllOf(...).RelationAnyOf(rel, ...)` |
+
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services
+and capabilities (lws10-core since 18 December 2026), as URIs: `SpecCore` for the `StorageRoot` service,
+`SpecWebhook` for a notification service, `ODRLProfile` for the access services. Ignore the ones you do not
+recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's.
+The list is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```go
+root, _ := storage.Service(lws.ServiceStorageRoot)
+core := slices.Contains(root.ConformsTo(), lws.SpecCore)
+```
 
 Containers, subscriptions, access requests and grants and index pages are JSON-LD in the LWS profile
 (`MediaLWSJSONLD`, `application/ld+json; profile="https://www.w3.org/ns/lws/v1"`): the client sends

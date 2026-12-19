@@ -2,8 +2,8 @@
 
 // Package lws is a client for the W3C Linked Web Storage (LWS) protocol.
 //
-// It targets the LWS Working Group specifications as of 2026-12-03 (the
-// drafts of 3 December 2026, with the core Working Draft of 3 December
+// It targets the LWS Working Group specifications as of 2026-12-18 (the
+// drafts of 18 December 2026, with the core editor's draft of 18 December
 // 2026): the Linked Web Storage Protocol 1.0 (core), the LWS OAuth Profile,
 // the LWS Access Requests and Grants with the LWS ODRL Access Profile, the
 // OpenID Connect, SAML 2.0 and self-signed Controlled Identifier
