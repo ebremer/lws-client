@@ -161,6 +161,9 @@ public sealed class ModelFixtureTests
         Assert.Single(s.GetServices(Lws.ServiceType.StorageRoot));
         AssertMoveCapability(e.GetProperty("moveCapability"), s.MoveCapability);
         AssertExposedMetadataCapability(e.GetProperty("exposedMetadataCapability"), s.ExposedMetadataCapability);
+        AssertConformsTo(e.GetProperty("conformsTo"), s);
+        Assert.Equal([Lws.SpecCore], s.GetService(Lws.ServiceType.StorageRoot)!.ConformsTo);
+        Assert.Equal([Lws.SpecWebhook], s.NotificationService.ConformsTo);
 
         JsonElement invalid = f.GetProperty("invalid");
         Assert.Throws<ProtocolException>(() => StorageDescription.Parse(invalid.GetProperty("notStorage"), new Uri(f.Str("url"))));
@@ -194,6 +197,44 @@ public sealed class ModelFixtureTests
         if (c.GetProperty("capability").ValueKind != JsonValueKind.Null) document["capability"] = JsonNode.Parse(c.GetProperty("capability").GetRawText());
         StorageDescription s = StorageDescription.Parse(document.ToElement(), new Uri("https://storage.example/"));
         AssertExposedMetadataCapability(c.GetProperty("expected"), s.ExposedMetadataCapability);
+    }
+
+    public static TheoryData<string> SpecificationVersionCases() =>
+        [.. Fixtures.Load("responses/storage-description.json").Arr("specificationVersions").Select(c => c.Str("name"))];
+
+    [Theory]
+    [MemberData(nameof(SpecificationVersionCases))]
+    public void SpecificationVersions(string name)
+    {
+        JsonElement c = Fixtures.Load("responses/storage-description.json").Arr("specificationVersions").Single(x => x.Str("name") == name);
+        var document = new JsonObject { ["id"] = "https://storage.example/", ["type"] = "Storage", ["service"] = JsonNode.Parse(c.GetProperty("service").GetRawText()) };
+        if (c.GetProperty("capability").ValueKind != JsonValueKind.Null) document["capability"] = JsonNode.Parse(c.GetProperty("capability").GetRawText());
+        StorageDescription s = StorageDescription.Parse(document.ToElement(), new Uri("https://storage.example/"));
+        JsonElement expected = c.GetProperty("expected");
+        Assert.Equal(expected.GetProperty("serviceCount").GetInt32(), s.Services.Count);
+        if (expected.OptStr("storageRoot") is { } root) Assert.Equal(root, s.GetStorageRoot().AbsoluteUri);
+        else Assert.Throws<ProtocolException>(() => s.GetStorageRoot());
+        AssertConformsTo(expected.GetProperty("conformsTo"), s);
+    }
+
+    private static void AssertConformsTo(JsonElement expected, StorageDescription s)
+    {
+        foreach (JsonProperty p in expected.GetProperty("services").EnumerateObject())
+        {
+            Assert.Equal(expected.GetProperty("services").Strings(p.Name), s.GetService(p.Name)!.ConformsTo);
+        }
+        foreach (JsonProperty p in expected.GetProperty("capabilities").EnumerateObject())
+        {
+            Assert.Equal(expected.GetProperty("capabilities").Strings(p.Name), s.GetCapability(p.Name)!.ConformsTo);
+        }
+        Check("moveCapability", s.MoveCapability?.ConformsTo);
+        Check("exposedMetadataCapability", s.ExposedMetadataCapability?.ConformsTo);
+
+        void Check(string name, IReadOnlyList<string>? actual)
+        {
+            if (expected.GetProperty(name).ValueKind == JsonValueKind.Null) Assert.Null(actual);
+            else Assert.Equal(expected.Strings(name), actual);
+        }
     }
 
     private static void AssertExposedMetadataCapability(JsonElement expected, ExposedMetadataCapability? exposed)

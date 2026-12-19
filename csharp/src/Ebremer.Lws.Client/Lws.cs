@@ -38,6 +38,18 @@ public static class Lws
     public const string OpenIdProviderService = Namespace + "OpenIdProvider";
 
     /// <summary>
+    /// The URI of lws10-core, in the <c>conformsTo</c> of a storage description's <c>StorageRoot</c> service (lws10-core
+    /// "Specification Versions"). A later version of the specification has another URI.
+    /// </summary>
+    public const string SpecCore = "https://www.w3.org/TR/lws10-core/";
+
+    /// <summary>
+    /// The URI of the webhook notification suite, in the <c>conformsTo</c> of a <c>NotificationService</c> that supports
+    /// <c>WebhookSubscription</c>.
+    /// </summary>
+    public const string SpecWebhook = "https://www.w3.org/TR/lws10-notifications-webhook/";
+
+    /// <summary>
     /// The LWS ODRL Access Profile (<c>lws10-odrl-profile</c>, an ODRL profile since 15 December 2026): a policy's
     /// <c>profile</c>, and the access services' <c>conformsTo</c>.
     /// </summary>

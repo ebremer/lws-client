@@ -46,6 +46,9 @@ public sealed class InteropTests
         Assert.True(move.MovesContainers);
         Assert.False(move.PreservesIdentifier);
         Assert.True(storage.ExposedMetadataCapability?.Exposes(DctTitle), "ExposedMetadata capability");
+        Assert.Contains(Lws.SpecCore, storage.GetService(Lws.ServiceType.StorageRoot)!.ConformsTo);
+        Assert.Contains(Lws.SpecCore, move.ConformsTo);
+        Assert.Contains(Lws.SpecWebhook, storage.NotificationService.ConformsTo);
 
         // 2. Create a container.
         string slug = $"interop-csharp-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";

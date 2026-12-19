@@ -63,14 +63,23 @@ public sealed class StorageDescription
     /// The <c>MoveResource</c> capability, or null when the storage describes none: then the <c>up</c> link is not
     /// modifiable, and resources cannot be moved.
     /// </summary>
-    public MoveCapability? MoveCapability => GetCapability(Lws.CapabilityType.MoveResource) is { } c ? new MoveCapability(c.Raw) : null;
+    public MoveCapability? MoveCapability => GetCapability(Lws.CapabilityType.MoveResource) is { } c ? new MoveCapability(c.Raw, CoreConformsTo(c)) : null;
 
     /// <summary>
     /// The <c>ExposedMetadata</c> capability, or null when the storage describes none: then its container listings carry
     /// no properties from description resources.
     /// </summary>
     public ExposedMetadataCapability? ExposedMetadataCapability =>
-        GetCapability(Lws.CapabilityType.ExposedMetadata) is { } c ? new ExposedMetadataCapability(c.Raw) : null;
+        GetCapability(Lws.CapabilityType.ExposedMetadata) is { } c ? new ExposedMetadataCapability(c.Raw, CoreConformsTo(c)) : null;
+
+    /// <summary>
+    /// The specifications a capability whose type lws10-core defines follows: its own <c>conformsTo</c>, or, when it has
+    /// none, the <c>StorageRoot</c> service's (lws10-core "Specification Versions").
+    /// </summary>
+    private IReadOnlyList<string> CoreConformsTo(Capability c) =>
+        LwsJson.Get(c.Raw, "conformsTo") is { ValueKind: not JsonValueKind.Null }
+            ? c.ConformsTo
+            : GetService(Lws.ServiceType.StorageRoot)?.ConformsTo ?? [];
 
     /// <summary>The storage root container URL.</summary>
     /// <returns>The storage root.</returns>
@@ -224,7 +233,10 @@ public sealed class Service
     /// <summary>The <c>subscriptionType</c> values of a notification service.</summary>
     public IReadOnlyList<string> SubscriptionTypes => LwsJson.StringOrArray(LwsJson.Get(Raw, "subscriptionType"));
 
-    /// <summary>The <c>conformsTo</c> values (access profiles).</summary>
+    /// <summary>
+    /// The URIs of the specifications the service implements (lws10-core "Specification Versions"), as received; empty when
+    /// it names none, as in the drafts before 18 December 2026. Ignore the ones you do not recognise.
+    /// </summary>
     public IReadOnlyList<string> ConformsTo => LwsJson.StringOrArray(LwsJson.Get(Raw, "conformsTo"));
 
     /// <summary>Whether the service declares <paramref name="type"/>.</summary>
@@ -260,6 +272,12 @@ public sealed class Capability
     /// <summary>The JSON object.</summary>
     public JsonElement Raw { get; }
 
+    /// <summary>
+    /// The URIs of the specifications the capability names itself (lws10-core "Specification Versions"), as received; empty
+    /// when it names none.
+    /// </summary>
+    public IReadOnlyList<string> ConformsTo => LwsJson.StringOrArray(LwsJson.Get(Raw, "conformsTo"));
+
     /// <summary>Whether the capability declares <paramref name="type"/>.</summary>
     /// <param name="type">A type.</param>
     /// <returns>Whether it is declared.</returns>
@@ -277,9 +295,10 @@ public sealed class Capability
 /// </summary>
 public sealed class MoveCapability
 {
-    internal MoveCapability(JsonElement raw)
+    internal MoveCapability(JsonElement raw, IReadOnlyList<string> conformsTo)
     {
         Raw = raw;
+        ConformsTo = conformsTo;
         AppliesTo = LwsJson.Get(raw, "appliesTo") is { } appliesTo ? LwsJson.StringOrArray(appliesTo) : ["DataResource"];
         PreservesIdentifier = LwsJson.Get(raw, "preservesIdentifier") is { ValueKind: JsonValueKind.True or JsonValueKind.False } p ? p.GetBoolean() : null;
     }
@@ -289,6 +308,11 @@ public sealed class MoveCapability
 
     /// <summary>Whether a moved resource keeps its identifier; null when the capability does not say (then do not assume it).</summary>
     public bool? PreservesIdentifier { get; }
+
+    /// <summary>
+    /// The URIs of the specifications it follows: its own, or the <c>StorageRoot</c> service's when it names none.
+    /// </summary>
+    public IReadOnlyList<string> ConformsTo { get; }
 
     /// <summary>The JSON object.</summary>
     public JsonElement Raw { get; }
@@ -306,9 +330,10 @@ public sealed class MoveCapability
 /// </summary>
 public sealed class ExposedMetadataCapability
 {
-    internal ExposedMetadataCapability(JsonElement raw)
+    internal ExposedMetadataCapability(JsonElement raw, IReadOnlyList<string> conformsTo)
     {
         Raw = raw;
+        ConformsTo = conformsTo;
         var properties = new List<string>();
         IEnumerable<JsonElement> entries = LwsJson.Get(raw, "properties") switch
         {
@@ -328,6 +353,11 @@ public sealed class ExposedMetadataCapability
         }
         Properties = properties.AsReadOnly();
     }
+
+    /// <summary>
+    /// The URIs of the specifications it follows: its own, or the <c>StorageRoot</c> service's when it names none.
+    /// </summary>
+    public IReadOnlyList<string> ConformsTo { get; }
 
     /// <summary>
     /// The exposed properties' IRIs, as received: a single string counts as a list of one, a node object as its

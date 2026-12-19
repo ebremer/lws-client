@@ -1,9 +1,9 @@
 # LWS Client for .NET (C#)
 
 A client for the [W3C Linked Web Storage (LWS) Protocol 1.0](https://www.w3.org/TR/lws10-core/)
-and its companion specifications, as the LWS Working Group's drafts of 15 December 2026 stand
-(`w3c/lws-protocol` c7e94f0: the core editor's draft of 15 December 2026, which is the Working Draft of 3 December with
-its new Metadata section; the LWS OAuth Profile, whose token is for the realm of a `401`; and the LWS ODRL Access
+and its companion specifications, as the LWS Working Group's drafts of 18 December 2026 stand
+(`w3c/lws-protocol` e72696c: the core editor's draft of 18 December 2026, which is the Working Draft of 3 December with
+its new Metadata section and the specification versions a storage names; the LWS OAuth Profile, whose token is for the realm of a `401`; and the LWS ODRL Access
 Profile, an ODRL profile): discovery, resources and containers, linkset metadata and description resources, exposed
 metadata in listings, moving resources between containers, authorization server discovery through OAuth 2.0 Protected
 Resource Metadata (RFC 9728) and the OAuth 2.0 token exchange of the LWS OAuth Profile with the OpenID Connect / SAML 2.0
@@ -74,7 +74,7 @@ Runnable versions live in [`examples/`](examples): `Quickstart`, `SelfSignedAuth
 | Area | API |
 |---|---|
 | Client | `new LwsClient(LwsClientOptions { HttpClient \| HttpMessageHandler, Authenticator, UserAgent, DefaultHeaders, Timeout, MaxRedirects })`, `IDisposable`, `WithAuthenticator`; every operation takes `…Options` (`Headers`, `Timeout`) and a `CancellationToken` |
-| Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `GetService(type)`, `FindVerificationMethod(id)`, …) |
+| Discovery | `DiscoverStorageAsync(resource)`, `GetStorageDescriptionAsync(storage)` → `StorageDescription` (`GetStorageRoot()`, `NotificationService`, `TypeSearchService`, `MoveCapability`, `ExposedMetadataCapability` (`Properties`, `Exposes(iri)`), `GetService(type)`, `FindVerificationMethod(id)`, …), whose services and capabilities have `ConformsTo` |
 | Read | `HeadAsync` → `ResourceMetadata` (`Linkset`, `DescribedBy`, `Parent`, `Storage`, `Types`, `GetLink(rel)`, `GetLinks(rel)`: the resource's own links; `Links`: all), `ReadAsync` (`ReadOptions`: `Accept`, `Range`, `IfNoneMatch`, `IfModifiedSince`, `Prefer`; a `304` is `NotModified`), `ReadStreamAsync`, `ReadContainerAsync`, `ListContainerAsync` (`IAsyncEnumerable`) of `ContainedResource` (`Representations`, each a `Representation` with `Format` and `Size`; `Format` and `Size` are the first one's; `Properties` and `Property(iri)`: exposed metadata) |
 | Write | `CreateAsync` (bytes or `Stream`), `CreateTextAsync`, `CreateJsonAsync`, `CreateContainerAsync` (`CreateOptions`: `Slug`, `Types`, `Links`), `UpdateAsync` (`UpdateOptions`: `IfMatch`, `IfNoneMatch`, `Links`, `SetLinkset`), `PatchAsync` (`JsonPatch` or any advertised format), `DeleteAsync` (`Recursive`) |
 | Metadata | `LinksetUrlAsync`, `ReadLinksetAsync`, `ReadLinksetResourceAsync`, `UpdateLinksetAsync`, `PatchLinksetAsync`; immutable `Linkset` (`GetLinks(baseUri)`, `GetTargets`, `Add`, `Remove`); `LinksetDocument.GetLinks()` (relative references resolved against the linkset's URL, never an anchor); `JsonPointer`; `DescriptionUrlAsync`, `ReadDescriptionAsync` (the description resource, `text/turtle`) |
@@ -86,6 +86,16 @@ Runnable versions live in [`examples/`](examples): `Quickstart`, `SelfSignedAuth
 | Type index / search | `ReadTypeIndexAsync`, `ListTypesAsync`, `SearchTypesAsync` (HTTP `QUERY`), `SearchAllAsync`, `AcceptedQueryFormatsAsync`; immutable `TypeQuery` (`AllOf`, `AnyOf`, `Relation(rel)`) |
 | HTTP primitives (`Ebremer.Lws.Http`) | `LinkHeader`/`Link` (RFC 8288), `WwwAuthenticate`/`AuthChallenge`, `StructuredFields` (RFC 8941/9651), `ProblemDetails` (RFC 9457), `Slug`, `HeaderMap` |
 | Low level | `RequestAsync(method, url, …)` sends any request through the authentication and redirect pipeline |
+
+A storage names the specifications it implements, and their versions, in the `ConformsTo` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `Lws.SpecCore` for the `StorageRoot` service,
+`Lws.SpecWebhook` for a notification service, `Lws.OdrlProfile` for the access services. Ignore the ones you do not
+recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot` service's. The list
+is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```csharp
+bool core = storage.GetService(Lws.ServiceType.StorageRoot)?.ConformsTo.Contains(Lws.SpecCore) == true;
+```
 
 Namespaces: `Ebremer.Lws` (client, models, errors, `Lws` constants, `JsonPatch`, `TypeQuery`), `Ebremer.Lws.Auth`,
 `Ebremer.Lws.Http`, `Ebremer.Lws.Notifications`, `Ebremer.Lws.Access`. Every returned URL is absolute.
@@ -243,7 +253,7 @@ Verify against the inbox URL as registered, not the URL a reverse proxy forwarde
 
 ```sh
 dotnet build csharp                    # library, tests and examples (warnings are errors)
-dotnet test csharp                     # 197 tests; the interop scenario is skipped
+dotnet test csharp                     # 224 tests; the interop scenario is skipped
 LWS_TEST_SERVER=http://localhost:8787 dotnet test csharp   # also runs ../conformance/scenario.md against the mock server
 dotnet pack csharp/src/Ebremer.Lws.Client -c Release      # the NuGet package
 ```
