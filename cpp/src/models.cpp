@@ -265,6 +265,21 @@ std::vector<std::string> Service::strings(std::string_view member) const {
 
 bool Capability::has_type(std::string_view type) const noexcept { return any_type(types, type); }
 
+std::vector<std::string> Capability::conforms_to() const {
+    if (!raw.is_object()) return {};
+    auto it = raw.find("conformsTo");
+    return it == raw.end() ? std::vector<std::string>{} : json_types(*it);
+}
+
+namespace {
+// The specifications a capability whose type lws10-core defines follows: its own conformsTo, or, when it
+// has none, the StorageRoot service's (lws10-core "Specification Versions").
+std::vector<std::string> core_conforms_to(const Capability& c, const Service* storage_root) {
+    if (auto own = c.raw.find("conformsTo"); (own != c.raw.end() && !own->is_null()) || !storage_root) return c.conforms_to();
+    return storage_root->conforms_to();
+}
+}  // namespace
+
 bool MoveCapability::moves_data_resources() const noexcept { return any_type(applies_to, lws::types::data_resource); }
 bool MoveCapability::moves_containers() const noexcept { return any_type(applies_to, lws::types::container); }
 
@@ -284,11 +299,15 @@ StorageDescription StorageDescription::from_json(const nlohmann::json& json, std
     if (auto it = json.find("service"); it != json.end() && it->is_array()) {
         for (const auto& s : *it) {
             if (!s.is_object()) continue;
+            // A controlled identifier document may hold services whose endpoint is a map or a set (CID 1.0):
+            // not services a client of LWS can use, and no reason to refuse the description.
+            const auto endpoint = string_member(s, "serviceEndpoint");
+            if (!endpoint) continue;
             Service svc;
             svc.raw = s;
             if (auto sid = string_member(s, "id")) svc.id = resolve_url(d.id, *sid);
             svc.types = json_types(s.value("type", nlohmann::json()));
-            if (auto ep = string_member(s, "serviceEndpoint")) svc.service_endpoint = resolve_url(d.id, *ep);
+            svc.service_endpoint = resolve_url(d.id, *endpoint);
             d.services.push_back(std::move(svc));
         }
     }
@@ -355,6 +374,7 @@ std::optional<MoveCapability> StorageDescription::move_capability() const {
     if (!c) return std::nullopt;
     MoveCapability m;
     m.raw = c->raw;
+    m.conforms_to = core_conforms_to(*c, service(lws::service::storage_root));
     // Without appliesTo the capability is for data resources only (lws10-core "Storage Description Capabilities").
     if (auto it = c->raw.find("appliesTo"); it != c->raw.end() && !it->is_null())
         m.applies_to = json_types(*it);
@@ -370,6 +390,7 @@ std::optional<ExposedMetadataCapability> StorageDescription::exposed_metadata_ca
     if (!c) return std::nullopt;
     ExposedMetadataCapability x;
     x.raw = c->raw;
+    x.conforms_to = core_conforms_to(*c, service(lws::service::storage_root));
     // An IRI is a string, or a node object's string @id (or id); any other entry is skipped.
     auto add = [&](const nlohmann::json& v) {
         if (v.is_string()) {

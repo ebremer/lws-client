@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Erich Bremer and the lws-client contributors
 //
 // Shared constants of the W3C Linked Web Storage protocol (lws10-core and companion specs,
-// as of 2026-12-14). See design/client-api.md §2.
+// as of 2026-12-18). See design/client-api.md §2.
 #pragma once
 
 #include <string_view>
@@ -82,6 +82,16 @@ inline constexpr std::string_view move_resource = "MoveResource";
 /// The storage's container listings carry properties from members' description resources (lws10-core, #323).
 inline constexpr std::string_view exposed_metadata = "ExposedMetadata";
 }  // namespace capability
+
+/// Specifications, the `conformsTo` of a storage description's services and capabilities (lws10-core
+/// "Specification Versions"). A later version of a specification has another URI. The access services'
+/// is access::odrl_profile.
+namespace spec {
+/// lws10-core, which a StorageRoot service names.
+inline constexpr std::string_view core = "https://www.w3.org/TR/lws10-core/";
+/// The webhook notification suite, which a NotificationService that supports WebhookSubscription names.
+inline constexpr std::string_view webhook = "https://www.w3.org/TR/lws10-notifications-webhook/";
+}  // namespace spec
 
 /// Notification subscription types.
 namespace subscription {

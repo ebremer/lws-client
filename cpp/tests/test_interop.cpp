@@ -55,6 +55,11 @@ TEST(Interop, Scenario) {
     const auto exposed = sd.exposed_metadata_capability();
     ASSERT_TRUE(exposed);
     EXPECT_TRUE(exposed->exposes(kDctTitle));
+    const std::vector<std::string> core{std::string(spec::core)};
+    ASSERT_NE(sd.service(service::storage_root), nullptr);
+    EXPECT_EQ(sd.service(service::storage_root)->conforms_to(), core);
+    EXPECT_EQ(move_capability->conforms_to, core);
+    EXPECT_EQ(sd.notification_service()->conforms_to(), std::vector<std::string>{std::string(spec::webhook)});
     // The first authenticated request went through the protected resource metadata (RFC 9728).
     const auto tokens = authenticator->cached_tokens();
     ASSERT_EQ(tokens.size(), 1u);

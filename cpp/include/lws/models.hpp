@@ -142,6 +142,10 @@ struct Service {
     bool has_type(std::string_view type) const noexcept;
     /// String values of a member that is a string or an array of strings.
     std::vector<std::string> strings(std::string_view member) const;
+    /// The URIs of the specifications the service implements (lws10-core "Specification Versions"), as
+    /// received; empty when it names none, as in the drafts before 18 December 2026. Ignore the ones
+    /// you do not recognise.
+    std::vector<std::string> conforms_to() const { return strings("conformsTo"); }
 };
 
 /// A capability entry of a storage description.
@@ -151,6 +155,9 @@ struct Capability {
     nlohmann::json raw{};
 
     bool has_type(std::string_view type) const noexcept;
+    /// The URIs of the specifications the capability names itself (lws10-core "Specification
+    /// Versions"), as received; empty when it names none.
+    std::vector<std::string> conforms_to() const;
 };
 
 /// The MoveResource capability of a storage description: the storage lets clients move resources
@@ -162,6 +169,8 @@ struct MoveCapability {
     /// Whether moved resources keep their identifiers; absent when the capability does not say, and
     /// then a client must not assume they do.
     std::optional<bool> preserves_identifier{};
+    /// The URIs of the specifications it follows: its own, or the StorageRoot service's when it names none.
+    std::vector<std::string> conforms_to{};
     nlohmann::json raw{};
 
     bool moves_data_resources() const noexcept;
@@ -176,6 +185,8 @@ struct ExposedMetadataCapability {
     /// with a string `@id` (or `id`) as that string, and any other entry is skipped. Empty when the
     /// capability lists none.
     std::vector<std::string> properties{};
+    /// The URIs of the specifications it follows: its own, or the StorageRoot service's when it names none.
+    std::vector<std::string> conforms_to{};
     nlohmann::json raw{};
 
     /// True when listings may carry the property `iri` (compared exactly).

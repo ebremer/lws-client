@@ -1,9 +1,10 @@
 # lws-client for C++
 
 A C++20 client for the [W3C Linked Web Storage (LWS)](https://www.w3.org/TR/lws10-core/) protocol,
-tracking the LWS Working Group specifications as of **2026-12-15** (`w3c/lws-protocol` c7e94f0: the core
-protocol's editor's draft of 15 December 2026, which gives metadata a section of its own with linkset and
-description resources and exposed metadata; the LWS OAuth Profile, whose `401` names a realm, the token's
+tracking the LWS Working Group specifications as of **2026-12-18** (`w3c/lws-protocol` e72696c: the core
+protocol's editor's draft of 18 December 2026, which gives metadata a section of its own with linkset and
+description resources and exposed metadata, and in which a storage names the specification versions it
+implements; the LWS OAuth Profile, whose `401` names a realm, the token's
 audience; the LWS Access Requests and Grants and the LWS ODRL Access Profile, an ODRL profile of `Request` and
 `Agreement` policies;
 OpenID Connect / SAML 2.0 / self-signed CID authentication suites, webhook notifications, type index and
@@ -241,7 +242,7 @@ for (const auto& hit : client.search_all(storage.type_search_service()->service_
 | Area | API |
 |---|---|
 | Client | `Client(ClientOptions)`; `ClientOptions{transport, authenticator, user_agent, default_headers, timeout, max_redirects}` |
-| Discovery | `discover_storage(url)`, `get_storage_description(url)` → `StorageDescription{id, types, services, capabilities, verification_methods, authentication}` with `storage_root()`, `service(type)`, `notification_service()`, `access_request_service()`, `access_grant_service()`, `type_index_service()`, `type_search_service()`, `capability(type)`, `move_capability()` → `MoveCapability{applies_to, preserves_identifier}` with `moves_data_resources()`, `moves_containers()`, `exposed_metadata_capability()` → `ExposedMetadataCapability{properties}` with `exposes(iri)`, `verification_method(id)` |
+| Discovery | `discover_storage(url)`, `get_storage_description(url)` → `StorageDescription{id, types, services, capabilities, verification_methods, authentication}` with `storage_root()`, `service(type)`, `notification_service()`, `access_request_service()`, `access_grant_service()`, `type_index_service()`, `type_search_service()`, `capability(type)`, `move_capability()` → `MoveCapability{applies_to, preserves_identifier}` with `moves_data_resources()`, `moves_containers()`, `exposed_metadata_capability()` → `ExposedMetadataCapability{properties}` with `exposes(iri)`, `verification_method(id)`; a service, a capability, `MoveCapability` and `ExposedMetadataCapability` name the specifications they follow in `conforms_to` |
 | Read | `head(url)` → `ResourceMetadata{links, linkset, described_by, parent, storage, types, …}` with `link(rel)`, `links_with(rel)` (the resource's own links); `read(url, ReadOptions{accept, range, if_none_match, if_modified_since, prefer})` → `Resource` (`body`, `text()`, `json()`, `not_modified`, `content_range`); `read_container(url)` → `ContainerPage` (JSON-LD in the LWS profile, `media::lws_jsonld`; the `application/lws+json` of the earlier drafts is still read) of `ContainedResource{id, types, representations, format, size, modified, properties}`, `representations` a list of `Representation{format, size}` and `format`/`size` the first one's, `properties` the exposed metadata (members named by absolute IRIs) with `property(iri)`; `list_container(url)` → `ContainerRange` |
 | Write | `create(container, body, content_type, CreateOptions{slug, links, types})`, `create_json`, `create_container` → `CreateResult{location, metadata}`; `update(url, body, type, UpdateOptions{if_match, if_none_match, links, set_linkset})`, `patch(url, JsonPatch)`, `patch(url, body, type)` → `UpdateResult`; `remove(url, DeleteOptions{if_match, recursive})` |
 | Metadata | `linkset_url`, `read_linkset` → `LinksetDocument{url, etag, linkset, allow, accept_patch}`, `update_linkset`, `patch_linkset`; `Linkset` with `links()`, `targets()`, `add()`, `remove()`; `description_url`, `read_description(url, ReadOptions)` → `Resource` (`text/turtle` unless `accept` says otherwise) |
@@ -254,12 +255,23 @@ for (const auto& hit : client.search_all(storage.type_search_service()->service_
 | Low level | `execute(HttpRequest)`, `execute_checked(HttpRequest)`, `parse_link_header(s)`, `parse_www_authenticate`, `sf::parse_dictionary`, `JsonPointer`, `resolve_url`, `url_within_realm`, `same_origin`, `same_resource`, `is_own_link` |
 | Errors | `Error` ← `HttpError` (← `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `MethodNotAllowedError`, `NotAcceptableError`, `ConflictError`, `GoneError`, `PreconditionFailedError`, `UnsupportedMediaTypeError`, `UnprocessableContentError`, `NotImplementedError`, `InsufficientStorageError`), `AuthenticationError`, `ProtocolError` (← `ParseError`), `SignatureVerificationError`, `TransportError` |
 
+A storage names the specifications it implements, and their versions, in the `conformsTo` of its services and
+capabilities (lws10-core since 18 December 2026), as URIs: `lws::spec::core` for the `StorageRoot` service,
+`lws::spec::webhook` for a notification service, `lws::access::odrl_profile` for the access services. Ignore the ones
+you do not recognise. A `MoveCapability` or `ExposedMetadataCapability` that names none has the `StorageRoot`
+service's. The list is empty for a storage of the earlier drafts, and the client refuses neither:
+
+```cpp
+const auto versions = storage.service(lws::service::storage_root)->conforms_to();
+const bool core = std::ranges::find(versions, lws::spec::core) != versions.end();
+```
+
 Naming follows C++ conventions (`snake_case`); `delete` is a keyword, so the delete operation is
 `Client::remove`.
 
 ## Tests and interop
 
-`ctest` runs 96 tests: every parser and model against the shared fixtures in
+`ctest` runs 97 tests: every parser and model against the shared fixtures in
 [`../conformance/fixtures`](../conformance) (including all 13 RFC 9421 webhook vectors, the
 did:key/JWT vectors and the moves of `move.json`), every client operation against an in-process mock
 transport, the full 401 → protected resource metadata (→ storage description, in the earlier drafts' flow) → authorization server

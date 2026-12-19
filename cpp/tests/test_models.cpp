@@ -107,6 +107,54 @@ TEST(StorageDescriptionModel, MoveCapabilities) {
     }
 }
 
+namespace {
+void expect_conforms_to(const StorageDescription& d, const nlohmann::json& expected) {
+    using Uris = std::vector<std::string>;
+    for (const auto& [type, uris] : expected["services"].items()) {
+        const auto* s = d.service(type);
+        ASSERT_NE(s, nullptr) << type;
+        EXPECT_EQ(s->conforms_to(), uris.get<Uris>()) << type;
+    }
+    for (const auto& [type, uris] : expected["capabilities"].items()) {
+        const auto* c = d.capability(type);
+        ASSERT_NE(c, nullptr) << type;
+        EXPECT_EQ(c->conforms_to(), uris.get<Uris>()) << type;
+    }
+    const auto move = d.move_capability();
+    ASSERT_EQ(move.has_value(), !expected["moveCapability"].is_null());
+    if (move) {
+        EXPECT_EQ(move->conforms_to, expected["moveCapability"].get<Uris>());
+    }
+    const auto exposed = d.exposed_metadata_capability();
+    ASSERT_EQ(exposed.has_value(), !expected["exposedMetadataCapability"].is_null());
+    if (exposed) {
+        EXPECT_EQ(exposed->conforms_to, expected["exposedMetadataCapability"].get<Uris>());
+    }
+}
+}  // namespace
+
+TEST(StorageDescriptionModel, SpecificationVersions) {
+    const auto f = fixture("responses/storage-description.json");
+    const auto d = StorageDescription::from_json(f["body"], f["url"].get<std::string>());
+    expect_conforms_to(d, f["expected"]["conformsTo"]);
+    EXPECT_EQ(d.service(service::storage_root)->conforms_to(), std::vector<std::string>{std::string(spec::core)});
+    EXPECT_EQ(d.notification_service()->conforms_to(), std::vector<std::string>{std::string(spec::webhook)});
+    for (const auto& c : f["specificationVersions"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        nlohmann::json body = {{"id", "https://storage.example/"}, {"type", "Storage"}, {"service", c["service"]}};
+        if (!c["capability"].is_null()) body["capability"] = c["capability"];
+        const auto sd = StorageDescription::from_json(body, "https://storage.example/");
+        const auto& x = c["expected"];
+        EXPECT_EQ(sd.services.size(), x["serviceCount"].get<std::size_t>());
+        if (x["storageRoot"].is_null()) {
+            EXPECT_THROW(sd.storage_root(), ProtocolError);
+        } else {
+            EXPECT_EQ(sd.storage_root(), x["storageRoot"].get<std::string>());
+        }
+        expect_conforms_to(sd, x["conformsTo"]);
+    }
+}
+
 TEST(StorageDescriptionModel, RejectsInvalidDocuments) {
     const auto f = fixture("responses/storage-description.json");
     EXPECT_THROW(StorageDescription::from_json(f["invalid"]["notStorage"], "https://storage.example/"), ProtocolError);
