@@ -98,18 +98,17 @@ final class WebhookVerifier
         self::checkDigest(self::field($headers, 'content-digest'), $body);
         $inputs = self::dictionary(self::field($headers, 'signature-input'), 'Signature-Input');
         $signatures = self::dictionary(self::field($headers, 'signature'), 'Signature');
-        $label = null;
-        $covered = null;
+        $found = null;
         foreach ($inputs as $key => $member) {
             if ($member instanceof SfInnerList && is_string($member->params['keyid'] ?? null) && isset($signatures[$key])) {
-                $label = (string) $key;
-                $covered = $member;
+                $found = [(string) $key, $member];
                 break;
             }
         }
-        if ($label === null || $covered === null) {
+        if ($found === null) {
             throw self::fail('No signature with a keyid in Signature-Input and Signature');
         }
+        [$label, $covered] = $found;
         $sigItem = $signatures[$label];
         if (!$sigItem instanceof SfItem || !$sigItem->value instanceof SfBytes) {
             throw self::fail("Signature $label is not a byte sequence");

@@ -23,6 +23,7 @@ use Ebremer\Lws\LwsClient;
 use Ebremer\Lws\Model\TypeQuery;
 use Ebremer\Lws\Notification\WebhookSubscriptionRequest;
 use Ebremer\Lws\Notification\WebhookVerifier;
+use Ebremer\Lws\ServiceType;
 use Ebremer\Lws\Vocabulary;
 use PHPUnit\Framework\TestCase;
 
@@ -131,7 +132,7 @@ final class InteropTest extends TestCase
         self::assertNotFalse($listener, (string) $errstr);
         $port = (int) substr((string) strrchr((string) stream_socket_get_name($listener, false), ':'), 1);
         $inbox = "http://127.0.0.1:$port/inbox";
-        $service = $storage->notificationService();
+        $service = $storage->service(ServiceType::NOTIFICATION);
         self::assertNotNull($service);
         $subscription = $client->subscribe($service, new WebhookSubscriptionRequest([$c], $inbox));
         $client->update($h, 'Hello, notifications', 'text/plain');

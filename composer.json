@@ -38,7 +38,7 @@
         "psr-4": {"Ebremer\\Lws\\Tests\\": "php/tests/"}
     },
     "scripts": {
-        "test": "phpunit -c php/phpunit.xml.dist",
+        "test": "@php -d zend.assertions=1 vendor/bin/phpunit -c php/phpunit.xml.dist",
         "analyse": "phpstan analyse -c php/phpstan.neon.dist --memory-limit=1G"
     },
     "config": {
