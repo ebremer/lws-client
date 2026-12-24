@@ -47,6 +47,7 @@ while let line = readLine(strippingNewline: true) {
     do {
         let args = message["args"]
         if let args, !args.isNull, args.objectValue == nil { throw AdapterError.invalid("args must be an object") }
+        try Args.checkNames(op, args?.objectValue ?? [:])
         let result = try await operation(args?.objectValue ?? [:])
         response = ["id": id, "ok": true, "result": result]
     } catch {

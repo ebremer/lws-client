@@ -44,6 +44,46 @@ const unsupported = (message) => new AdapterError("unsupported", message);
 // ---------------------------------------------------------------------------------------------
 // Arguments
 
+/** The arguments of each operation (PROTOCOL.md section 5). */
+const ARGUMENTS = {
+  configure: ["auth", "userAgent", "timeoutSeconds"],
+  discover_storage: ["url"],
+  head: ["url"],
+  read: ["url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"],
+  list_container: ["url", "limit"],
+  create: ["container", "body", "contentType", "slug", "types", "links"],
+  create_container: ["parent", "slug"],
+  update: ["url", "body", "contentType", "ifMatch", "ifNoneMatch", "links"],
+  patch: ["url", "patch", "ifMatch"],
+  delete: ["url", "recursive", "ifMatch"],
+  read_linkset: ["url"],
+  update_linkset: ["linksetUrl", "linkset", "ifMatch"],
+  patch_linkset: ["linksetUrl", "patch", "ifMatch"],
+  move: ["url", "destination", "ifMatch"],
+  request_access: ["serviceUrl", "request"],
+  get_access_request: ["url"],
+  list_access_requests: ["serviceUrl", "limit"],
+  cancel_access_request: ["url"],
+  grant_access: ["serviceUrl", "grant"],
+  get_access_grant: ["url"],
+  list_access_grants: ["serviceUrl", "limit"],
+  revoke_access_grant: ["url"],
+  subscribe: ["serviceUrl", "topics", "inbox", "expires"],
+  list_subscriptions: ["serviceUrl", "limit"],
+  get_subscription: ["url"],
+  unsubscribe: ["url"],
+  verify_notification: ["method", "url", "headers", "bodyBase64", "trustedStorages"],
+  list_types: ["serviceUrl", "limit"],
+  search: ["serviceUrl", "query", "limit"],
+};
+
+/** Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent. */
+function checkNames(op, args) {
+  for (const [name, value] of Object.entries(args)) {
+    if (value !== null && ARGUMENTS[op]?.includes(name) === false) throw unsupported(`unknown argument '${name}'`);
+  }
+}
+
 function required(args, name, type = "string") {
   const value = args[name];
   if (value === undefined || value === null) throw invalid(`missing argument '${name}'`);
@@ -538,6 +578,7 @@ for await (const line of lines) {
   }
   try {
     if (args === null || typeof args !== "object" || Array.isArray(args)) throw invalid("args must be an object");
+    checkNames(op, args);
     write({ id, ok: true, result: await operation(args) });
   } catch (e) {
     write({ id, ok: false, error: errorResult(e) });

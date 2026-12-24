@@ -97,8 +97,47 @@ class AdapterError(val kind: String, message: String) : RuntimeException(message
 // ---------------------------------------------------------------------------------------------
 // Arguments
 
+/** The arguments of each operation (PROTOCOL.md section 5). */
+private val ARGUMENTS = mapOf(
+    "configure" to setOf("auth", "userAgent", "timeoutSeconds"),
+    "discover_storage" to setOf("url"),
+    "head" to setOf("url"),
+    "read" to setOf("url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"),
+    "list_container" to setOf("url", "limit"),
+    "create" to setOf("container", "body", "contentType", "slug", "types", "links"),
+    "create_container" to setOf("parent", "slug"),
+    "update" to setOf("url", "body", "contentType", "ifMatch", "ifNoneMatch", "links"),
+    "patch" to setOf("url", "patch", "ifMatch"),
+    "delete" to setOf("url", "recursive", "ifMatch"),
+    "read_linkset" to setOf("url"),
+    "update_linkset" to setOf("linksetUrl", "linkset", "ifMatch"),
+    "patch_linkset" to setOf("linksetUrl", "patch", "ifMatch"),
+    "move" to setOf("url", "destination", "ifMatch"),
+    "request_access" to setOf("serviceUrl", "request"),
+    "get_access_request" to setOf("url"),
+    "list_access_requests" to setOf("serviceUrl", "limit"),
+    "cancel_access_request" to setOf("url"),
+    "grant_access" to setOf("serviceUrl", "grant"),
+    "get_access_grant" to setOf("url"),
+    "list_access_grants" to setOf("serviceUrl", "limit"),
+    "revoke_access_grant" to setOf("url"),
+    "subscribe" to setOf("serviceUrl", "topics", "inbox", "expires"),
+    "list_subscriptions" to setOf("serviceUrl", "limit"),
+    "get_subscription" to setOf("url"),
+    "unsubscribe" to setOf("url"),
+    "verify_notification" to setOf("method", "url", "headers", "bodyBase64", "trustedStorages"),
+    "list_types" to setOf("serviceUrl", "limit"),
+    "search" to setOf("serviceUrl", "query", "limit"),
+)
+
 /** The arguments of a request: a JSON object's members (a JSON null counts as absent). */
 class Args(private val members: JsonObject) {
+    /** Refuses an argument the protocol does not define, as unsupported (section 8). */
+    fun checkNames(op: String?) {
+        val known = ARGUMENTS[op] ?: return
+        members.keys.firstOrNull { has(it) && it !in known }?.let { throw AdapterError.unsupported("unknown argument '$it'") }
+    }
+
     fun raw(name: String): JsonElement? = members[name]?.takeIf { it != JsonNull }
 
     fun has(name: String): Boolean = raw(name) != null
@@ -631,7 +670,7 @@ fun serve(adapter: Adapter) {
             continue
         }
         val response = try {
-            val result = runBlocking { operation(Args.of(request["args"], "args")) }
+            val result = runBlocking { operation(Args.of(request["args"], "args").also { it.checkNames(op) }) }
             JsonObject(mapOf("id" to id, "ok" to JsonPrimitive(true), "result" to result))
         } catch (e: Exception) {
             failure(id, errorResult(e))

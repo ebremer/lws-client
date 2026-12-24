@@ -12,8 +12,10 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -65,6 +67,50 @@ std::string_view trim(std::string_view s) {
 
 // ---------------------------------------------------------------------------------------------
 // Arguments
+
+/// The arguments of each operation (PROTOCOL.md section 5).
+const std::map<std::string, std::set<std::string>>& argument_names() {
+    static const std::map<std::string, std::set<std::string>> table = {
+        {"configure", {"auth", "userAgent", "timeoutSeconds"}},
+        {"discover_storage", {"url"}},
+        {"head", {"url"}},
+        {"read", {"url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"}},
+        {"list_container", {"url", "limit"}},
+        {"create", {"container", "body", "contentType", "slug", "types", "links"}},
+        {"create_container", {"parent", "slug"}},
+        {"update", {"url", "body", "contentType", "ifMatch", "ifNoneMatch", "links"}},
+        {"patch", {"url", "patch", "ifMatch"}},
+        {"delete", {"url", "recursive", "ifMatch"}},
+        {"read_linkset", {"url"}},
+        {"update_linkset", {"linksetUrl", "linkset", "ifMatch"}},
+        {"patch_linkset", {"linksetUrl", "patch", "ifMatch"}},
+        {"move", {"url", "destination", "ifMatch"}},
+        {"request_access", {"serviceUrl", "request"}},
+        {"get_access_request", {"url"}},
+        {"list_access_requests", {"serviceUrl", "limit"}},
+        {"cancel_access_request", {"url"}},
+        {"grant_access", {"serviceUrl", "grant"}},
+        {"get_access_grant", {"url"}},
+        {"list_access_grants", {"serviceUrl", "limit"}},
+        {"revoke_access_grant", {"url"}},
+        {"subscribe", {"serviceUrl", "topics", "inbox", "expires"}},
+        {"list_subscriptions", {"serviceUrl", "limit"}},
+        {"get_subscription", {"url"}},
+        {"unsubscribe", {"url"}},
+        {"verify_notification", {"method", "url", "headers", "bodyBase64", "trustedStorages"}},
+        {"list_types", {"serviceUrl", "limit"}},
+        {"search", {"serviceUrl", "query", "limit"}},
+    };
+    return table;
+}
+
+/// Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent.
+void check_names(const std::string& op, const ojson& args) {
+    const auto known = argument_names().find(op);
+    if (known == argument_names().end()) return;
+    for (const auto& [name, value] : args.items())
+        if (!value.is_null() && known->second.count(name) == 0) throw unsupported("unknown argument '" + name + "'");
+}
 
 /// The member `name` of `args`, or nullptr when it is absent or null.
 const ojson* member(const ojson& args, const char* name) {
@@ -927,6 +973,7 @@ int main() {
             static const ojson no_args = ojson::object();
             const ojson* args = member(request, "args");
             if (args && !args->is_object()) throw invalid("args must be an object");
+            if (args) check_names(op, *args);
             ojson response = ojson::object();
             response["id"] = id;
             response["ok"] = true;

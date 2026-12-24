@@ -110,7 +110,7 @@ async fn handle(state: &mut State, line: &str) -> bool {
     let empty = Args::new();
     let args = match request.get("args") {
         None | Some(Value::Null) => Ok(&empty),
-        Some(Value::Object(args)) => Ok(args),
+        Some(Value::Object(args)) => args::check_names(op, args).map(|()| args),
         Some(_) => Err(Failure::invalid("args must be an object")),
     };
     let outcome = match args {

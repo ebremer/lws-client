@@ -194,16 +194,17 @@ public final class JavaAdapter {
                 write(failure(id, Errors.error(Errors.UNSUPPORTED, "unknown operation '" + op + "'")));
                 continue;
             }
-            write(answer(id, operation, request.get("args")));
+            write(answer(id, op, operation, request.get("args")));
             if (op.equals("shutdown")) return;
         }
     }
 
     /** Runs one operation; whatever it throws is the outcome. */
-    private static ObjectNode answer(JsonNode id, Operation operation, JsonNode args) {
+    private static ObjectNode answer(JsonNode id, String op, Operation operation, JsonNode args) {
         try {
             JsonNode a = Args.absent(args) ? Results.object() : args;
             if (!a.isObject()) throw AdapterException.invalid("args must be an object");
+            Args.checkNames(op, a);
             ObjectNode response = Results.object();
             response.set("id", id);
             response.put("ok", true);

@@ -70,6 +70,7 @@ while (await input.ReadLineAsync() is { } line)
         JsonNode? argsNode = message["args"];
         if (argsNode is not null and not JsonObject) throw AdapterException.Invalid("args must be an object");
         JsonObject arguments = argsNode is JsonObject a ? a : [];
+        Args.CheckNames(op, arguments);
         JsonObject result = await operation(arguments);
         response = new JsonObject { ["id"] = id, ["ok"] = true, ["result"] = result };
     }

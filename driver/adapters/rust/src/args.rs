@@ -14,6 +14,63 @@ use crate::errors::Failure;
 
 type Result<T> = std::result::Result<T, Failure>;
 
+/// The arguments of an operation (PROTOCOL.md section 5); `None` for `shutdown`, which has none to check.
+fn names(op: &str) -> Option<&'static [&'static str]> {
+    Some(match op {
+        "configure" => &["auth", "userAgent", "timeoutSeconds"],
+        "discover_storage" => &["url"],
+        "head" => &["url"],
+        "read" => &["url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"],
+        "list_container" => &["url", "limit"],
+        "create" => &["container", "body", "contentType", "slug", "types", "links"],
+        "create_container" => &["parent", "slug"],
+        "update" => &[
+            "url",
+            "body",
+            "contentType",
+            "ifMatch",
+            "ifNoneMatch",
+            "links",
+        ],
+        "patch" => &["url", "patch", "ifMatch"],
+        "delete" => &["url", "recursive", "ifMatch"],
+        "read_linkset" => &["url"],
+        "update_linkset" => &["linksetUrl", "linkset", "ifMatch"],
+        "patch_linkset" => &["linksetUrl", "patch", "ifMatch"],
+        "move" => &["url", "destination", "ifMatch"],
+        "request_access" => &["serviceUrl", "request"],
+        "get_access_request" => &["url"],
+        "list_access_requests" => &["serviceUrl", "limit"],
+        "cancel_access_request" => &["url"],
+        "grant_access" => &["serviceUrl", "grant"],
+        "get_access_grant" => &["url"],
+        "list_access_grants" => &["serviceUrl", "limit"],
+        "revoke_access_grant" => &["url"],
+        "subscribe" => &["serviceUrl", "topics", "inbox", "expires"],
+        "list_subscriptions" => &["serviceUrl", "limit"],
+        "get_subscription" => &["url"],
+        "unsubscribe" => &["url"],
+        "verify_notification" => &["method", "url", "headers", "bodyBase64", "trustedStorages"],
+        "list_types" => &["serviceUrl", "limit"],
+        "search" => &["serviceUrl", "query", "limit"],
+        _ => return None,
+    })
+}
+
+/// Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent.
+pub(crate) fn check_names(op: &str, args: &Args) -> Result<()> {
+    let Some(names) = names(op) else {
+        return Ok(());
+    };
+    match args
+        .iter()
+        .find(|(name, value)| !value.is_null() && !names.contains(&name.as_str()))
+    {
+        Some((name, _)) => Err(Failure::unsupported(format!("unknown argument '{name}'"))),
+        None => Ok(()),
+    }
+}
+
 /// The kinds of JSON value an argument can be required to be.
 #[derive(Clone, Copy)]
 enum Kind {

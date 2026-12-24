@@ -94,6 +94,47 @@ def unsupported(message: str) -> AdapterError:
 # Arguments
 
 
+# The arguments of each operation (PROTOCOL.md section 5).
+_ARGUMENTS = {
+    "configure": ["auth", "userAgent", "timeoutSeconds"],
+    "discover_storage": ["url"],
+    "head": ["url"],
+    "read": ["url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"],
+    "list_container": ["url", "limit"],
+    "create": ["container", "body", "contentType", "slug", "types", "links"],
+    "create_container": ["parent", "slug"],
+    "update": ["url", "body", "contentType", "ifMatch", "ifNoneMatch", "links"],
+    "patch": ["url", "patch", "ifMatch"],
+    "delete": ["url", "recursive", "ifMatch"],
+    "read_linkset": ["url"],
+    "update_linkset": ["linksetUrl", "linkset", "ifMatch"],
+    "patch_linkset": ["linksetUrl", "patch", "ifMatch"],
+    "move": ["url", "destination", "ifMatch"],
+    "request_access": ["serviceUrl", "request"],
+    "get_access_request": ["url"],
+    "list_access_requests": ["serviceUrl", "limit"],
+    "cancel_access_request": ["url"],
+    "grant_access": ["serviceUrl", "grant"],
+    "get_access_grant": ["url"],
+    "list_access_grants": ["serviceUrl", "limit"],
+    "revoke_access_grant": ["url"],
+    "subscribe": ["serviceUrl", "topics", "inbox", "expires"],
+    "list_subscriptions": ["serviceUrl", "limit"],
+    "get_subscription": ["url"],
+    "unsubscribe": ["url"],
+    "verify_notification": ["method", "url", "headers", "bodyBase64", "trustedStorages"],
+    "list_types": ["serviceUrl", "limit"],
+    "search": ["serviceUrl", "query", "limit"],
+}
+
+
+def check_names(op: str, args: Json) -> None:
+    """Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent."""
+    for name, value in args.items():
+        if value is not None and name not in _ARGUMENTS.get(op, args):
+            raise unsupported(f"unknown argument '{name}'")
+
+
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -860,6 +901,7 @@ def serve(adapter: Adapter, requests: BinaryIO, writer: Writer) -> None:
         try:
             if not isinstance(args, dict):
                 raise invalid("args must be an object")
+            check_names(op, args)
             response: Json = {"id": request_id, "ok": True, "result": operation(args)}
         except Exception as exc:
             response = {"id": request_id, "ok": False, "error": error_result(exc)}

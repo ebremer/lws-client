@@ -11,6 +11,7 @@
 
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,7 @@ const verbose = argv.slice(0, dashdash).includes("--verbose");
 const [command, ...commandArgs] = argv.slice(dashdash + 1);
 
 const PROTOCOL = "touchstone-driver/1";
+const SCHEMA = JSON.parse(readFileSync(new URL("../protocol.schema.json", import.meta.url), "utf8"));
 const LWS = "https://www.w3.org/ns/lws#";
 const PERSON = "https://schema.org/Person";
 const FOAF_PERSON = "http://xmlns.com/foaf/0.1/Person";
@@ -571,6 +573,24 @@ try {
     for (const op of unlisted) {
       const m = await adapter.send(op, {});
       expect(m.ok === false && m.error.kind === "unsupported", `${op} is not listed, so it must be unsupported: got ${JSON.stringify(m).slice(0, 300)}`);
+    }
+  });
+
+  const asked = OPERATIONS.filter((op) => op !== "shutdown" && (op === "configure" || adapter.implements(op)));
+  await check(`an argument the protocol does not define is unsupported (${asked.length} operations), and a null one absent`, async () => {
+    for (const op of asked) {
+      const m = await adapter.send(op, { noSuchArgument: true });
+      expect(m.ok === false && m.error.kind === "unsupported", `${op}: got ${JSON.stringify(m).slice(0, 300)}`);
+    }
+    await adapter.fails("read", { noSuchArgument: null }, "invalidArguments");
+  });
+
+  await check("no argument of the protocol is unknown to the adapter", async () => {
+    for (const op of asked) {
+      // Of the wrong type, so that the operation goes no further.
+      const args = Object.fromEntries(Object.keys(SCHEMA.$defs[`args-${op}`].properties).map((name) => [name, [[]]]));
+      const m = await adapter.send(op, args);
+      expect(m.ok || !/unknown argument/.test(m.error.message), `${op}: got ${JSON.stringify(m).slice(0, 300)}`);
     }
   });
 

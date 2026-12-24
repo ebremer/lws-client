@@ -15,8 +15,10 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads and validates request arguments (an absent member is missing or {@code null}), and rebuilds the
@@ -26,7 +28,49 @@ final class Args {
     /** The default {@code limit} of the lazy sequences. */
     static final long DEFAULT_LIMIT = 1000;
 
+    /** The arguments of each operation (PROTOCOL.md section 5). */
+    private static final Map<String, Set<String>> NAMES = Map.ofEntries(
+            Map.entry("configure", Set.of("auth", "userAgent", "timeoutSeconds")),
+            Map.entry("discover_storage", Set.of("url")),
+            Map.entry("head", Set.of("url")),
+            Map.entry("read", Set.of("url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd")),
+            Map.entry("list_container", Set.of("url", "limit")),
+            Map.entry("create", Set.of("container", "body", "contentType", "slug", "types", "links")),
+            Map.entry("create_container", Set.of("parent", "slug")),
+            Map.entry("update", Set.of("url", "body", "contentType", "ifMatch", "ifNoneMatch", "links")),
+            Map.entry("patch", Set.of("url", "patch", "ifMatch")),
+            Map.entry("delete", Set.of("url", "recursive", "ifMatch")),
+            Map.entry("read_linkset", Set.of("url")),
+            Map.entry("update_linkset", Set.of("linksetUrl", "linkset", "ifMatch")),
+            Map.entry("patch_linkset", Set.of("linksetUrl", "patch", "ifMatch")),
+            Map.entry("move", Set.of("url", "destination", "ifMatch")),
+            Map.entry("request_access", Set.of("serviceUrl", "request")),
+            Map.entry("get_access_request", Set.of("url")),
+            Map.entry("list_access_requests", Set.of("serviceUrl", "limit")),
+            Map.entry("cancel_access_request", Set.of("url")),
+            Map.entry("grant_access", Set.of("serviceUrl", "grant")),
+            Map.entry("get_access_grant", Set.of("url")),
+            Map.entry("list_access_grants", Set.of("serviceUrl", "limit")),
+            Map.entry("revoke_access_grant", Set.of("url")),
+            Map.entry("subscribe", Set.of("serviceUrl", "topics", "inbox", "expires")),
+            Map.entry("list_subscriptions", Set.of("serviceUrl", "limit")),
+            Map.entry("get_subscription", Set.of("url")),
+            Map.entry("unsubscribe", Set.of("url")),
+            Map.entry("verify_notification", Set.of("method", "url", "headers", "bodyBase64", "trustedStorages")),
+            Map.entry("list_types", Set.of("serviceUrl", "limit")),
+            Map.entry("search", Set.of("serviceUrl", "query", "limit")));
+
     private Args() {}
+
+    /** Refuses an argument the protocol does not define, as {@code unsupported} (section 8); a null one is absent. */
+    static void checkNames(String op, JsonNode args) {
+        Set<String> known = NAMES.get(op);
+        if (known == null) return;
+        for (Iterator<String> names = args.fieldNames(); names.hasNext(); ) {
+            String name = names.next();
+            if (!absent(args.get(name)) && !known.contains(name)) throw AdapterException.unsupported("unknown argument '" + name + "'");
+        }
+    }
 
     /** A request body with the content type it implies. */
     record BodyArg(Body body, String contentType) {}

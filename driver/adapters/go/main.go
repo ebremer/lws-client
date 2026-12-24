@@ -127,6 +127,10 @@ func handle(a *adapter, ops map[string]operation, line []byte) bool {
 			return name == "shutdown"
 		}
 	}
+	if err := checkNames(name, x); err != nil {
+		failed(id, err)
+		return false
+	}
 	result, err := run(a, op, x)
 	if err != nil {
 		failed(id, err)

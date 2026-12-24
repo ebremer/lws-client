@@ -82,6 +82,39 @@ final class AdapterError extends \RuntimeException
 /** The arguments of a request: a JSON object's members. */
 final class Args
 {
+    /** The arguments of each operation (PROTOCOL.md section 5). */
+    private const NAMES = [
+        'configure' => ['auth', 'userAgent', 'timeoutSeconds'],
+        'discover_storage' => ['url'],
+        'head' => ['url'],
+        'read' => ['url', 'accept', 'ifNoneMatch', 'rangeStart', 'rangeEnd'],
+        'list_container' => ['url', 'limit'],
+        'create' => ['container', 'body', 'contentType', 'slug', 'types', 'links'],
+        'create_container' => ['parent', 'slug'],
+        'update' => ['url', 'body', 'contentType', 'ifMatch', 'ifNoneMatch', 'links'],
+        'patch' => ['url', 'patch', 'ifMatch'],
+        'delete' => ['url', 'recursive', 'ifMatch'],
+        'read_linkset' => ['url'],
+        'update_linkset' => ['linksetUrl', 'linkset', 'ifMatch'],
+        'patch_linkset' => ['linksetUrl', 'patch', 'ifMatch'],
+        'move' => ['url', 'destination', 'ifMatch'],
+        'request_access' => ['serviceUrl', 'request'],
+        'get_access_request' => ['url'],
+        'list_access_requests' => ['serviceUrl', 'limit'],
+        'cancel_access_request' => ['url'],
+        'grant_access' => ['serviceUrl', 'grant'],
+        'get_access_grant' => ['url'],
+        'list_access_grants' => ['serviceUrl', 'limit'],
+        'revoke_access_grant' => ['url'],
+        'subscribe' => ['serviceUrl', 'topics', 'inbox', 'expires'],
+        'list_subscriptions' => ['serviceUrl', 'limit'],
+        'get_subscription' => ['url'],
+        'unsubscribe' => ['url'],
+        'verify_notification' => ['method', 'url', 'headers', 'bodyBase64', 'trustedStorages'],
+        'list_types' => ['serviceUrl', 'limit'],
+        'search' => ['serviceUrl', 'query', 'limit'],
+    ];
+
     /** @param array<array-key, mixed> $members */
     public function __construct(private readonly array $members)
     {
@@ -97,6 +130,16 @@ final class Args
             throw AdapterError::invalid("$what must be an object");
         }
         return new self($m ?? []);
+    }
+
+    /** Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent. */
+    public function checkNames(string $op): void
+    {
+        foreach ($this->members as $name => $value) {
+            if ($value !== null && isset(self::NAMES[$op]) && !in_array($name, self::NAMES[$op], true)) {
+                throw AdapterError::unsupported("unknown argument '$name'");
+            }
+        }
     }
 
     public function has(string $name): bool
@@ -809,7 +852,9 @@ function serve(Adapter $adapter): void
             continue;
         }
         try {
-            $result = $operation(Args::of($request['args'] ?? null, 'args'));
+            $args = Args::of($request['args'] ?? null, 'args');
+            $args->checkNames($op);
+            $result = $operation($args);
             write(['id' => $id, 'ok' => true, 'result' => $result === [] ? new \stdClass() : $result]);
         } catch (\Throwable $e) {
             write(['id' => $id, 'ok' => false, 'error' => error_result($e)]);

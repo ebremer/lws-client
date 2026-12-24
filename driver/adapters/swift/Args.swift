@@ -24,6 +24,47 @@ enum Args {
     /// The default `limit` of the lazy sequences.
     static let defaultLimit: Int64 = 1000
 
+    /// The arguments of each operation (PROTOCOL.md section 5).
+    private static let names: [String: Set<String>] = [
+        "configure": ["auth", "userAgent", "timeoutSeconds"],
+        "discover_storage": ["url"],
+        "head": ["url"],
+        "read": ["url", "accept", "ifNoneMatch", "rangeStart", "rangeEnd"],
+        "list_container": ["url", "limit"],
+        "create": ["container", "body", "contentType", "slug", "types", "links"],
+        "create_container": ["parent", "slug"],
+        "update": ["url", "body", "contentType", "ifMatch", "ifNoneMatch", "links"],
+        "patch": ["url", "patch", "ifMatch"],
+        "delete": ["url", "recursive", "ifMatch"],
+        "read_linkset": ["url"],
+        "update_linkset": ["linksetUrl", "linkset", "ifMatch"],
+        "patch_linkset": ["linksetUrl", "patch", "ifMatch"],
+        "move": ["url", "destination", "ifMatch"],
+        "request_access": ["serviceUrl", "request"],
+        "get_access_request": ["url"],
+        "list_access_requests": ["serviceUrl", "limit"],
+        "cancel_access_request": ["url"],
+        "grant_access": ["serviceUrl", "grant"],
+        "get_access_grant": ["url"],
+        "list_access_grants": ["serviceUrl", "limit"],
+        "revoke_access_grant": ["url"],
+        "subscribe": ["serviceUrl", "topics", "inbox", "expires"],
+        "list_subscriptions": ["serviceUrl", "limit"],
+        "get_subscription": ["url"],
+        "unsubscribe": ["url"],
+        "verify_notification": ["method", "url", "headers", "bodyBase64", "trustedStorages"],
+        "list_types": ["serviceUrl", "limit"],
+        "search": ["serviceUrl", "query", "limit"],
+    ]
+
+    /// Refuses an argument the protocol does not define, as unsupported (section 8); a null one is absent.
+    static func checkNames(_ op: String, _ args: JSONObject) throws {
+        guard let known = names[op] else { return }
+        for (name, value) in args where !value.isNull && !known.contains(name) {
+            throw AdapterError.unsupported("unknown argument '\(name)'")
+        }
+    }
+
     static func get(_ args: JSONObject, _ name: String) -> JSONValue? {
         guard let v = args[name], !v.isNull else { return nil }
         return v

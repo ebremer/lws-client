@@ -43,9 +43,12 @@ drives it against a session, by hand or from its own test suite.
   which the driver keeps as the adapter's log.
 - The adapter handles one request at a time, in the order received. The driver never sends a
   second request before the first is answered.
+- The adapter has the operation's timeout, 60 seconds unless the driver is told otherwise, to read a
+  request and to answer it. The driver treats one that takes longer, or that stops reading, as broken.
 - On end of input (stdin closed) the adapter exits with status 0.
-- A line is at most 16 MiB. The driver treats a longer line, a line that is not JSON, or a
-  response with an unknown `id` as a broken adapter: it stops the adapter and ends that client's
+- A line is at most 16 MiB, and one JSON object: nothing follows it on the line, and no object in
+  it has a member twice. The driver treats a longer line, a line that is not JSON in this sense, or
+  a response with an unknown `id` as a broken adapter: it stops the adapter and ends that client's
   drive. Nothing an adapter writes is ever run, evaluated or used as a path.
 
 ## 3. Messages
@@ -143,8 +146,8 @@ its client exposes.
 {"id": "https://…/a.txt", "types": ["DataResource"]}
 ```
 
-`id` is required; anything else the listing says, such as `format`, `size`, `representations` (a list
-of `{"format", "size"}`) or `modified`, may be added as received.
+`id` is required; anything else the listing says, such as `format`, `size` or `modified`, may be
+added as received.
 
 **Created**: `{"location": "https://…/hello.txt", "metadata": Metadata}`.
 
@@ -244,8 +247,11 @@ The driver hosts the inbox a client subscribes with (`subscribe`'s `inbox`), and
 delivery on unchanged: the method, the inbox URL as it was registered, every header field with all
 its values (`{"name": ["value", …]}`), and the body in base64. The adapter verifies it the way the
 client verifies a notification, and returns the verified notification, or a `verification` error.
-The driver answers the delivery `202` when it verified and `401` when it did not, so the session
-sees the client's own verdict as the inbox's answer.
+The driver answers the delivery `202` when it verified and `401` when it ended in a `verification`
+error, so the session sees the client's own verdict as the inbox's answer. Any other error, such as
+`internal` or `unsupported`, is no verdict: the driver closes the delivery's connection without an
+answer, and notes that the drive stopped. An adapter therefore reports as `verification` every
+reason for which the client refuses a notification, a key it could not fetch or find included.
 
 `trustedStorages`, when present, is never empty; absent, any storage is accepted. An activity is
 `{"id"?, "types", "object", "objectTypes"}`.
@@ -263,6 +269,8 @@ this protocol, that it keeps it (D-0107):
   it lists, each sent with its required arguments only, naming a storage that cannot be reached
   (`https://storage.invalid/`);
 - `unsupported` for every operation it does not list, and for one this version does not define;
+- `unsupported` for an argument this version does not define, sent with the required ones to `configure` and
+  to every operation it lists;
 - `invalidArguments`, with `"id": null`, for a line that is not a JSON object;
 - after `shutdown`, an empty result and an exit with status 0 within 5 seconds.
 
